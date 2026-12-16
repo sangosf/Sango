@@ -1,41 +1,41 @@
 [workspace]
 resolver = "2"
 members = [
-    "tango",
-    "tango-gamesupport",
-    "tango-library",
-    "tango-lobby",
-    "tango-net-protocol",
-    "tango-net",
-    "tango-platform",
-    "tango-match",
-    "tango-mods",
-    "tango-backend-melonds",
-    "tango-replay",
-    "tango-replay-renderer",
-    "tango-session",
-    "tango-spectate",
-    "tango-ui",
+    "sango",
+    "sango-gamesupport",
+    "sango-library",
+    "sango-lobby",
+    "sango-net-protocol",
+    "sango-net",
+    "sango-platform",
+    "sango-match",
+    "sango-mods",
+    "sango-backend-melonds",
+    "sango-replay",
+    "sango-replay-renderer",
+    "sango-session",
+    "sango-spectate",
+    "sango-ui",
 ]
-# The per-game `tango-gamesupport-*` crates auto-join this workspace as
+# The per-game `sango-gamesupport-*` crates auto-join this workspace as
 # path dependencies rather than being listed above. Keep a plain root
 # build scoped to the app and shared infrastructure; app features pull
 # in whichever game crates a build needs.
 default-members = [
-    "tango",
-    "tango-gamesupport",
-    "tango-library",
-    "tango-lobby",
-    "tango-net-protocol",
-    "tango-net",
-    "tango-platform",
-    "tango-match",
-    "tango-mods",
-    "tango-replay",
-    "tango-replay-renderer",
-    "tango-session",
-    "tango-spectate",
-    "tango-ui",
+    "sango",
+    "sango-gamesupport",
+    "sango-library",
+    "sango-lobby",
+    "sango-net-protocol",
+    "sango-net",
+    "sango-platform",
+    "sango-match",
+    "sango-mods",
+    "sango-replay",
+    "sango-replay-renderer",
+    "sango-session",
+    "sango-spectate",
+    "sango-ui",
 ]
 # Shared external dependency versions. Members inherit these and enable
 # only the features they need. Keep this list alphabetical.

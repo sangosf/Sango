@@ -51,15 +51,15 @@ jobs:
           sudo apt-get update -y
           sudo apt-get install -y clang cmake ninja-build pkg-config libssl-dev
       - name: Test portable core without native library adapters
-        run: cargo test --locked --no-default-features -p tango-library -p tango-match -p tango-net-protocol -p tango-replay -p tango-gamesupport-common-dataview
+        run: cargo test --locked --no-default-features -p sango-library -p sango-match -p sango-net-protocol -p sango-replay -p sango-gamesupport-common-dataview
       # Headless game registrations must coexist with editor consumers.
       - name: Test native library, sessions, and save editor together
-        run: cargo test --locked --lib -p tango-library --features tango-library/gamesupport-sf3 -p tango-session -p tango-gamesupport-common-ui
+        run: cargo test --locked --lib -p sango-library --features sango-library/gamesupport-sf3 -p sango-session -p sango-gamesupport-common-ui
       - name: Test game and editor registration
-        run: cargo test --locked --lib -p tango-library --features tango-library/ui,tango-library/gamesupport-sf3
+        run: cargo test --locked --lib -p sango-library --features sango-library/ui,sango-library/gamesupport-sf3
       - name: Check resolved architecture boundaries
         run: python3 tools/check_workspace.py --resolved
       - name: Test lobby and offline sessions independently
         run: |
-          cargo test --locked --lib -p tango-lobby -p tango-net
-          cargo test --locked --no-default-features --lib -p tango-session
+          cargo test --locked --lib -p sango-lobby -p sango-net
+          cargo test --locked --no-default-features --lib -p sango-session

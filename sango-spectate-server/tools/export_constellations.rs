@@ -3,7 +3,7 @@
 //! Then run that executable with constellations.json as its only argument.
 
 #[allow(dead_code)]
-#[path = "../../tango/src/ui/widgets/constellations.rs"]
+#[path = "../../sango/src/ui/widgets/constellations.rs"]
 mod desktop;
 
 fn main() -> std::io::Result<()> {

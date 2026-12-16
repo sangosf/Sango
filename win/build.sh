@@ -26,7 +26,7 @@ function cleanup {
 trap cleanup EXIT
 cleanup
 
-# The icon (tango/icon.ico) is checked in: its 16-256 px entries are each
+# The icon (sango/icon.ico) is checked in: its 16-256 px entries are each
 # rendered at their own size (and the 16 px one is hand-made), so it is
 # not regenerated from icon.png here. tango's build.rs embeds it.
 
@@ -40,7 +40,7 @@ tools/mako_generate.py "$(dirname "${BASH_SOURCE[0]}")/installer.nsi.mako" >sang
 
 pushd sango_win_workdir
 
-cp ../tango/icon.ico .
+cp ../sango/icon.ico .
 cp ../target/x86_64-pc-windows-msvc/release-dist/sango.exe .
 
 angle_zip_url="https://github.com/google/gfbuild-angle/releases/download/github%2Fgoogle%2Fgfbuild-angle%2Ff810e998993290f049bbdad4fae975e4867100ad/gfbuild-angle-f810e998993290f049bbdad4fae975e4867100ad-Windows_x64_Release.zip"

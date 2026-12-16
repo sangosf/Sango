@@ -6,14 +6,14 @@
 
 :root {
   color-scheme: dark;
-  /* Sango Dark and GutsMan Yellow from tango/src/ui/theme.rs. */
+  /* Sango Dark and GutsMan Yellow from sango/src/ui/theme.rs. */
   --surface: #0e1011;
   --pane: #1b1d1c;
   /* Iced's background.strong for the desktop dark palette. */
   --surface-strong: #2e3438;
   --text: #eceeed;
   --accent: #e6b422;
-  /* Dark widget recipes from tango-ui/src/widgets.rs. */
+  /* Dark widget recipes from sango-ui/src/widgets.rs. */
   --ink: #0a2012;
   --muted: color-mix(in srgb, var(--text) 75%, var(--surface));
   --lift: color-mix(in srgb, var(--text) 82%, var(--accent));

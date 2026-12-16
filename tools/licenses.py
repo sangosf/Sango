@@ -7,7 +7,7 @@ METADATA.json is `cargo metadata --format-version 1` for the Sango build
 folder, with the release build's environment and `--config` patches,
 
     cargo metadata --offline --format-version 1 <patches> --no-default-features \
-        --features tango/gamesupport-sf3 --filter-platform x86_64-pc-windows-gnullvm
+        --features sango/gamesupport-sf3 --filter-platform x86_64-pc-windows-gnullvm
 
 OUT.html is sango-spectate-server/licenses.html, served at /licenses. The
 page lists
@@ -221,7 +221,7 @@ def main(meta_path, out_path):
     meta = json.load(open(meta_path, encoding="utf-8"))
     packages = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    root = next(p["id"] for p in meta["packages"] if p["name"] == "tango" and p["source"] is None)
+    root = next(p["id"] for p in meta["packages"] if p["name"] == "sango" and p["source"] is None)
     workspace = set(meta["workspace_members"])
 
     used, stack = set(), [root]
@@ -240,7 +240,7 @@ def main(meta_path, out_path):
     for pid in sorted(used, key=lambda i: (packages[i]["name"], packages[i]["version"])):
         pkg = packages[pid]
         # Sango's own crates (Tango's, carried on) are Sango itself.
-        if pid in workspace and pkg["name"].startswith("tango"):
+        if pid in workspace and pkg["name"].startswith("sango"):
             continue
         crate = {"name": pkg["name"], "version": pkg["version"],
                  "url": pkg.get("repository") or pkg.get("homepage")

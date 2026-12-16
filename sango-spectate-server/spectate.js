@@ -1,4 +1,4 @@
-// Dark-mode port of tango/src/ui/widgets/chrome.rs::cyber_backdrop.
+// Dark-mode port of sango/src/ui/widgets/chrome.rs::cyber_backdrop.
 const backdrop = document.getElementById("backdrop");
 const pen = backdrop.getContext("2d");
 const accent = [230, 180, 34];
@@ -329,7 +329,7 @@ if (codeInput) {
 // vendor/iced_wgpu/src/shader/quad/gradient.wgsl does not render a shadow.
 const white = [255, 255, 255];
 const black = [0, 0, 0];
-// Spectate card Watch: tango-ui/src/widgets.rs::tinted_button.
+// Spectate card Watch: sango-ui/src/widgets.rs::tinted_button.
 const watchLight = mix(accent, white, 0.20);
 const watchDark = mix(accent, black, 0.20);
 const watchPlate = {

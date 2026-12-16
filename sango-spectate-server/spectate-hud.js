@@ -1,4 +1,4 @@
-// Port of HpRoll and step_hp in tango/src/tabs/spectate.rs.
+// Port of HpRoll and step_hp in sango/src/tabs/spectate.rs.
 const HUD_STEP = Math.floor(1_000_000_000 / 30) / 1_000_000;
 
 class SpectateHudRoll {

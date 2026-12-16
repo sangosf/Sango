@@ -1,0 +1,18 @@
+[package]
+name = "sango-gamesupport-sf3-dataview"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+# Mega Man Star Force 3's save/ROM dataview: the flash's container
+# (regions, banks, CRC32s, LZ77) and the decoded file's folders, card
+# list and Zenny. Headless-safe.
+
+[dependencies]
+crc32fast.workspace = true
+image = { workspace = true, features = ["png"] }
+sango-gamesupport = { path = "../sango-gamesupport" }
+sango-gamesupport-common-dataview = { path = "../sango-gamesupport-common-dataview" }
+
+[lints]
+workspace = true

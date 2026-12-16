@@ -52,7 +52,7 @@ const GAME_MAX = 284 - 8 - GAME_X;
 /// The fonts (as the web pages serve them): deployed next to this file, or
 /// the app's own in the repo. Noto Sans, and the CJK ones for names that
 /// need them.
-const fontsDir = [new URL("./fonts/", import.meta.url), new URL("../tango/fonts/", import.meta.url)].find((u) =>
+const fontsDir = [new URL("./fonts/", import.meta.url), new URL("../sango/fonts/", import.meta.url)].find((u) =>
   existsSync(new URL("NotoSans-Regular.ttf", u)));
 const fontPath = (f) => fileURLToPath(new URL(f, fontsDir));
 const LATIN_FONTS = ["NotoSans-Regular.ttf"];

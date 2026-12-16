@@ -1,0 +1,33 @@
+//! The on-disk game library, as this frontend sees it.
+//!
+//! The library itself lives in the [`sango_library`] crate. Its core
+//! operations are independent of UI and reach storage and the network only
+//! through its `Storage` / `Http` traits — so a browser build can reuse
+//! the registry, the scanners, and the mods catalog over IndexedDB and
+//! `fetch`. This module re-exports that surface (so `crate::library::*`
+//! keeps resolving), binds the native implementations of the two seams,
+//! and adds the parts that are genuinely host-side:
+//!
+//! * [`replays`]: the crate's replay index, plus the re-simulation that
+//!   produces match stats — that one needs an emulator core and the
+//!   analysis engine, so it stays out of the library.
+
+pub mod replays;
+pub use sango_library::{download, game, mod_maker, mods, rom, save, Catalog};
+
+use sango_library::http::Http;
+use sango_library::storage::Storage;
+
+/// The filesystem, as the library sees it. Stateless, so this is a
+/// plain static.
+pub fn storage() -> &'static dyn Storage {
+    &sango_library::storage::StdStorage
+}
+
+/// The app's HTTP client. One instance for the process so the index
+/// poll and any package downloads share a connection pool.
+pub fn http() -> &'static dyn Http {
+    static HTTP: std::sync::LazyLock<sango_library::http::ReqwestHttp> =
+        std::sync::LazyLock::new(sango_library::http::ReqwestHttp::new);
+    &*HTTP
+}

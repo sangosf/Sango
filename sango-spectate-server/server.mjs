@@ -1087,7 +1087,7 @@ const pages = makePages({
   // and copied by `deploy.sh --portraits`; none there: text-only embeds.
   portraitsDir: process.env.SPECTATE_PORTRAITS ?? here("./portraits"),
   // Deployed next to server.mjs; in the repo, Sango's own.
-  iconPath: process.env.SPECTATE_ICON ?? (existsSync(here("./icon.png")) ? here("./icon.png") : here("../tango/src/icon.png")),
+  iconPath: process.env.SPECTATE_ICON ?? (existsSync(here("./icon.png")) ? here("./icon.png") : here("../sango/src/icon.png")),
   lookup: publicMatch,
   lookupFinished: finishedMatch,
   lookupList: publicEntries,

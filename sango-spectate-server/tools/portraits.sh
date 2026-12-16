@@ -8,7 +8,7 @@
 #   sh deploy/deploy.sh --portraits root@<relay-host> -i ~/.ssh/<key>
 #
 # Run from this folder's parent, with Sango's build environment (see
-# sango/docs/tango_sf3.md; CARGO_HOME and CARGO_TARGET_DIR as there):
+# sango/docs/sango_sf3.md; CARGO_HOME and CARGO_TARGET_DIR as there):
 #
 #   sh tools/portraits.sh [roms folder]
 #
@@ -31,5 +31,5 @@ run_export() {
     --config 'patch."https://github.com/tangobattle/melonds-rollback".melonds-rollback.path="../ref/melonds-rollback"' \
     --config 'patch."https://github.com/tangobattle/getgud".getgud.path="../ref/getgud"' "$@"
 }
-run_export -p tango-gamesupport-sf3-dataview --example noise_portraits -- "$out" "$@"
-run_export -p tango-gamesupport-sf3 --example spectate_card_art -- "$out" "$@"
+run_export -p sango-gamesupport-sf3-dataview --example noise_portraits -- "$out" "$@"
+run_export -p sango-gamesupport-sf3 --example spectate_card_art -- "$out" "$@"

@@ -45,20 +45,20 @@ def check(root: Path) -> list[str]:
             if len(enabled) != len(set(enabled)) or set(enabled) != games:
                 errors.append(f"{label}: gamesupport-all must list every game feature exactly once")
             game_sets[name] = games
-            if name == "tango-library":
-                expected_ui = {"tango-gamesupport/ui", *(f"tango-{game}?/ui" for game in games)}
+            if name == "sango-library":
+                expected_ui = {"sango-gamesupport/ui", *(f"sango-{game}?/ui" for game in games)}
                 if set(features.get("ui", [])) != expected_ui:
                     errors.append(f"{label}: ui must enable editors weakly for every optional game")
                 registered = set(re.findall(
                     r'"(gamesupport-[a-z0-9]+)"\s*=>',
-                    (root / "tango-library/src/game.rs").read_text(),
+                    (root / "sango-library/src/game.rs").read_text(),
                 ))
                 if registered != games:
                     errors.append(f"{label}: game features must match the registry")
             else:
                 for game in games:
-                    if features[game] != [f"tango-library/{game}"]:
-                        errors.append(f"{label}: {game} must forward only to tango-library")
+                    if features[game] != [f"sango-library/{game}"]:
+                        errors.append(f"{label}: {game} must forward only to sango-library")
 
     for dependency, manifests in sorted(external.items()):
         if len(manifests) > 1 and dependency not in shared:
@@ -70,32 +70,31 @@ def check(root: Path) -> list[str]:
     return errors
 
 
-# A game's registration crate (`tango-gamesupport-sf3`), as opposed to its
+# A game's registration crate (`sango-gamesupport-sf3`), as opposed to its
 # `-dataview`/`-ui` halves or the shared `-common*` crates.
-GAME_REGISTRATION = re.compile(r"tango-gamesupport-(?!common$)[a-z0-9]+")
+GAME_REGISTRATION = re.compile(r"sango-gamesupport-(?!common$)[a-z0-9]+")
 
 
 def check_boundaries(root: Path) -> list[str]:
     errors = []
     allowed = {
-        "tango-match": set(),
-        "tango-net-protocol": set(),
-        "tango-platform": set(),
-        "tango-replay": set(),
-        "tango-ui": set(),
-        "tango-net": {"tango-platform", "tango-net-protocol"},
-        "tango-lobby": {"tango-net", "tango-platform", "tango-net-protocol"},
-        "tango-backend-mgba": {"tango-match"},
-        "tango-backend-melonds": {"tango-match"},
-        "tango-replay-renderer": {"tango-match"},
-        "tango-gamesupport": {"tango-match"},
-        "tango-gamesupport-common-dataview": {"tango-gamesupport"},
-        "tango-session": {
-            "tango-gamesupport", "tango-match", "tango-net", "tango-net-protocol", "tango-platform", "tango-replay",
+        "sango-match": set(),
+        "sango-net-protocol": set(),
+        "sango-platform": set(),
+        "sango-replay": set(),
+        "sango-ui": set(),
+        "sango-net": {"sango-platform", "sango-net-protocol"},
+        "sango-lobby": {"sango-net", "sango-platform", "sango-net-protocol"},
+        "sango-backend-melonds": {"sango-match"},
+        "sango-replay-renderer": {"sango-match"},
+        "sango-gamesupport": {"sango-match"},
+        "sango-gamesupport-common-dataview": {"sango-gamesupport"},
+        "sango-session": {
+            "sango-gamesupport", "sango-match", "sango-net", "sango-net-protocol", "sango-platform", "sango-replay",
         },
-        "tango-library": {
-            "tango-gamesupport", "tango-gamesupport-common-dataview", "tango-match", "tango-net-protocol",
-            "tango-replay", GAME_REGISTRATION,
+        "sango-library": {
+            "sango-gamesupport", "sango-gamesupport-common-dataview", "sango-match", "sango-net-protocol",
+            "sango-replay", GAME_REGISTRATION,
         },
     }
     for crate, permitted in allowed.items():
@@ -106,7 +105,7 @@ def check_boundaries(root: Path) -> list[str]:
                     continue
                 if not any(dependency == p if isinstance(p, str) else p.fullmatch(dependency) for p in permitted):
                     errors.append(f"{crate}: forbidden layer dependency {dependency}")
-    for path in (root / "tango-session/src").rglob("*.rs"):
+    for path in (root / "sango-session/src").rglob("*.rs"):
         if "std::fs::" in path.read_text():
             errors.append(f"{path.relative_to(root)}: session persistence must use a host adapter")
     return errors
@@ -115,10 +114,10 @@ def check_boundaries(root: Path) -> list[str]:
 def check_resolved_boundaries(root: Path) -> list[str]:
     errors = []
     checks = {
-        "tango-gamesupport-common-dataview": {"iced", "tango-ui"},
-        "tango-library": {"iced", "tango-ui", "tango-session", "tango-lobby", "tango-net"},
-        "tango-session": {"iced", "tango-net", "datachannel-wrapper", "tango-signaling"},
-        "tango-lobby": {"iced", "tango-library", "tango-session", "tango-match", "mgba", "melonds"},
+        "sango-gamesupport-common-dataview": {"iced", "sango-ui"},
+        "sango-library": {"iced", "sango-ui", "sango-session", "sango-lobby", "sango-net"},
+        "sango-session": {"iced", "sango-net", "datachannel-wrapper", "tango-signaling"},
+        "sango-lobby": {"iced", "sango-library", "sango-session", "sango-match", "mgba", "melonds"},
     }
     for crate, forbidden in checks.items():
         result = subprocess.run(["cargo", "tree", "--locked", "--offline", "--no-default-features", "-p", crate,

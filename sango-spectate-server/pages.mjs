@@ -86,7 +86,7 @@ const SPECTATE_TEXT_FILTERS = `<svg class="spectate-text-filters" width="0" heig
 </svg>`;
 const FONT_PATH = "/fonts/NotoSans-Regular.ttf";
 const DEPLOYED_FONT = new URL(`.${FONT_PATH}`, import.meta.url);
-const SPECTATE_FONT = existsSync(DEPLOYED_FONT) ? DEPLOYED_FONT : new URL(`../tango${FONT_PATH}`, import.meta.url);
+const SPECTATE_FONT = existsSync(DEPLOYED_FONT) ? DEPLOYED_FONT : new URL(`../sango${FONT_PATH}`, import.meta.url);
 
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -842,7 +842,7 @@ ${LUCIDE_NOTICE}
   }
 
   /// The open source licenses page Sango's About links to
-  /// (licenses.html, made by tango/tools/licenses.py): static, no script.
+  /// (licenses.html, made by tools/licenses.py): static, no script.
   function sendLicenses(res, head) {
     let html;
     try {

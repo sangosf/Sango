@@ -4,7 +4,7 @@
 // real accessible tabs, then where to find opponents, then the credits.
 // The save editor is not one of the app's tabs, so the copy does not
 // claim the strip copies them.
-// Metrics follow tango-ui/src/style.rs and widgets.rs at 125%: pane
+// Metrics follow sango-ui/src/style.rs and widgets.rs at 125%: pane
 // padding 15 px, pane gap 10 px, pane stroke 1.25 px accent at 20%,
 // TEXT_TITLE 22.5 / HEADING 18.75 / BODY 16.25 / CAPTION 13.75.
 

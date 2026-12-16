@@ -1,4 +1,4 @@
-# Working on Tango
+# Working on Sango
 
 ## Checks
 
@@ -16,21 +16,21 @@ The portable core can be tested without native library adapters or a ROM:
 
 ```sh
 cargo test --locked --no-default-features \
-  -p tango-library -p tango-match -p tango-net-protocol \
-  -p tango-replay -p tango-gamesupport-common-dataview
-cargo test --locked --no-default-features --lib -p tango-session
-cargo test --locked --lib -p tango-lobby -p tango-net
+  -p sango-library -p sango-match -p sango-net-protocol \
+  -p sango-replay -p sango-gamesupport-common-dataview
+cargo test --locked --no-default-features --lib -p sango-session
+cargo test --locked --lib -p sango-lobby -p sango-net
 ```
 
 Exercise the real filesystem/HTTP patch adapter, a registered game, the
 session drivers, and save editor together:
 
 ```sh
-cargo test --locked --lib -p tango-library \
-  --features tango-library/gamesupport-sf3 \
-  -p tango-session -p tango-gamesupport-common-ui
-cargo test --locked --lib -p tango-library \
-  --features tango-library/ui,tango-library/gamesupport-sf3
+cargo test --locked --lib -p sango-library \
+  --features sango-library/gamesupport-sf3 \
+  -p sango-session -p sango-gamesupport-common-ui
+cargo test --locked --lib -p sango-library \
+  --features sango-library/ui,sango-library/gamesupport-sf3
 ```
 
 The first command deliberately combines headless SF3 registrations with
@@ -64,10 +64,10 @@ crate, and editor presentation in its `-ui` crate. The library registry
 connects families to editors through its optional `ui` feature. Its weak
 feature forwarding enables editors only for games already selected.
 
-`tango-match` defines backend-independent simulation contracts.
-`tango-session` exposes drivers advanced by the host; desktop threads
+`sango-match` defines backend-independent simulation contracts.
+`sango-session` exposes drivers advanced by the host; desktop threads
 and browser event loops supply the pacing. Session code uses
-`tango-platform` for waits that must also work in a browser. Transport lives in `tango-net`; the lobby
+`sango-platform` for waits that must also work in a browser. Transport lives in `sango-net`; the lobby
 must not depend on library catalogs, sessions, or game backends. Offline
 sessions must build with `--no-default-features` without transport code.
 Hosts supply recording and stats sinks; session code must not write files.
@@ -76,51 +76,51 @@ The engine interfaces report tick and audio sample rates as
 `num_rational::Ratio<u32>`. Keep those ratios exact through replay export;
 use `num_traits::ToPrimitive` when pacing or resampling needs a float.
 
-`tango-library` accesses storage and HTTP through its `Storage` and
+`sango-library` accesses storage and HTTP through its `Storage` and
 `Http` traits. Their native adapters are behind `native`; the browser
 supplies an IndexedDB-backed memory image and fetch. Shared code must
 not bypass these adapters with direct filesystem or networking calls.
 
 Within the larger modules:
 
-- `tango/src/app/mod.rs` owns state, initialization, and subscriptions.
+- `sango/src/app/mod.rs` owns state, initialization, and subscriptions.
   `message.rs` defines messages and destinations; `dispatch.rs` routes
   messages and tracks screen transitions. Feature modules (`play`,
   `replay`, `patches`, `settings`, `library`, `lobby`, `sessions`) keep
   handlers with their effects and helpers. `desktop.rs` owns OS actions
   and presence; `view.rs` renders the shell.
-- `tango/src/session/launch.rs` constructs a `Launch` from library inputs.
+- `sango/src/session/launch.rs` constructs a `Launch` from library inputs.
   `State::install` is the only installation path. `runtime.rs` owns audio,
   save persistence, and worker teardown, including abandoned launches.
   `update/` holds each session kind's controls and the presentation state
   they act on; `view/` renders, with frame presentation (`frame.rs`), the
   shared HUD (`hud.rs`), and the priming notice (`priming.rs`) split from
   the per-kind screens.
-- `tango-session/src/pvp/` separates the public session controls from
+- `sango-session/src/pvp/` separates the public session controls from
   setup, frame driving, network supervision, and recording.
   `replay.rs` holds the playback session; `replay/workers.rs` its three
   loops and `replay/speed.rs` its speed dial.
-- `tango-library::loadout` holds the `Selection` policy; its `Resolver`
+- `sango-library::loadout` holds the `Selection` policy; its `Resolver`
   (`loadout/resolve.rs`) prepares and validates exact launch inputs for
-  both hosts. `tango-gamesupport-common-dataview::model` owns
+  both hosts. `sango-gamesupport-common-dataview::model` owns
   save edits and snapshots; UI code formats its validation findings.
-- `tango-lobby/src/state.rs` is the lobby state machine; the ready
+- `sango-lobby/src/state.rs` is the lobby state machine; the ready
   handshake (`handshake.rs`), the handoff into a match
   (`state/handoff.rs`), and the reconcile policy (`reconcile.rs`) extend
   it.
-- `tango/src/app/downloads.rs` owns download attempts and cancellation;
+- `sango/src/app/downloads.rs` owns download attempts and cancellation;
   `replay_controller.rs` owns deferred playback and analysis jobs.
-- `tango-library::rom::load` prepares a clean or patched ROM;
-  `tango-library::replays::open` decodes a recording and applies its
+- `sango-library::rom::load` prepares a clean or patched ROM;
+  `sango-library::replays::open` decodes a recording and applies its
   recorded versions, checking simulation compatibility, for playback,
   analysis, and export in both frontends.
-- `tango-match/src/screens.rs` is the multi-screen geometry the hosts
+- `sango-match/src/screens.rs` is the multi-screen geometry the hosts
   and the video exporter present frames through; `seek.rs` holds the
   seek controller and the chase that serves it.
-- `tango-library/src/patch/mod.rs` exposes the patch API and ROM patching.
+- `sango-library/src/patch/mod.rs` exposes the patch API and ROM patching.
   `catalog.rs` merges and scans metadata; `download.rs` fetches and
   validates packages. The public `patch::*` entry points remain stable.
-- `tango-gamesupport-common-ui/src/editor/view/mod.rs` composes the editor
+- `sango-gamesupport-common-ui/src/editor/view/mod.rs` composes the editor
   shell. `state.rs` owns preferences and edit transitions, `actions.rs`
   defines inputs and host effects, and `components.rs` contains reusable
   controls. Per-section modules render the actual game data.
@@ -135,11 +135,11 @@ Cargo adds workspace features to member features, and changing defaults
 can accidentally pull native code into a browser build.
 
 When adding a game, register its families in
-`tango-library/src/game.rs` and add the corresponding `gamesupport-*`
+`sango-library/src/game.rs` and add the corresponding `gamesupport-*`
 feature to the library and both frontends. Include it in each
-`gamesupport-all` list and add `tango-gamesupport-<game>?/ui` to the library's
+`gamesupport-all` list and add `sango-gamesupport-<game>?/ui` to the library's
 `ui` feature. Frontend game features forward only to the library; the
-desktop enables `tango-library/ui`. `tools/check_workspace.py` checks
+desktop enables `sango-library/ui`. `tools/check_workspace.py` checks
 registration, feature forwarding, shared dependencies, workspace lints,
 and architectural dependency boundaries.
 

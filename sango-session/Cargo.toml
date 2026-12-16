@@ -1,0 +1,47 @@
+[package]
+name = "sango-session"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Portable session drivers; live networking is enabled by the netplay feature.
+[dependencies]
+sango-platform = { path = "../sango-platform" }
+sango-net = { path = "../sango-net", optional = true }
+bytemuck.workspace = true
+chrono = { workspace = true, default-features = true }
+log.workspace = true
+num-traits.workspace = true
+rand.workspace = true
+rand_pcg.workspace = true
+sango-gamesupport = { path = "../sango-gamesupport" }
+sango-match = { path = "../sango-match" }
+sango-net-protocol = { path = "../sango-net-protocol" }
+sango-replay = { path = "../sango-replay" }
+thiserror.workspace = true
+# Spectators' turn-start snapshots (pvp/snapshots.rs).
+zstd.workspace = true
+# Runtime-neutral synchronization and futures macros only.
+tokio = { workspace = true, features = ["sync", "macros"] }
+tokio-util = { workspace = true, features = ["rt"] }
+# `std::time::Instant` panics in a browser; this is the same API backed
+# by `performance.now()` there and by std everywhere else.
+web-time.workspace = true
+
+
+# tests/clock_sync_e2e.rs: two whole sessions over an in-process network.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+async-trait.workspace = true
+datachannel-wrapper.workspace = true
+num-rational.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
+# The reconnect scenarios rebuild the link through the test's own wire.
+sango-net = { path = "../sango-net", features = ["test-transport"] }
+
+[lints]
+workspace = true
+
+[features]
+default = ["netplay"]
+netplay = ["dep:sango-net"]
