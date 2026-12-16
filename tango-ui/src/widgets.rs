@@ -779,6 +779,72 @@ pub fn chunky_checkbox_sized(
     }
 }
 
+/// A [`chunky_checkbox`] tick `size` logical pixels square with its
+/// words at `text_size`: the border and corners scaled to the box
+/// ([`chunky_checkbox_sized`]), and the check drawn as a centred stroke
+/// rather than the icon font's glyph, which a small box leaves low and
+/// to the right (owner, 2026-12-16).
+pub fn sized_checkbox<'a, M: Clone + 'a>(
+    on: bool,
+    label: String,
+    size: f32,
+    text_size: f32,
+    toggle: impl Fn(bool) -> M + 'a,
+) -> Element<'a, M> {
+    use iced::widget::canvas;
+
+    struct Check;
+    impl<M> canvas::Program<M> for Check {
+        type State = ();
+        fn draw(
+            &self,
+            _state: &(),
+            renderer: &iced::Renderer,
+            _theme: &Theme,
+            bounds: iced::Rectangle,
+            _cursor: iced::mouse::Cursor,
+        ) -> Vec<canvas::Geometry> {
+            use canvas::{Frame, LineCap, LineJoin, Path, Stroke};
+            let mut frame = Frame::new(renderer, bounds.size());
+            let s = bounds.width.min(bounds.height);
+            let at = |x: f32, y: f32| iced::Point::new(x * s, y * s);
+            let check = Path::new(|b| {
+                b.move_to(at(0.24, 0.52));
+                b.line_to(at(0.43, 0.70));
+                b.line_to(at(0.76, 0.32));
+            });
+            frame.stroke(
+                &check,
+                Stroke::default()
+                    .with_color(iced::Color::WHITE)
+                    .with_width((s * 0.15).max(1.5))
+                    .with_line_cap(LineCap::Round)
+                    .with_line_join(LineJoin::Round),
+            );
+            vec![frame.into_geometry()]
+        }
+    }
+
+    let tick = iced::widget::checkbox(on)
+        .label(label)
+        .on_toggle(toggle)
+        .size(size)
+        .spacing(6)
+        .text_size(text_size)
+        .style(move |theme: &Theme, status| {
+            let mut style = chunky_checkbox_sized(size)(theme, status);
+            style.icon_color = iced::Color::TRANSPARENT;
+            style
+        });
+    if !on {
+        return tick.into();
+    }
+    let mark = container(canvas(Check).width(size).height(size))
+        .height(iced::Length::Fill)
+        .align_y(Alignment::Center);
+    iced::widget::stack![tick, mark].into()
+}
+
 /// The box size [`chunky_checkbox`]'s border and corners are drawn for.
 const CHECKBOX_SIZE: f32 = 13.0;
 const CHECKBOX_RADIUS: f32 = 5.0;
