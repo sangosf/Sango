@@ -54,8 +54,7 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
     let (main_horizontal, main_vertical) = main_frame_alignment(ctx.opponent_view);
     let frame = framebuffer_view(ctx, touch_spot, main_horizontal, main_vertical);
     // One over the other, the bottom console stays above the bar.
-    let reserve = bar_rest(layout_context(state));
-    let frame = stacked_framebuffers(ctx, frame, pip_touch_spot, ctx.opponent_view, reserve);
+    let frame = stacked_framebuffers(ctx, frame, pip_touch_spot, ctx.opponent_view);
     // Whose view shows where, as the screens are placed.
     let pov = pov_stacking(ctx);
     // A live match's viewer: the players' setup drawers, each as its

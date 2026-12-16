@@ -14,7 +14,7 @@ pub(crate) fn view<'a>(s: &'a TrainingSession, ctx: Ctx<'a>) -> Element<'a, Sess
     let now = iced::time::Instant::now();
     let (main_horizontal, main_vertical) = main_frame_alignment(ctx.opponent_view);
     let frame = framebuffer_view(ctx, None, main_horizontal, main_vertical);
-    let frame = stacked_framebuffers(ctx, frame, None, ctx.opponent_view, 0.0);
+    let frame = stacked_framebuffers(ctx, frame, None, ctx.opponent_view);
     let body = emulator_body(frame, [None, None]);
     let mut stacked = stack![body];
     // Opponent-screen PiP — outside the controls gate, so it doesn't tuck

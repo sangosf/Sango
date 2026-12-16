@@ -322,8 +322,9 @@ pub struct DsPresent {
     /// Sample smoothly where a screen's scale isn't whole.
     pub smooth: bool,
     pub published: Arc<Mutex<Option<Published>>>,
-    /// The main game view's: its drawn area is remembered for the
-    /// Graphics settings ([`ds_layout::remember_game_pane`]).
+    /// The main game view's: the pane its screens are laid out in is
+    /// remembered for the Graphics settings
+    /// ([`ds_layout::remember_game_pane`]).
     pub game_view: bool,
     /// The game area of a Custom layout (`config::DsLayoutKey::index`)
     /// this widget covers whole: remembered for the screen editor and
@@ -332,6 +333,35 @@ pub struct DsPresent {
     /// Two consoles' top screens laid out as one console's two, this
     /// widget drawing console `n`'s ([`ds_layout::Layout::joint_part`]).
     pub joint: Option<usize>,
+    /// Two consoles one over the other over the whole widget, packed the
+    /// screen gap apart ([`ds_layout::stacked_panes`]), this widget
+    /// drawing console `n`'s (0 the upper one).
+    pub stacked: Option<usize>,
+    /// The strip (logical pixels) kept under consoles one over the other
+    /// for a bar, which [`Self::stacked`] and [`Self::joint`] consoles may
+    /// size their panes into where the screens still fit the widget.
+    pub extra: f32,
+}
+
+/// The layout a [`DsPresent`] draws in a drawn area of `w` × `h`
+/// physical pixels at `scale` physical pixels per logical one, and the
+/// size of the pane its screens are laid out in (the area itself, but
+/// for [`DsPresent::stacked`] and [`DsPresent::joint`]).
+pub fn present_layout(ds: &DsPresent, w: f32, h: f32, scale: f32) -> (ds_layout::Layout, (f32, f32)) {
+    let extra = ds.extra * scale;
+    match (ds.joint, ds.stacked) {
+        (Some(console), _) => {
+            let (offset, (pw, ph)) = ds_layout::joint_pane(w, h, ds.params, extra);
+            let laid = ds_layout::setup_joint(pw, ph, ds.params).joint_part(console);
+            (laid.translated(offset), (pw, ph))
+        }
+        (None, Some(console)) => {
+            let panes = ds_layout::stacked_panes(w, h, ds.params, SPLIT_MARGIN * scale, extra);
+            let (offset, (pw, ph)) = panes[console.min(1)];
+            (ds_layout::setup(pw, ph, ds.params).translated(offset), (pw, ph))
+        }
+        (None, None) => (ds_layout::setup(w, h, ds.params), (w, h)),
+    }
 }
 
 /// How a pane's drawn area makes up its Custom layout's game area.
@@ -342,7 +372,9 @@ pub enum AreaOf {
     /// The left of two side-by-side panes, with [`SPLIT_MARGIN`] outside
     /// each.
     LeftOfTwo,
-    /// The top of two stacked panes, with [`SPLIT_MARGIN`] outside each.
+    /// Two consoles one over the other, packed the screen gap apart over
+    /// the whole area ([`ds_layout::stacked_panes`], [`SPLIT_MARGIN`]
+    /// kept above and below): each console's pane is the whole area.
     TopOfTwo,
 }
 
@@ -373,15 +405,23 @@ impl AreaOf {
     /// physical pixels per logical one.
     pub fn whole(self, (w, h): (f32, f32), scale: f32) -> (f32, f32) {
         match self {
-            Self::Whole => (w, h),
+            Self::Whole | Self::TopOfTwo => (w, h),
             Self::LeftOfTwo => (w * 2.0 + 2.0 * SPLIT_MARGIN * scale, h),
-            Self::TopOfTwo => (w, h * 2.0 + 2.0 * SPLIT_MARGIN * scale),
         }
     }
 
-    /// The two panes' places (offset, size; physical) in a whole area,
-    /// or the whole area for [`Self::Whole`].
-    pub fn panes(self, (w, h): (f32, f32), scale: f32) -> [((f32, f32), (f32, f32)); 2] {
+    /// The two consoles' panes (offset, size; physical) in a whole area
+    /// at `scale` physical pixels per logical one, both laid out with
+    /// `params`, or the whole area for [`Self::Whole`]. One over the
+    /// other, the panes may size into `extra` (physical) more height
+    /// ([`ds_layout::stacked_panes`]).
+    pub fn panes(
+        self,
+        (w, h): (f32, f32),
+        scale: f32,
+        params: ds_layout::Params,
+        extra: f32,
+    ) -> [ds_layout::Pane; 2] {
         let m = SPLIT_MARGIN * scale;
         match self {
             Self::Whole => [((0.0, 0.0), (w, h)); 2],
@@ -389,10 +429,7 @@ impl AreaOf {
                 let pw = ((w - 2.0 * m) / 2.0).max(1.0);
                 [((m, 0.0), (pw, h)), ((m + pw, 0.0), (pw, h))]
             }
-            Self::TopOfTwo => {
-                let ph = ((h - 2.0 * m) / 2.0).max(1.0);
-                [((0.0, m), (w, ph)), ((0.0, m + ph), (w, ph))]
-            }
+            Self::TopOfTwo => ds_layout::stacked_panes(w, h, params, m, extra),
         }
     }
 }
@@ -963,18 +1000,17 @@ impl Pipeline {
             inward((bounds.y + bounds.height) * scale, false),
         );
         let (w, h) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
-        if ds.game_view {
-            ds_layout::remember_game_pane(w, h);
-        }
         if let Some((index, of)) = ds.area {
             let (aw, ah) = of.whole((w, h), scale);
             ds_layout::remember_game_area(index, aw, ah, of.code());
             ds_layout::remember_pixel_scale(scale);
         }
-        let layout = match ds.joint {
-            Some(console) => ds_layout::setup_joint(w, h, ds.params).joint_part(console),
-            None => ds_layout::setup(w, h, ds.params),
-        };
+        let (layout, pane) = present_layout(ds, w, h, scale);
+        if ds.game_view {
+            // The pane the screens are laid out in, which the Graphics
+            // settings lay them out in again.
+            ds_layout::remember_game_pane(pane.0, pane.1);
+        }
 
         let mut data = [0f32; 3 * 8 + 4];
         for (i, (screen, m)) in layout.screens.iter().enumerate() {
@@ -1236,6 +1272,8 @@ mod tests {
                 game_view: false,
                 area: None,
                 joint: None,
+                stacked: None,
+                extra: 0.0,
             }),
         };
         let mut pipeline = Pipeline::new(&device, &queue, format);
@@ -1407,19 +1445,31 @@ mod tests {
         assert_eq!(at(390, 128), RED);
     }
 
-    /// Two stacked panes make up the area they were measured from, and
-    /// the area splits back into them (a strip kept under the stack is
-    /// outside both).
+    /// Consoles one over the other each cover the whole area, so it is
+    /// the area as drawn; their panes are packed in it, the margin kept
+    /// above and below (a strip kept under the stack is outside it).
     #[test]
-    fn top_of_two_whole_and_panes_round_trip() {
+    fn top_of_two_covers_the_whole_area() {
         for scale in [1.0f32, 1.25, 2.0] {
-            let pane = (600.0, 300.0);
-            let whole = AreaOf::TopOfTwo.whole(pane, scale);
-            let m = SPLIT_MARGIN * scale;
-            assert_eq!(whole, (600.0, 600.0 + 2.0 * m));
-            let panes = AreaOf::TopOfTwo.panes(whole, scale);
-            assert_eq!(panes[0], ((0.0, m), pane));
-            assert_eq!(panes[1], ((0.0, m + 300.0), pane));
+            let area = (600.0, 900.0);
+            assert_eq!(AreaOf::TopOfTwo.whole(area, scale), area);
+            let p = params();
+            let panes = AreaOf::TopOfTwo.panes(area, scale, p, 0.0);
+            assert_eq!(panes, ds_layout::stacked_panes(600.0, 900.0, p, SPLIT_MARGIN * scale, 0.0));
+            let ds = |console| DsPresent {
+                params: p,
+                smooth: false,
+                published: Arc::new(Mutex::new(None)),
+                game_view: false,
+                area: None,
+                joint: None,
+                stacked: Some(console),
+                extra: 0.0,
+            };
+            let (_, a0, _, a1) = ds_layout::bounds(&present_layout(&ds(0), 600.0, 900.0, scale).0);
+            let (_, b0, _, b1) = ds_layout::bounds(&present_layout(&ds(1), 600.0, 900.0, scale).0);
+            assert_eq!(a1, b0);
+            assert!(a0 >= SPLIT_MARGIN * scale && b1 <= 900.0 - SPLIT_MARGIN * scale, "{a0} {b1}");
         }
     }
 }

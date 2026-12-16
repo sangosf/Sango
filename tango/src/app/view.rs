@@ -1030,20 +1030,26 @@ impl App {
                     && key.context != crate::config::DsLayoutContext::Matches
                     && view == crate::config::OpponentView::PictureInPicture,
                 view,
+                extra: layout_editor::scene_extra(key, params.layout, view, scale),
             };
             let (lw, lh) = (area.0 / scale, area.1 / scale);
             let mut layers: Vec<Element<'_, Message>> = Vec::new();
-            if let (Some((main, other)), true) = (frames.as_ref(), key.joint()) {
-                // Both top screens laid out as one console's two: each
-                // console's widget covers the area, drawing its own.
+            if let (Some((main, other)), true) = (frames.as_ref(), key.joint() || scene.packed()) {
+                // Both top screens laid out as one console's two, or two
+                // consoles packed one over the other: each console's
+                // widget covers the area, drawing its own as the session
+                // does.
                 let params = scene.panes()[0].params;
+                let joint = key.joint();
                 let ds = |i: usize| DsPresent {
                     params,
                     smooth: filter,
                     published: published[i].clone(),
                     game_view: false,
                     area: None,
-                    joint: Some(i),
+                    joint: joint.then_some(i),
+                    stacked: (!joint).then_some(i),
+                    extra: scene.extra / scale,
                 };
                 layers.push(
                     iced::widget::shader::Shader::new(Program::ds(main.clone(), ds(0)))
@@ -1070,6 +1076,8 @@ impl App {
                         game_view: false,
                         area: None,
                         joint: None,
+                        stacked: None,
+                        extra: 0.0,
                     };
                     let (w, h) = (pane.size.0 / scale, pane.size.1 / scale);
                     let fb: Element<'_, Message> = match (i, other) {
@@ -1106,6 +1114,8 @@ impl App {
                     game_view: false,
                     area: None,
                     joint: None,
+                    stacked: None,
+                    extra: 0.0,
                 };
                 layers.push(
                     container(

@@ -96,8 +96,8 @@ impl Presentation {
     }
 
     /// The game area the main pane's GPU pass measures for the screen
-    /// editor: its own when it covers the whole area, else the area of
-    /// two panes when both consoles share it, split.
+    /// editor: its own when it covers the whole area (consoles one over
+    /// the other too), else the area of two panes side by side.
     fn area(&self, view: crate::config::OpponentView) -> Option<(usize, crate::platform::video::framebuffer::AreaOf)> {
         use crate::config::OpponentView as V;
         use crate::platform::video::framebuffer::AreaOf;
@@ -124,6 +124,28 @@ impl Presentation {
     fn stacks_vertically(&self, view: crate::config::OpponentView) -> bool {
         let layout = self.ds.map_or(ds_layout::LayoutType::Natural, |p| p.layout);
         crate::ui::layout_editor::stacks_vertically(self.key, layout, view)
+    }
+
+    /// The strip (logical px) kept free under both consoles one over the
+    /// other for the bar ([`bar_rest`]), which their screens may size
+    /// into where they still fit above it; none otherwise.
+    fn bar_strip(&self, view: crate::config::OpponentView) -> f32 {
+        if self.key.both && self.stacks_vertically(view) {
+            bar_rest(self.key.context)
+        } else {
+            0.0
+        }
+    }
+
+    /// Both consoles one over the other as melonDS lays each out, packed
+    /// the screen gap apart over the whole area
+    /// ([`ds_layout::stacked_panes`]): each pane is the whole area.
+    fn packed(&self, view: crate::config::OpponentView) -> bool {
+        self.ds.is_some()
+            && self.key.both
+            && view == crate::config::OpponentView::StackVertically
+            && !self.four_screens
+            && !self.joint
     }
 
     /// Where the other console shows beside the main one, when both
@@ -303,10 +325,32 @@ pub(crate) fn live_opponent_view(
     let Some(params) = ds_params(state, d, true, None, chosen) else {
         return chosen;
     };
-    // The screens' area in a pane of this size, at the smooth fit (the
+    // The screens' area in a console's pane, at the smooth fit (the
     // window's shape is what decides, not its whole-pixel steps).
-    let area = |pw: f32, ph: f32| screens_area(&ds_layout::setup(pw, ph, params));
+    let area = |view, aw: f32, ah: f32, extra: f32| {
+        let (pw, ph) = stack_pane(view, aw, ah, params, extra);
+        screens_area(&ds_layout::setup(pw, ph, params))
+    };
     pick_stack(w, h, reserve, area)
+}
+
+/// One console's pane (logical px) where both share a `w` × `h` game
+/// area as `view` stacks them: side by side, half of it inside the
+/// margins; one over the other, packed ([`ds_layout::stacked_panes`]),
+/// sized into up to `extra` of the strip under the area.
+fn stack_pane(
+    view: crate::config::OpponentView,
+    w: f32,
+    h: f32,
+    params: ds_layout::Params,
+    extra: f32,
+) -> (f32, f32) {
+    use crate::platform::video::framebuffer::SPLIT_MARGIN;
+    if view == crate::config::OpponentView::StackHorizontally {
+        (((w - 2.0 * SPLIT_MARGIN) / 2.0).max(1.0), h)
+    } else {
+        ds_layout::stacked_panes(w, h, params, SPLIT_MARGIN, extra)[0].1
+    }
 }
 
 /// The middle of what a laid-out pane draws: of its last screen (a
@@ -376,8 +420,10 @@ pub(crate) fn joint_view(
     }
 }
 
-/// [`pick_joint_stack`] for a `window` (logical px): only a Natural
-/// layout follows the stacking; any other draws the same either way.
+/// [`pick_stack`] for both top screens as one console's two (see
+/// [`ds_layout::Layout::joint_part`]) in a `window` (logical px): only a
+/// Natural layout follows the stacking; any other draws the same either
+/// way.
 fn pick_joint_view(
     chosen: crate::config::OpponentView,
     d: crate::config::DsDisplay,
@@ -386,10 +432,12 @@ fn pick_joint_view(
     if d.layout != ds_layout::LayoutType::Natural {
         return chosen;
     }
-    let area = |view, pw: f32, ph: f32| {
-        screens_area(&ds_layout::setup_joint(pw, ph, crate::ui::layout_editor::joint_params(d, view, true)))
+    let area = |view, aw: f32, ah: f32, extra: f32| {
+        let params = crate::ui::layout_editor::joint_params(d, view, true);
+        let (_, (pw, ph)) = ds_layout::joint_pane(aw, ah, params, extra);
+        screens_area(&ds_layout::setup_joint(pw, ph, params))
     };
-    pick_joint_stack(w, h, bar_rest(crate::config::DsLayoutContext::Spectating), area)
+    pick_stack(w, h, bar_rest(crate::config::DsLayoutContext::Spectating), area)
 }
 
 /// The area the screens of a laid-out pane cover.
@@ -397,30 +445,21 @@ fn screens_area(laid: &ds_layout::Layout) -> f32 {
     laid.screens.iter().map(|(_, m)| (m[0] * m[3] - m[1] * m[2]).abs()).sum()
 }
 
-/// Both top screens as one console's two (see [`ds_layout::Layout::joint_part`]):
-/// side by side or one over the other, whichever `area` (the stacking's
-/// layout in a `w` × `h` game area) draws bigger. One over the other
-/// keeps `reserve` free under it, for the bar.
-fn pick_joint_stack(
+/// Side by side or one over the other, whichever draws the screens
+/// bigger in a `w` × `h` window: `area` is a console's screens' area
+/// (logical px) with both stacked as the view says in a game area, the
+/// last number the strip under it they may size into. One over the
+/// other keeps `reserve` free under the stack, for the bar.
+fn pick_stack(
     w: f32,
     h: f32,
     reserve: f32,
-    area: impl Fn(crate::config::OpponentView, f32, f32) -> f32,
+    area: impl Fn(crate::config::OpponentView, f32, f32, f32) -> f32,
 ) -> crate::config::OpponentView {
     use crate::config::OpponentView as V;
-    if area(V::StackHorizontally, w, h) > area(V::StackVertically, w, (h - reserve).max(1.0)) * 1.001 {
-        V::StackHorizontally
-    } else {
-        V::StackVertically
-    }
-}
-
-/// Side by side or one over the other, whichever gives the screens more
-/// room (`area` of a pane, logical px) in a `w` × `h` window. One over
-/// the other keeps `reserve` free under the stack, for the bar.
-fn pick_stack(w: f32, h: f32, reserve: f32, area: impl Fn(f32, f32) -> f32) -> crate::config::OpponentView {
-    use crate::config::OpponentView as V;
-    if area(w / 2.0, h) > area(w, ((h - reserve) / 2.0).max(1.0)) * 1.001 {
+    let side = area(V::StackHorizontally, w, h, 0.0);
+    let over = area(V::StackVertically, w, (h - reserve).max(1.0), reserve);
+    if side > over * 1.001 {
         V::StackHorizontally
     } else {
         V::StackVertically
@@ -429,7 +468,9 @@ fn pick_stack(w: f32, h: f32, reserve: f32, area: impl Fn(f32, f32) -> f32) -> c
 
 /// Room (logical px) kept under consoles one over the other for the bar
 /// that floats there, so the bottom console sits above it (the bar at
-/// rest; the strip stays when it hides): none where no bar floats.
+/// rest; the strip stays when it hides): none where no bar floats. The
+/// consoles' panes are sized as if the area took it in too, where their
+/// screens packed together still fit above it ([`ds_layout::stacked_panes`]).
 pub fn bar_rest(context: crate::config::DsLayoutContext) -> f32 {
     use crate::config::DsLayoutContext as C;
     match context {
@@ -797,6 +838,8 @@ pub fn game_window_view<'a>(ctx: Ctx<'a>, screen: GameScreen) -> Element<'a, Mes
         game_view: false,
         area: None,
         joint: None,
+        stacked: None,
+        extra: 0.0,
     };
     let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::Program::ds(base_frame, ds))
         .width(Fill)
@@ -866,6 +909,8 @@ pub(super) fn framebuffer_view<'a>(
         let published = state.ds_published[0].clone();
         let area = presentation.area(ctx.opponent_view);
         let joint = presentation.joint.then_some(0);
+        let stacked = presentation.packed(ctx.opponent_view).then_some(0);
+        let extra = presentation.bar_strip(ctx.opponent_view);
         return iced::widget::responsive(move |size| {
             let ds = DsPresent {
                 params,
@@ -874,6 +919,8 @@ pub(super) fn framebuffer_view<'a>(
                 game_view: true,
                 area,
                 joint,
+                stacked,
+                extra,
             };
             let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::Program::ds(
                 base_frame.clone(),
@@ -950,6 +997,8 @@ fn opponent_framebuffer_view<'a>(
             game_view: false,
             area: None,
             joint: presentation.joint.then_some(1),
+            stacked: presentation.packed(ctx.opponent_view).then_some(1),
+            extra: presentation.bar_strip(ctx.opponent_view),
         };
         let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::ds(base_frame, ds))
             .width(Fill)
@@ -977,21 +1026,23 @@ fn opponent_framebuffer_view<'a>(
     .into()
 }
 
-/// Split the emulator body into two equal perspective panes along the
-/// selected axis. Both arrangements have a zero-width center seam.
-/// `bottom_reserve` (logical px, from [`bar_rest`]) is kept empty under
+/// Show both consoles as the selected view stacks them. Side by side,
+/// two equal panes with a zero-width center seam. One over the other, a
+/// DS's two consoles each over the whole area, laid out packed the
+/// screen gap apart ([`ds_layout::stacked_panes`]); anything else's in
+/// two equal panes. The bar's strip ([`bar_rest`]) is kept empty under
 /// consoles one over the other, so the bottom one ends above it.
 pub(super) fn stacked_framebuffers<'a>(
     ctx: Ctx<'a>,
     main: Element<'a, Message>,
     opponent_touch: Option<(u16, u16)>,
     view: crate::config::OpponentView,
-    bottom_reserve: f32,
 ) -> Element<'a, Message> {
     // One over the other only: the area both consoles share ends above
     // the strip.
     let presentation = Presentation::of(ctx);
     let vertical = presentation.stacks_vertically(view);
+    let bottom_reserve = bar_rest(presentation.key.context);
     let reserve = |e: Element<'a, Message>| -> Element<'a, Message> {
         if !vertical || bottom_reserve <= 0.0 {
             return e;
@@ -1005,10 +1056,12 @@ pub(super) fn stacked_framebuffers<'a>(
             .height(Fill)
             .into()
     };
-    // A Custom layout for both consoles, or both top screens laid out as
-    // one console's: each console's pane is the whole area, the screens
-    // wherever the layout puts them.
-    if (presentation.four_screens || presentation.joint)
+    // A Custom layout for both consoles, both top screens laid out as
+    // one console's, or two consoles packed one over the other: each
+    // console's pane is the whole area, the screens wherever the layout
+    // puts them. The main console's stylus is under the other's pane,
+    // which takes no pointer events.
+    if (presentation.four_screens || presentation.joint || presentation.packed(view))
         && matches!(
             view,
             crate::config::OpponentView::StackHorizontally | crate::config::OpponentView::StackVertically
@@ -1119,6 +1172,8 @@ pub(crate) fn pip_overlay<'a>(
                         game_view: false,
                         area: None,
                         joint: None,
+                        stacked: None,
+                        extra: 0.0,
                     };
                     let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::ds(
                         frame.clone(),
@@ -1286,11 +1341,13 @@ mod tests {
             gap: 8,
             ..Default::default()
         };
-        let area = |view, w, h| {
-            screens_area(&ds_layout::setup_joint(w, h, crate::ui::layout_editor::joint_params(d, view, true)))
+        let area = |view, w, h, extra| {
+            let params = crate::ui::layout_editor::joint_params(d, view, true);
+            let (_, (pw, ph)) = ds_layout::joint_pane(w, h, params, extra);
+            screens_area(&ds_layout::setup_joint(pw, ph, params))
         };
-        assert_eq!(pick_joint_stack(1920.0, 1080.0, 62.0, area), V::StackHorizontally);
-        assert_eq!(pick_joint_stack(1080.0, 1920.0, 62.0, area), V::StackVertically);
+        assert_eq!(pick_stack(1920.0, 1080.0, 62.0, area), V::StackHorizontally);
+        assert_eq!(pick_stack(1080.0, 1920.0, 62.0, area), V::StackVertically);
     }
 
     #[test]
@@ -1379,19 +1436,49 @@ mod tests {
 
     #[test]
     fn the_bar_strip_can_tip_a_square_window_to_side_by_side() {
-        // Two whole DS consoles (256 x 384) fitted into a pane, smooth.
-        let area = |w: f32, h: f32| {
-            let s = (w / 256.0).min(h / 384.0);
-            256.0 * 384.0 * s * s
+        // Two whole DS consoles (256 x 384), smooth, as they are drawn.
+        let params = crate::ui::layout_editor::base_params(crate::config::DsDisplay::default(), true);
+        let area = |view, w: f32, h: f32, extra: f32| {
+            let (pw, ph) = stack_pane(view, w, h, params, extra);
+            screens_area(&ds_layout::setup(pw, ph, params))
         };
-        // 1024 x 1560: one over the other fits 1024 x 780 per pane
-        // (2.03x), side by side 512 x 1560 (2x); stacked wins without
-        // the strip...
+        // 1024 x 1560: one over the other fits 768 per console between
+        // the margins (2x), side by side 500 x 1560 (1.95x); stacked
+        // wins without the strip...
         assert_eq!(pick_stack(1024.0, 1560.0, 0.0, area), V::StackVertically);
-        // ...but not once 62 px are kept for the bar (1.95x).
+        // ...but not once 62 px are kept for the bar (1.92x): the pair
+        // packed has to fit above it.
         assert_eq!(pick_stack(1024.0, 1560.0, 62.0, area), V::StackHorizontally);
         // A tall window stays one over the other, a wide one side by side.
         assert_eq!(pick_stack(800.0, 2000.0, 62.0, area), V::StackVertically);
         assert_eq!(pick_stack(1920.0, 1080.0, 62.0, area), V::StackHorizontally);
+    }
+
+    /// Consoles one over the other draw packed over the whole area,
+    /// sized into the bar's strip; side by side, in their own panes.
+    #[test]
+    fn consoles_one_over_the_other_are_packed() {
+        let both = crate::config::DsLayoutKey::both(C::Replays);
+        let at = |key: crate::config::DsLayoutKey, four_screens| Presentation {
+            ds: Some(crate::ui::layout_editor::base_params(crate::config::DsDisplay::default(), false)),
+            pip_basis: None,
+            key,
+            display: crate::config::DsDisplay::default(),
+            four_screens,
+            joint: key.joint(),
+            native: (1, 1),
+        };
+        assert!(at(both, false).packed(V::StackVertically));
+        assert_eq!(at(both, false).bar_strip(V::StackVertically), 96.0);
+        assert!(!at(both, false).packed(V::StackHorizontally));
+        assert_eq!(at(both, false).bar_strip(V::StackHorizontally), 0.0);
+        assert!(!at(both, true).packed(V::StackVertically));
+        // Training: packed, no bar.
+        let training = crate::config::DsLayoutKey::both(C::Matches);
+        assert!(at(training, false).packed(V::StackVertically));
+        assert_eq!(at(training, false).bar_strip(V::StackVertically), 0.0);
+        // Both top screens as one console's: their own pane.
+        let joint = crate::config::DsLayoutKey::both(C::Spectating).with_hidden(true);
+        assert!(!at(joint, false).packed(V::StackVertically));
     }
 }

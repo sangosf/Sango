@@ -211,16 +211,18 @@ pub struct Params {
     pub placement: Option<Placement>,
 }
 
-/// The game view's drawn area, in physical pixels, the last time it was
-/// drawn: what the Graphics settings measure the Custom sizing against.
+/// The pane the game view laid its screens out in (its drawn area, or a
+/// console's pane when two share it), in physical pixels, the last time
+/// it was drawn: what the Graphics settings measure the Custom sizing
+/// against.
 static LAST_GAME_PANE: std::sync::Mutex<Option<(f32, f32)>> = std::sync::Mutex::new(None);
 
-/// Remembers the game view's drawn area (see [`last_game_pane`]).
+/// Remembers the game view's pane (see [`last_game_pane`]).
 pub fn remember_game_pane(w: f32, h: f32) {
     *LAST_GAME_PANE.lock().unwrap_or_else(|e| e.into_inner()) = Some((w, h));
 }
 
-/// The game view's drawn area the last time it was drawn, if it has been.
+/// The game view's pane the last time it was drawn, if it has been.
 pub fn last_game_pane() -> Option<(f32, f32)> {
     *LAST_GAME_PANE.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -399,6 +401,151 @@ impl Layout {
             .find(|(s, _)| *s == Screen::Bottom)
             .map(|(_, m)| transform(m, (x as f32 + 0.5, y as f32 + 0.5)))
     }
+
+    /// The layout moved `(dx, dy)` pixels: its screens, and the touch
+    /// screen's way back with them, so a point on a moved screen still
+    /// lands on the same pixel of it.
+    pub fn translated(&self, (dx, dy): (f32, f32)) -> Layout {
+        // The way back takes the point back first: m(p - d).
+        let back = |mut m: M23| {
+            m[4] -= dx * m[0] + dy * m[2];
+            m[5] -= dx * m[1] + dy * m[3];
+            m
+        };
+        Layout {
+            screens: self
+                .screens
+                .iter()
+                .map(|(s, m)| {
+                    let mut m = *m;
+                    translate(&mut m, dx, dy);
+                    (*s, m)
+                })
+                .collect(),
+            touch: self.touch.map(back),
+            hybrid_touch: self.hybrid_touch.map(back),
+        }
+    }
+}
+
+/// The screen gap between two screens drawn `a` and `b` physical pixels
+/// per DS pixel, as melonDS draws it: half of it beside each screen, at
+/// that screen's size.
+pub fn gap_between(gap: u32, a: f32, b: f32) -> f32 {
+    gap as f32 * (a + b) / 2.0
+}
+
+/// Where one console's screens are laid out in a game area: the offset
+/// of the pane and its size (physical pixels). [`setup`] in a pane of
+/// that size, moved by the offset ([`Layout::translated`]), draws them.
+pub type Pane = ((f32, f32), (f32, f32));
+
+/// The top edge of a layout's highest screen and that screen's scale,
+/// and the bottom edge of its lowest one and that one's scale.
+fn vertical_ends(laid: &Layout) -> Option<((f32, f32), (f32, f32))> {
+    let mut top: Option<(f32, f32)> = None;
+    let mut bottom: Option<(f32, f32)> = None;
+    for (_, m) in &laid.screens {
+        let (_, y0, _, y1) = screen_bounds(m);
+        // Pixels per DS pixel, as the gap is scaled (no aspect stretches it).
+        let s = m[2].hypot(m[3]);
+        if top.is_none_or(|(t, _)| y0 < t) {
+            top = Some((y0, s));
+        }
+        if bottom.is_none_or(|(b, _)| y1 > b) {
+            bottom = Some((y1, s));
+        }
+    }
+    Some((top?, bottom?))
+}
+
+/// The largest `e` in `0..=extra` that `fits` (it does at 0, and fits
+/// less as `e` grows), to within a 16th halving.
+fn largest_fitting(extra: f32, fits: impl Fn(f32) -> bool) -> f32 {
+    if fits(extra) {
+        return extra;
+    }
+    let (mut lo, mut hi) = (0.0f32, extra);
+    for _ in 0..16 {
+        let mid = (lo + hi) / 2.0;
+        if fits(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// Two consoles one over the other in a `w` × `h` game area, `margin`
+/// kept above and below: each console laid out as in its half of the
+/// area (both alike), but with the halves sized as if the area were up
+/// to `extra` taller (the strip kept under the stack for a bar) where
+/// the pair still fits, and the pair packed: the screen gap (at the two
+/// facing screens' sizes, as melonDS scales it) between the first
+/// console's lowest screen and the second's highest, the pair centered
+/// between the margins. Where the halves are filled, the gap between
+/// the consoles shrinks to what is left; the screens are never smaller
+/// than in the halves. A Custom layout's places are kept in the halves.
+pub fn stacked_panes(w: f32, h: f32, p: Params, margin: f32, extra: f32) -> [Pane; 2] {
+    let half = ((h - 2.0 * margin) / 2.0).max(1.0);
+    let halves = [((0.0, margin), (w, half)), ((0.0, margin + half), (w, half))];
+    if p.layout == LayoutType::Custom && p.placement.is_some() {
+        return halves;
+    }
+    let room = 2.0 * half;
+    // The pane `e` taller than the halves: its height, where its content
+    // starts, how tall the content is, and the gap between two of it.
+    let at = |e: f32| {
+        let ph = half + e / 2.0;
+        let ((y0, top_scale), (y1, bottom_scale)) = vertical_ends(&setup(w, ph, p))?;
+        Some((ph, y0, y1 - y0, gap_between(p.gap, bottom_scale, top_scale)))
+    };
+    let fits = |e: f32| at(e).is_some_and(|(_, _, c, g)| 2.0 * c + g <= room + 0.01);
+    let e = if extra > 0.0 && fits(0.0) { largest_fitting(extra, fits) } else { 0.0 };
+    let Some((ph, y0, c, g)) = at(e) else {
+        return halves;
+    };
+    let g = g.min((room - 2.0 * c).max(0.0));
+    let mut first = margin + (room - (2.0 * c + g)) / 2.0;
+    let mut second = first + c + g;
+    if p.integer {
+        // On whole pixels, so whole scales stay crisp.
+        first = first.floor();
+        second = (first + c + g).round();
+    }
+    [((0.0, first - y0), (w, ph)), ((0.0, second - y0), (w, ph))]
+}
+
+/// Two consoles' top screens laid out as one console's two ([`setup_joint`])
+/// in a `w` × `h` game area: the pane sized as if the area were up to
+/// `extra` taller (the strip kept under it for a bar) where the content
+/// still fits in the area, the content centered in it. The whole area
+/// without `extra`, or for a Custom layout's places.
+pub fn joint_pane(w: f32, h: f32, p: Params, extra: f32) -> Pane {
+    let whole = ((0.0, 0.0), (w, h));
+    if extra <= 0.0 || (p.layout == LayoutType::Custom && p.placement.is_some()) {
+        return whole;
+    }
+    // The pane `e` taller: where its content starts, and how tall it is.
+    let at = |e: f32| {
+        let ((y0, _), (y1, _)) = vertical_ends(&setup_joint(w, h + e, p))?;
+        Some((y0, y1 - y0))
+    };
+    let fits = |e: f32| at(e).is_some_and(|(_, c)| c <= h + 0.01);
+    if !fits(0.0) {
+        return whole;
+    }
+    // Less than a pixel taller draws the same.
+    let e = largest_fitting(extra, fits);
+    let Some((y0, c)) = at(e).filter(|_| e >= 0.5) else {
+        return whole;
+    };
+    let mut top = (h - c) / 2.0;
+    if p.integer {
+        top = top.floor();
+    }
+    ((0.0, top - y0), (w, h + e))
 }
 
 /// melonDS's `ScreenLayout::Setup` for a pane of `w` × `h` pixels; when
@@ -1558,6 +1705,132 @@ mod tests {
         // Without a placement, Custom lays out as Natural.
         let natural = setup(1000.0, 800.0, Params { placement: None, ..p });
         assert_eq!(natural, setup(1000.0, 800.0, Params { layout: LayoutType::Natural, ..p }));
+    }
+
+    /// Two consoles one over the other, as [`stacked_panes`] lays them
+    /// out: each console's layout moved into the area.
+    fn stacked(w: f32, h: f32, p: Params, margin: f32, extra: f32) -> [Layout; 2] {
+        stacked_panes(w, h, p, margin, extra).map(|(offset, (pw, ph))| setup(pw, ph, p).translated(offset))
+    }
+
+    /// A layout's top and bottom edges.
+    fn span_y(l: &Layout) -> (f32, f32) {
+        let (_, y0, _, y1) = bounds(l);
+        (y0, y1)
+    }
+
+    #[test]
+    fn stacked_consoles_touch_without_a_gap_and_sit_centered() {
+        let p = Params { integer: true, ..params() };
+        let [a, b] = stacked(1000.0, 1000.0, p, 12.0, 0.0);
+        let ((a0, a1), (b0, b1)) = (span_y(&a), span_y(&b));
+        assert_eq!(a1, b0);
+        // 1x (488 / 384) each: 768 between the margins' 976, 104 above
+        // and below.
+        assert_eq!((a0, b1), (116.0, 884.0));
+        // As big as in the halves, and laid out alike.
+        let halves = setup(1000.0, 488.0, p);
+        assert_eq!(a.screen_scale(Screen::Top), halves.screen_scale(Screen::Top));
+        assert_eq!(rect(&a, 0).0, rect(&halves, 0).0);
+        assert_eq!(rect(&a, 0).0, rect(&b, 0).0);
+    }
+
+    #[test]
+    fn stacked_consoles_are_the_screen_gap_apart() {
+        // 2x (835 / 392): 16 pixels between the two consoles' facing
+        // screens, as between a console's own two.
+        let p = Params { integer: true, gap: 8, ..params() };
+        let margin = 12.0 * 1.25;
+        let [a, b] = stacked(1000.0, 1700.0, p, margin, 0.0);
+        assert_eq!(a.screen_scale(Screen::Bottom), Some(2.0));
+        let ((a0, a1), (b0, b1)) = (span_y(&a), span_y(&b));
+        assert_eq!(b0 - a1, 16.0);
+        assert_eq!(rect(&a, 1).1 - rect(&a, 0).3, 16.0);
+        // Centered between the margins (on a whole pixel).
+        assert!(((a0 - margin) - (1700.0 - margin - b1)).abs() <= 1.0, "{a0} {b1}");
+        // Rotated a quarter turn: the screens side by side, the gap
+        // between the consoles still at their scale.
+        let p = Params { rotation: Rotation::Deg90, ..p };
+        let [a, b] = stacked(1000.0, 1400.0, p, 0.0, 0.0);
+        assert_eq!(a.screen_scale(Screen::Top), Some(2.0));
+        let ((_, a1), (b0, _)) = (span_y(&a), span_y(&b));
+        assert_eq!(b0 - a1, 16.0);
+        assert_eq!(a1 - span_y(&a).0, 512.0);
+    }
+
+    #[test]
+    fn stacked_consoles_filling_their_halves_give_up_the_gap() {
+        // Fractional: each console fills its half, so no room is left
+        // for the gap between them, and none is taken from the screens.
+        let p = Params { gap: 8, ..params() };
+        let [a, b] = stacked(1000.0, 1700.0, p, 12.0, 96.0);
+        let halves = setup(1000.0, 838.0, p);
+        assert_eq!(a.screen_scale(Screen::Top), halves.screen_scale(Screen::Top));
+        let ((a0, a1), (b0, b1)) = (span_y(&a), span_y(&b));
+        assert!((b0 - a1).abs() < 0.01, "{a1} {b0}");
+        assert!(a0 >= 11.99 && b1 <= 1688.01, "{a0} {b1}");
+        // Whole sizes the strip doesn't reach: as in the halves, packed.
+        let p = Params { integer: true, ..p };
+        let [a, b] = stacked(1000.0, 1000.0, p, 12.0, 96.0);
+        assert_eq!(a.screen_scale(Screen::Top), Some(1.0));
+        assert_eq!(span_y(&b).0 - span_y(&a).1, 8.0);
+    }
+
+    #[test]
+    fn stacked_consoles_grow_into_the_strip_where_they_still_fit() {
+        // Side by side screens stretched to the pane's shape: a taller
+        // pane draws them bigger, and the pair still fits the area.
+        let p = Params {
+            layout: LayoutType::Horizontal,
+            aspect_top: Aspect::Window,
+            aspect_bottom: Aspect::Window,
+            ..params()
+        };
+        let halves = setup(1600.0, 488.0, p).screen_scale(Screen::Top).unwrap();
+        let [a, b] = stacked(1600.0, 1000.0, p, 12.0, 100.0);
+        let s = a.screen_scale(Screen::Top).unwrap();
+        assert!(s > halves * 1.05, "{s} vs {halves}");
+        assert!((s - 538.0 / 384.0).abs() < 0.001, "{s}");
+        let ((a0, a1), (b0, b1)) = (span_y(&a), span_y(&b));
+        assert!((a1 - b0).abs() < 0.01);
+        assert!(a0 >= 12.0 && b1 <= 988.0, "{a0} {b1}");
+        assert!(((a0 - 12.0) - (988.0 - b1)).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_moved_layout_keeps_its_touch() {
+        let l = setup(256.0, 384.0, params()).translated((100.0, 50.0));
+        assert_eq!(rect(&l, 1), (100.0, 242.0, 356.0, 434.0));
+        assert_eq!(l.touch((110.0, 250.0), false), Some((10, 8)));
+        assert_eq!(l.touch((110.0, 150.0), false), None);
+        assert_eq!(l.touch(l.touch_spot((10, 8)).unwrap(), false), Some((10, 8)));
+        // Hybrid's big bottom screen too.
+        let h = hybrid(1080.0, 1920.0, Rotation::Deg90, 8, true, true).translated((-30.0, 70.0));
+        let center = |r: (f32, f32, f32, f32)| ((r.0 + r.2) / 2.0, (r.1 + r.3) / 2.0);
+        assert_eq!(h.touch(center(rect(&h, 2)), false), Some((128, 96)));
+        assert_eq!(h.touch(center(rect(&h, 1)), false), Some((128, 96)));
+    }
+
+    #[test]
+    fn the_joint_pane_grows_into_the_strip_where_it_still_fits() {
+        let p = Params {
+            layout: LayoutType::Horizontal,
+            aspect_top: Aspect::Window,
+            aspect_bottom: Aspect::Window,
+            ..params()
+        };
+        assert_eq!(joint_pane(1600.0, 600.0, p, 0.0), ((0.0, 0.0), (1600.0, 600.0)));
+        let (offset, (pw, ph)) = joint_pane(1600.0, 600.0, p, 100.0);
+        assert_eq!((pw, ph), (1600.0, 700.0));
+        let laid = setup_joint(pw, ph, p).translated(offset);
+        let before = setup_joint(1600.0, 600.0, p).screen_scale(Screen::Top).unwrap();
+        assert!(laid.screen_scale(Screen::Top).unwrap() > before * 1.1);
+        let (y0, y1) = span_y(&laid);
+        assert!(y0 >= 0.0 && y1 <= 600.0, "{y0} {y1}");
+        assert!((y0 - (600.0 - y1)).abs() < 0.01);
+        // Content that fills the area already stays as it was.
+        let over = Params { layout: LayoutType::Vertical, ..params() };
+        assert_eq!(joint_pane(1600.0, 600.0, over, 100.0), ((0.0, 0.0), (1600.0, 600.0)));
     }
 
     #[test]

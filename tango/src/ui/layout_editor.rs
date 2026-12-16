@@ -23,7 +23,7 @@ use iced::widget::canvas::{self, Path, Stroke};
 use iced::{Color, Point, Rectangle, Size};
 
 use crate::config::{DsDisplay, DsLayoutContext, DsLayoutKey, OpponentView};
-use crate::platform::video::ds_layout::{self, LayoutType, Placement, Screen, ScreenPlace, Sizing, M23};
+use crate::platform::video::ds_layout::{self, gap_between, LayoutType, Placement, Screen, ScreenPlace, Sizing, M23};
 use crate::platform::video::framebuffer::AreaOf;
 
 /// How far (in logical pixels) a dragged screen's edge is pulled onto an
@@ -165,6 +165,21 @@ pub struct Scene {
     /// How the session shows the other console (which way a Natural
     /// layout stacks both top screens, see [`joint_params`]).
     pub view: OpponentView,
+    /// The bar's strip under the area (physical pixels) both consoles
+    /// one over the other may size their panes into ([`scene_extra`]).
+    pub extra: f32,
+}
+
+/// The strip (physical pixels, at `scale` per logical one) under a
+/// configuration's game area that both its consoles one over the other
+/// may size their panes into: the bar's ([`crate::session::view::bar_rest`]),
+/// none when they aren't one over the other.
+pub fn scene_extra(key: DsLayoutKey, layout: LayoutType, view: OpponentView, scale: f32) -> f32 {
+    if key.both && stacks_vertically(key, layout, view) {
+        crate::session::view::bar_rest(key.context) * scale
+    } else {
+        0.0
+    }
 }
 
 /// One console's pane in a [`Scene`].
@@ -223,19 +238,29 @@ impl Scene {
             && self.display.placements_of(self.key).is_some()
     }
 
+    /// Two consoles one over the other, packed over the whole area
+    /// ([`ds_layout::stacked_panes`]).
+    pub fn packed(&self) -> bool {
+        self.key.both && !self.key.joint() && !self.four_screens() && self.split == AreaOf::TopOfTwo
+    }
+
     /// Each console's pane, the main one first. Both top screens laid out
-    /// as one console's two are one pane.
+    /// as one console's two are one pane. Two consoles one over the
+    /// other are packed as the session draws them
+    /// ([`ds_layout::stacked_panes`]).
     pub fn panes(&self) -> Vec<ScenePane> {
         let d = self.display;
         if !self.key.both || self.key.joint() {
-            return vec![ScenePane {
-                offset: (0.0, 0.0),
-                size: self.area,
-                params: ds_layout::Params {
-                    placement: d.placement(self.key, 0),
-                    ..self.params
-                },
-            }];
+            let params = ds_layout::Params {
+                placement: d.placement(self.key, 0),
+                ..self.params
+            };
+            let (offset, size) = if self.key.joint() {
+                ds_layout::joint_pane(self.area.0, self.area.1, params, self.extra)
+            } else {
+                ((0.0, 0.0), self.area)
+            };
+            return vec![ScenePane { offset, size, params }];
         }
         if self.four_screens() {
             return (0..2)
@@ -250,7 +275,7 @@ impl Scene {
                 .collect();
         }
         self.split
-            .panes(self.area, self.scale)
+            .panes(self.area, self.scale, self.params, self.extra)
             .into_iter()
             .map(|(offset, size)| ScenePane {
                 offset,
@@ -382,11 +407,7 @@ pub fn fallback_area(
     scale: f32,
 ) -> (f32, f32) {
     let layout = key_params(display, key, view, true).layout;
-    let reserve = if key.both && stacks_vertically(key, layout, view) {
-        crate::session::view::bar_rest(key.context) * scale
-    } else {
-        0.0
-    };
+    let reserve = scene_extra(key, layout, view, scale);
     (window.0, (window.1 - reserve).max(1.0))
 }
 
@@ -412,19 +433,22 @@ pub fn settings_view(config: &crate::config::Config, key: DsLayoutKey) -> Oppone
 pub fn scene_for(config: &crate::config::Config, key: DsLayoutKey) -> Scene {
     let view = settings_view(config, key);
     let (area, split) = area_for(key, config.display(key), view);
+    let params = key_params(config.display(key), key, view, config.fractional_scaling);
+    let scale = pixel_scale();
     Scene {
         display: config.display(key),
         shown: config.display(key.with_hidden(false)),
         key,
-        params: key_params(config.display(key), key, view, config.fractional_scaling),
+        params,
         area,
-        scale: pixel_scale(),
+        scale,
         split: match split {
             AreaOf::Whole => split_of(view),
             s => s,
         },
         pip: !key.both && key.context != DsLayoutContext::Matches && view == OpponentView::PictureInPicture,
         view,
+        extra: scene_extra(key, params.layout, view, scale),
     }
 }
 
@@ -670,13 +694,6 @@ fn snap_size(s: f32, integer: bool) -> f32 {
     }
 }
 
-/// The screen gap between two screens drawn `a` and `b` physical pixels
-/// per DS pixel, as melonDS draws it: half of it beside each screen, at
-/// that screen's size.
-fn gap_between(gap: u32, a: f32, b: f32) -> f32 {
-    gap as f32 * (a + b) / 2.0
-}
-
 /// Where a box `size` long whose near edge was dragged to `lo` goes along
 /// one axis of a room `room` long: pulled onto the room's edges and
 /// middle, onto each other box `(start, end, gap)`'s far edge plus its
@@ -845,9 +862,9 @@ fn with_custom_sizes(display: DsDisplay, top: f32, bottom: f32) -> DsDisplay {
 /// those the pair whose line lands nearest (the bigger pair on a tie). Every pair that fills the room can be reached
 /// this way, back and forth. Whole sizes, else hundredths.
 pub fn line_dragged(scene: &Scene, console: usize, l: Line, target: f32, integer: bool) -> DsDisplay {
-    let Some(pane) = scene.panes().into_iter().nth(console) else {
+    if scene.panes().len() <= console {
         return scene.display;
-    };
+    }
     let second = match l.first {
         Screen::Top => Screen::Bottom,
         Screen::Bottom => Screen::Top,
@@ -859,16 +876,18 @@ pub fn line_dragged(scene: &Scene, console: usize, l: Line, target: f32, integer
         };
         let display = with_custom_sizes(scene.display, top, bottom);
         let (sizing, custom) = display.resolve(Sizing::Custom);
-        let laid = lay_out(
-            scene.key,
-            pane.size.0,
-            pane.size.1,
-            ds_layout::Params {
+        // The pane at these sizes: consoles packed one over the other
+        // move as their screens grow.
+        let sized = Scene {
+            params: ds_layout::Params {
                 sizing,
                 custom,
-                ..pane.params
+                ..scene.params
             },
-        );
+            ..*scene
+        };
+        let pane = sized.panes().into_iter().nth(console)?;
+        let laid = lay_out(scene.key, pane.size.0, pane.size.1, pane.params);
         let screens: Vec<SceneScreen> = laid
             .screens
             .iter()
@@ -1311,18 +1330,22 @@ pub fn sized(scene: &Scene, sizing: Sizing) -> DsDisplay {
         return out;
     }
     let mut places = scene.places();
-    // The panes Natural would lay each console out in.
-    let panes: Vec<(f32, f32)> = if scene.key.both && !scene.key.joint() {
-        scene.split.panes(scene.area, scene.scale).iter().map(|(_, size)| *size).collect()
-    } else {
-        vec![scene.area]
-    };
     let natural = DsDisplay {
         layout: LayoutType::Natural,
         sizing: if sizing == Sizing::Auto { Sizing::Even } else { sizing },
         ..scene.display
     };
     let params = key_params(natural, scene.key, scene.view, !scene.params.integer);
+    // The panes Natural would lay each console out in.
+    let panes: Vec<(f32, f32)> = Scene {
+        display: natural,
+        params,
+        ..*scene
+    }
+    .panes()
+    .iter()
+    .map(|pane| pane.size)
+    .collect();
     for (console, p) in places.iter_mut().enumerate() {
         let pane = panes.get(console).or(panes.first()).copied().unwrap_or(scene.area);
         let laid = lay_out(scene.key, pane.0, pane.1, params);
@@ -1808,6 +1831,7 @@ mod tests {
             split: AreaOf::LeftOfTwo,
             pip: false,
             view: OpponentView::StackHorizontally,
+            extra: 0.0,
         }
     }
 
@@ -1994,6 +2018,70 @@ mod tests {
         }
     }
 
+    /// Consoles one over the other in a replay: the editor shows them
+    /// where the session draws them, packed the screen gap apart, and
+    /// placing them by hand starts from there.
+    #[test]
+    fn packed_consoles_are_where_the_session_draws_them() {
+        use crate::platform::video::framebuffer::{present_layout, DsPresent};
+        let scale = 1.25;
+        let display = DsDisplay {
+            gap: 8,
+            layout: LayoutType::Horizontal,
+            sizing: Sizing::EmphasizeTop,
+            ..DsDisplay::default()
+        };
+        let view = OpponentView::StackVertically;
+        let params = key_params(display, REPLAYS_BOTH, view, false);
+        let s = Scene {
+            display,
+            shown: display,
+            key: REPLAYS_BOTH,
+            params,
+            area: (2400.0, 1230.0),
+            scale,
+            split: split_of(view),
+            pip: false,
+            view,
+            extra: scene_extra(REPLAYS_BOTH, params.layout, view, scale),
+        };
+        assert_eq!(s.extra, 96.0 * 1.25);
+        assert!(s.packed());
+        let screens = s.screens();
+        for console in 0..2 {
+            let ds = DsPresent {
+                params: s.panes()[console].params,
+                smooth: false,
+                published: Default::default(),
+                game_view: false,
+                area: None,
+                joint: None,
+                stacked: Some(console),
+                extra: 96.0,
+            };
+            let (laid, _) = present_layout(&ds, s.area.0, s.area.1, scale);
+            let ours: Vec<_> = screens.iter().filter(|sc| sc.console == console).map(|sc| (sc.screen, sc.m)).collect();
+            assert_eq!(ours, laid.screens, "console {console}");
+        }
+        // 3x screens: 8 DS pixels at 3x between the consoles.
+        let upper = screens.iter().filter(|sc| sc.console == 0).map(|sc| sc.rect.3).fold(f32::MIN, f32::max);
+        let lower = screens.iter().filter(|sc| sc.console == 1).map(|sc| sc.rect.1).fold(f32::MAX, f32::min);
+        assert_eq!(lower - upper, 24.0);
+        // Dragged into a Custom layout: every screen stays where it was.
+        let places = s.places();
+        let p = moved(&places, &screens, s.area, (1, Screen::Top), (0.0, 0.0), 0.0, 0);
+        let mut d = s.display;
+        d.layout = LayoutType::Custom;
+        d.set_placements(REPLAYS_BOTH, Some(&p));
+        let after = Scene { display: d, params: key_params(d, REPLAYS_BOTH, view, false), ..s };
+        assert!(after.four_screens() && !after.packed());
+        for (a, b) in screens.iter().zip(after.screens()) {
+            for (x, y) in [(a.rect.0, b.rect.0), (a.rect.1, b.rect.1), (a.rect.2, b.rect.2), (a.rect.3, b.rect.3)] {
+                assert!((x - y).abs() < 0.01, "{a:?} vs {b:?}");
+            }
+        }
+    }
+
     #[test]
     fn typed_positions_and_sizes_land_where_typed() {
         let s = scene(LayoutType::Natural, (1000.0, 800.0), MATCHES);
@@ -2128,6 +2216,7 @@ mod tests {
                 split: AreaOf::LeftOfTwo,
                 pip: true,
                 view: OpponentView::PictureInPicture,
+                extra: 0.0,
             };
             s.pip_rect(1.0).unwrap().1
         };
@@ -2157,6 +2246,7 @@ mod tests {
                 split: AreaOf::LeftOfTwo,
                 pip: true,
                 view: OpponentView::PictureInPicture,
+                extra: 0.0,
             };
             s.pip_rect(1.0).unwrap().1
         };
@@ -2233,6 +2323,7 @@ mod tests {
             split: split_of(view),
             pip: false,
             view,
+            extra: 0.0,
         }
     }
 
