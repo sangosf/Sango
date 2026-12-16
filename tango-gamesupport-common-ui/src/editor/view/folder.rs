@@ -2539,14 +2539,32 @@ impl<M> iced::advanced::Widget<M, iced::Theme, iced::Renderer> for Washed<'_, M>
         self.content
             .as_widget()
             .draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
-        let bounds = layout.bounds();
+        // Out to whole screen pixels, the row and the hole alike: a wash
+        // edge part-covering a pixel left the accent strip's edge pixels
+        // half washed, brighter (owner, 2026-12-16). Past the row there's
+        // only the gap between rows, in the pane's own plate color.
+        let scale = crate::widgets::pixel_scale();
+        let snap_out = |r: iced::Rectangle| {
+            let x0 = (r.x * scale).floor() / scale;
+            let y0 = (r.y * scale).floor() / scale;
+            let x1 = ((r.x + r.width) * scale).ceil() / scale;
+            let y1 = ((r.y + r.height) * scale).ceil() / scale;
+            iced::Rectangle::new(iced::Point::new(x0, y0), iced::Size::new(x1 - x0, y1 - y0))
+        };
+        let bounds = snap_out(layout.bounds());
+        // Only where the row can be seen: the layer isn't clipped by the
+        // scrolled list around it, so a row half out of the list washed
+        // past the list's edge (owner, 2026-12-16).
+        let Some(clip) = bounds.intersection(viewport) else {
+            return;
+        };
         let color = iced::Color {
             a: 0.6,
             ..crate::widgets::plate_color(theme)
         };
         // The wash over all of it but the hole: the bands above and
         // below the hole, and left and right of it.
-        let rects = match self.hole.get().and_then(|h| h.intersection(&bounds)) {
+        let rects = match self.hole.get().map(snap_out).and_then(|h| h.intersection(&bounds)) {
             None => vec![bounds],
             Some(h) => vec![
                 iced::Rectangle::new(bounds.position(), iced::Size::new(bounds.width, h.y - bounds.y)),
@@ -2562,8 +2580,8 @@ impl<M> iced::advanced::Widget<M, iced::Theme, iced::Renderer> for Washed<'_, M>
             ],
         };
         // A layer of its own, over the content's text and pictures.
-        renderer.with_layer(bounds, |renderer| {
-            for r in rects.into_iter().filter(|r| r.width > 0.0 && r.height > 0.0) {
+        renderer.with_layer(clip, |renderer| {
+            for r in rects.into_iter().filter_map(|r| r.intersection(&clip)).filter(|r| r.width > 0.0 && r.height > 0.0) {
                 renderer.fill_quad(
                     iced::advanced::renderer::Quad {
                         bounds: r,
