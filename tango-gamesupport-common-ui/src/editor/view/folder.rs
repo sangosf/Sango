@@ -39,10 +39,9 @@ pub struct FolderExtra {
 
 /// The ticks that show the White Cards and the Brother cards after a
 /// folder's cards in the editor, each while the folder has that kind
-/// (`has_white_cards`, `has_brother_cards`): the box at its usual size,
-/// the words at the Mega / Giga counts' so their line keeps its height
-/// (owner, 2026-12-16; a smaller box keeps its 2 px border and 5 px
-/// corners and reads as a blob).
+/// (`has_white_cards`, `has_brother_cards`), at the Mega / Giga counts'
+/// size so their line keeps its height, the box's border and corners
+/// scaled down with it (owner, 2026-12-16).
 pub fn extras_ticks<'a>(
     lang: &LanguageIdentifier,
     state: &State,
@@ -53,10 +52,10 @@ pub fn extras_ticks<'a>(
         iced::widget::checkbox(on)
             .label(label)
             .on_toggle(toggle)
-            .size(TEXT_BODY)
+            .size(TEXT_CAPTION)
             .spacing(6)
             .text_size(TEXT_CAPTION)
-            .style(crate::widgets::chunky_checkbox)
+            .style(crate::widgets::chunky_checkbox_sized(TEXT_CAPTION))
             .into()
     };
     let mut ticks = vec![];

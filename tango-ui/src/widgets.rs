@@ -761,6 +761,25 @@ pub fn chunky_text_input(
 /// checkbox::Style has no shadow, but the thick accent border
 /// plus the saturated primary fill give it enough presence to
 /// match the rest of the chrome.
+/// [`chunky_checkbox`] for a box `size` logical pixels square: its border
+/// and rounded corners scaled from the 13 px box they're drawn for, so a
+/// smaller box keeps their look (owner, 2026-12-16).
+pub fn chunky_checkbox_sized(
+    size: f32,
+) -> impl Fn(&Theme, iced::widget::checkbox::Status) -> iced::widget::checkbox::Style {
+    move |theme, status| {
+        let mut style = chunky_checkbox(theme, status);
+        let k = size / CHECKBOX_SIZE;
+        style.border.width *= k;
+        style.border.radius = (CHECKBOX_RADIUS * k).into();
+        style
+    }
+}
+
+/// The box size [`chunky_checkbox`]'s border and corners are drawn for.
+const CHECKBOX_SIZE: f32 = 13.0;
+const CHECKBOX_RADIUS: f32 = 5.0;
+
 pub fn chunky_checkbox(theme: &Theme, status: iced::widget::checkbox::Status) -> iced::widget::checkbox::Style {
     use iced::widget::checkbox::Status;
     let p = theme.extended_palette();
@@ -810,7 +829,7 @@ pub fn chunky_checkbox(theme: &Theme, status: iced::widget::checkbox::Status) ->
         background,
         icon_color: iced::Color::WHITE,
         border: iced::Border {
-            radius: 5.0.into(),
+            radius: CHECKBOX_RADIUS.into(),
             width: 2.0,
             color: border_color,
         },
