@@ -207,6 +207,11 @@ pub fn render_folder_read_only_edit<'a>(
     for tick in extras_ticks(lang, state, has_white_cards, has_brother_cards) {
         ticks = ticks.push(tick);
     }
+    // The title line as tall as an edited folder's, which its sort and
+    // Clear all buttons set (owner, 2026-12-16).
+    let title = container(title)
+        .height(iced::Length::Fixed(TEXT_BODY * 1.3 + 2.0 * style::CONTROL_PADDING[0]))
+        .align_y(iced::alignment::Vertical::Center);
     let header = container(column![title, ticks].spacing(4))
         .width(Fill)
         .padding(style::HEADER_PADDING);
