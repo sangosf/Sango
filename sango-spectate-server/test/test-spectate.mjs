@@ -542,7 +542,7 @@ async function webPages() {
   const listPath = "/spectate/matches.json";
   const listPage = await pagesGet("/spectate/");
   check(listPage.body.includes('<meta property="og:title" content="🌐 Live matches list!">') &&
-    listPage.body.includes('"label":"Explore the list"') && /# 🌐 Live matches list!\\n\*\*Matches being played right now: \d+\*\*\\nExplore the list of matches on Sango!/.test(listPage.body),
+    listPage.body.includes('"label":"Explore the list"') && /# 🌐 Live matches list!\\n\*\*Matches being played right now:\*\* `\d+`\\nExplore the list of matches on Sango!/.test(listPage.body),
     "the public list has its own embed with the live count (Discord and elsewhere)");
   check(listPage.status === 200 && listPage.body.includes("Public live matches") && listPage.body.includes('id="refresh-matches"') &&
     listPage.body.includes(`href="sango://spectate/${pubCode}"`) && listPage.body.includes(">Open Sango</a>") &&

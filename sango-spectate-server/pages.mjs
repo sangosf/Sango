@@ -174,6 +174,7 @@ const mdName = (s) => md(s).replace(/[:@/.]/g, "\\$&");
 const LIST_EMBED = {
   title: "Live matches list!",
   emoji: "🌐",
+  label: "Matches being played right now:",
   lines: (live) => [`Matches being played right now: ${live}`, "Explore the list of matches on Sango!"],
   button: "Explore the list",
 };
@@ -481,8 +482,9 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     const vs = () => `**${v.players.map((pl) => mdName(pl.name)).join(" vs ")}**`;
     if (v.kind === "spectate-list") {
       // The public list (2026-12-16): the matches' layout, its own words.
-      const [count, line] = LIST_EMBED.lines(v.liveCount ?? 0);
-      parts.push(header(`# ${LIST_EMBED.emoji} ${LIST_EMBED.title}\n**${count}**\n${line}`));
+      // The count as the play link's code: bold label, the number as code.
+      const [, line] = LIST_EMBED.lines(0);
+      parts.push(header(`# ${LIST_EMBED.emoji} ${LIST_EMBED.title}\n**${LIST_EMBED.label}** \`${v.liveCount ?? 0}\`\n${line}`));
     } else if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
       // The owner's layout from the embed test page (2026-12-11).
       parts.push(header(`# 🌠 Match ongoing!\n${vs()}\nCurrently being played on Sango!`));
