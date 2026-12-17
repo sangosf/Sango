@@ -11,6 +11,11 @@
 export default (kit) => {
   const { esc, icons, iconUrl, baseUrl } = kit;
   const shots = kit.shots ?? (() => []);
+  // Where Sango is published: the repository, its newest release (the
+  // installer is on that page) and that release's version.
+  const SOURCE_URL = "https://github.com/sangosf/sango";
+  const DOWNLOAD_URL = `${SOURCE_URL}/releases/latest`;
+  const VERSION = "0.9.7";
   const make = icons.icon ?? ((paths) => `<svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`);
 
   // Lucide (ISC) path data. The app's own icons for its tabs: Gamepad,
@@ -143,8 +148,8 @@ ${iconUrl ? `<div class="landing-logo"><img src="${esc(iconUrl)}" width="512" he
 <h1 id="landing-title"><span class="landing-wordmark">Sango</span> <span class="landing-headline">A rollback netcode solution for the Mega Man Star Force series of games.</span></h1>
 <p class="landing-sub">Free and open-source, based on <a href="https://tango.n1gp.net/" target="_blank" rel="noopener">Tango</a> and the <a href="https://github.com/tangobattle/getgud" target="_blank" rel="noopener">getgud</a> library.</p>
 <div class="landing-actions">
-<a class="open landing-download" href="#download" data-todo="download url"><canvas class="open-plate" aria-hidden="true" hidden></canvas>${DOWNLOAD}<span class="open-label" data-todo="version">Download X.Y.Z</span></a>
-<a class="copy-code landing-button" href="#github" data-todo="github url" data-tip="Free and open source under GPL-3.0">${CODE}<span>Source code</span></a>
+<a class="open landing-download" href="${DOWNLOAD_URL}"><canvas class="open-plate" aria-hidden="true" hidden></canvas>${DOWNLOAD}<span class="open-label">Download ${VERSION}</span></a>
+<a class="copy-code landing-button" href="${SOURCE_URL}" data-tip="Free and open source under GPL-3.0">${CODE}<span>Source code</span></a>
 </div>
 <p class="landing-legal">To be able to play, you need your own copies of the games, dumped from your own cartridges. Sango ships none of the games' data.</p>
 </section>
@@ -183,7 +188,7 @@ ${panels}
 </section>
 
 <footer class="landing-footer">
-<p>Sango is free and open source under the <span class="landing-nowrap">GPL-3.0</span> license. <a href="#github" data-todo="github url">Read the source code on GitHub</a></p>
+<p>Sango is free and open source under the <span class="landing-nowrap">GPL-3.0</span> license. <a href="${SOURCE_URL}">Read the source code on GitHub</a></p>
 <p>Sango is a fork of <a href="https://tango.n1gp.net/" target="_blank" rel="noopener">Tango</a>, the rollback netplay program for the Mega Man Battle Network series of games, Sango runs the games on a DS core from <a href="https://melonds.kuribo64.net/" target="_blank" rel="noopener">melonDS</a>.</p>
 <p>Mega Man Star Force and Ryuusei no Rockman are trademarks of Capcom. Sango is a fan project, not affiliated with or endorsed by Capcom.</p>
 </footer>`;
