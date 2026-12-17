@@ -1163,8 +1163,8 @@ body.landing .landing-sub a:hover {
     embed: {
       emoji: "🌠",
       title: "Sango",
-      bold: "A rollback netcode solution for the \nMega Man Star Force series of games.",
-      line: "Free and open-source, \nbased on Tango and the getgud library.",
+      bold: "A rollback netcode solution for the Mega Man Star Force\nseries of games.",
+      line: "Free and open-source, based on Tango and the getgud library.",
       button: { label: "Open website", emoji: "🌐", url: baseUrl },
     },
     css,
