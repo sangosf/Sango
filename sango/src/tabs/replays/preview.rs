@@ -51,6 +51,7 @@ pub(super) struct Pads {
     pub players: [bool; 2],
 }
 
+#[derive(Clone)]
 /// The preview's drawing: the video's size, its boxes, each player's
 /// DS firmware colour (by player number) when the replay has one, and
 /// who recorded it (by player number), whose screens go red without one.
@@ -129,7 +130,7 @@ pub(super) fn boxes(
         for p in screens {
             out.push(PreviewBox {
                 rect: screen_rect(p.transform),
-                label: format!("{} · {}", labels.players[player], labels.screens[p.screen.min(1)]),
+                label: format!("{} - {}", labels.players[player], labels.screens[p.screen.min(1)]),
                 player,
                 kind: BoxKind::Screen,
             });
@@ -148,7 +149,7 @@ pub(super) fn boxes(
                     width: pads.chip.0 * scale,
                     height: pads.chip.1 * scale,
                 },
-                label: format!("{} · {}", labels.players[player], labels.inputs),
+                label: format!("{} - {}", labels.players[player], labels.inputs),
                 player,
                 kind: BoxKind::Inputs,
             });
@@ -212,7 +213,7 @@ impl<M> canvas::Program<M> for Preview {
             let label = if fits(&b.label) {
                 b.label.clone()
             } else {
-                match b.label.split(" · ").next() {
+                match b.label.split(" - ").next() {
                     Some(short) if fits(short) => short.to_string(),
                     _ => continue,
                 }
@@ -310,11 +311,11 @@ mod tests {
         assert_eq!(
             names,
             [
-                "P2 · Top screen",
-                "P2 · Bottom screen",
-                "P1 · Top screen",
-                "P1 · Bottom screen",
-                "P1 · Inputs"
+                "P2 - Top screen",
+                "P2 - Bottom screen",
+                "P1 - Top screen",
+                "P1 - Bottom screen",
+                "P1 - Inputs"
             ]
         );
         // Player 1's pad is the other seat's: the second spot.
@@ -334,7 +335,7 @@ mod tests {
         let canvas = super::super::canvas::canvas(&layout, 1);
         let b = boxes(&canvas, [0, 1], &labels(), None);
         assert_eq!(b.len(), 3);
-        assert_eq!(b[2].label, "P2 · Top screen");
+        assert_eq!(b[2].label, "P2 - Top screen");
         // Unmoved, beside the main top screen, their tops lined up.
         assert_eq!(b[2].rect.y, b[0].rect.y);
         assert!(b[2].rect.x >= b[0].rect.x + b[0].rect.width);

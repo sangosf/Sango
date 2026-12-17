@@ -1072,6 +1072,7 @@ impl App {
                     && view == crate::config::OpponentView::PictureInPicture,
                 view,
                 split_placement,
+                video: false,
             };
             let (lw, lh) = (area.0 / scale, area.1 / scale);
             let mut layers: Vec<Element<'_, Message>> = Vec::new();

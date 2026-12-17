@@ -20,7 +20,7 @@ mod page;
 mod preview;
 use crate::library::game::family_display_name_or_raw;
 use detail::replay_detail;
-pub use canvas::{canvas as export_canvas, input_spots as export_input_spots};
+pub use canvas::{canvas as export_canvas, input_spots as export_input_spots, pov_spot as export_pov_spot};
 pub use export::{
     clip_span_label, netplay_blocks_export, progress_caption, progress_text, ExportError, ExportMessage, ExportRate,
     ExportSection, ExportSettings, ExportSummary, PerReplay,
@@ -312,6 +312,7 @@ pub enum Effect {
     PersistExportCustomSpeedup(bool),
     /// The export's "Remove battle music" was turned on or off: likewise.
     PersistExportNoBattleMusic(bool),
+    PersistExportPov(bool),
     /// The sound picked for two-console videos changed: likewise.
     PersistExportAudio(crate::replay_render::ExportAudio),
     /// The export's output scale (or raw-or-MP4 format) changed: likewise.

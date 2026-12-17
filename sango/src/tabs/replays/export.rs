@@ -87,6 +87,8 @@ pub enum ExportMessage {
     /// Play open custom screens at 2x in the video.
     SetCustomSpeedup(bool),
     SetNoBattleMusic(bool),
+    /// Draw the POV indicator into the video.
+    SetPov(bool),
     /// The sound of a video showing both consoles.
     SetAudio(crate::replay_render::ExportAudio),
     /// Whose side this replay's whole-replay render is from: `true` is
@@ -338,6 +340,10 @@ impl ReplaysState {
             ExportMessage::SetNoBattleMusic(on) => {
                 self.export_settings.no_battle_music = on;
                 Some(Effect::PersistExportNoBattleMusic(on))
+            }
+            ExportMessage::SetPov(on) => {
+                self.export_settings.pov = on;
+                Some(Effect::PersistExportPov(on))
             }
             ExportMessage::SetAudio(audio) => {
                 self.export_settings.audio = audio;
@@ -712,6 +718,9 @@ pub struct ExportSettings {
     /// Leave the battle music out
     /// ([`crate::config::Config::replay_export_no_battle_music`]).
     pub no_battle_music: bool,
+    /// Draw the POV indicator
+    /// ([`crate::config::Config::replay_export_pov`]).
+    pub pov: bool,
     /// The sound of a video showing both consoles
     /// ([`crate::config::Config::replay_export_audio`]).
     pub audio: crate::replay_render::ExportAudio,
@@ -730,6 +739,7 @@ impl Default for ExportSettings {
             input_players: [true; 2],
             custom_screen_speedup: false,
             no_battle_music: false,
+            pov: false,
             audio: Default::default(),
             rendering: Default::default(),
         }
@@ -793,6 +803,7 @@ impl ReplaysState {
         s.input_players = config.replay_export_input_players;
         s.custom_screen_speedup = config.replay_export_custom_speedup;
         s.no_battle_music = config.replay_export_no_battle_music;
+        s.pov = config.replay_export_pov;
         s.audio = config.replay_export_audio;
         // A remembered size that isn't one of the presets is a custom one.
         if let Some((w, h)) = config.replay_export_layout.size.filter(|s| !VIDEO_SIZES.contains(s)) {
@@ -838,7 +849,13 @@ impl ReplaysState {
 /// The export's 3D renderer: which one, and while an OpenGL one is
 /// picked, its internal resolution and its one option. The output
 /// resolution is the scale picker's; the two are independent.
-pub(super) fn rendering_rows<'a>(lang: &'a LanguageIdentifier, r: crate::config::DsRendering) -> Element<'a, Message> {
+/// `warning`: the uneven-pixels warning, shown right under the
+/// internal resolution that sets it off.
+pub(super) fn rendering_rows<'a>(
+    lang: &'a LanguageIdentifier,
+    r: crate::config::DsRendering,
+    warning: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
     use crate::config::DsRenderer3d as R;
     let set = move |r: crate::config::DsRendering| Message::Export(ExportMessage::SetRendering(r));
     let renderers = vec![
@@ -887,6 +904,7 @@ pub(super) fn rendering_rows<'a>(lang: &'a LanguageIdentifier, r: crate::config:
             });
         col = col
             .push(form_row(t!(lang, "settings-ds-internal-resolution"), scale_pick))
+            .push(warning)
             .push(option);
     }
     col.into()
@@ -957,7 +975,14 @@ pub(super) fn encoding_rows<'a>(
             ],
             |e, v| e.color = v,
         );
-        col = col.push(form_row(t!(lang, "replays-export-color"), color));
+        // What the two mean, under the pick: the names alone don't say.
+        let hint = match e.color {
+            C::ShareSafe => t!(lang, "replays-export-color-share-hint"),
+            C::Editing => t!(lang, "replays-export-color-editing-hint"),
+        };
+        col = col
+            .push(form_row(t!(lang, "replays-export-color"), color))
+            .push(text(hint).size(TEXT_CAPTION).style(widgets::muted_text_style));
     }
     col.into()
 }
@@ -1251,6 +1276,8 @@ pub(super) fn screen_rows<'a>(
                 (LayoutType::Vertical, t!(lang, "settings-ds-layout-vertical")),
                 (LayoutType::Horizontal, t!(lang, "settings-ds-layout-horizontal")),
                 (LayoutType::Hybrid, t!(lang, "settings-ds-layout-hybrid")),
+                // Placed by hand: drag the screens in the preview.
+                (LayoutType::Custom, t!(lang, "settings-ds-layout-custom")),
             ],
             |l, v| l.display.layout = v,
         ),
@@ -1281,6 +1308,8 @@ pub(super) fn screen_rows<'a>(
                 (Sizing::Auto, t!(lang, "settings-ds-sizing-auto")),
                 (Sizing::TopOnly, t!(lang, "settings-ds-sizing-top-only")),
                 (Sizing::BottomOnly, t!(lang, "settings-ds-sizing-bottom-only")),
+                // The sizes a screen resized in the preview set.
+                (Sizing::Custom, t!(lang, "settings-ds-sizing-custom")),
             ],
             |l, v| l.display.sizing = v,
         ),

@@ -123,6 +123,11 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            E::PersistExportPov(on) => {
+                self.config.replay_export_pov = on;
+                self.persist_config();
+                iced::Task::none()
+            }
             E::PersistExportAudio(audio) => {
                 self.config.replay_export_audio = audio;
                 self.persist_config();
@@ -460,8 +465,8 @@ impl App {
         // The input display: the exported players' pads, shown player
         // first, in the bottom-left of their share of the video.
         let overlay: Option<Box<dyn crate::replay_render::Overlay>> =
-            match (&canvas, user_settings.input_display) {
-                (Some(c), true) => {
+            match &canvas {
+                Some(c) if user_settings.input_display || user_settings.pov => {
                     let local = engine.config.local_player;
                     let first = if swap_sides { 1 - local } else { local };
                     let ds = engine.backend.keys_mask() & (sango_session::keys::X | sango_session::keys::Y) != 0;
@@ -477,7 +482,9 @@ impl App {
                         scale,
                         self.config.replay_input_pads,
                     );
-                    let players = user_settings.input_players;
+                    // No pads with the input display off (the POV
+                    // indicator alone).
+                    let players = user_settings.input_players.map(|p| p && user_settings.input_display);
                     let seats = spots
                         .into_iter()
                         .zip([first, 1 - first])
@@ -501,12 +508,37 @@ impl App {
                     let layout = engine.backend.screen_layout(sango_match::SessionMode::PvP {
                         match_type: engine.config.match_type,
                     });
+                    let colors = crate::replay_inputs::Colors::of(&self.theme(self.main_window));
+                    // The POV indicator, as the viewer's card names the
+                    // players: the shown one's screens are the first.
+                    let pov = user_settings.pov.then(|| {
+                        let lang = &self.config.language;
+                        let name = |seat: usize| {
+                            let nickname = &nicknames[if seat == local { 0 } else { 1 }];
+                            if nickname.is_empty() {
+                                crate::t!(lang, "playback-input-display-player", number = (seat + 1) as i64)
+                            } else {
+                                nickname.clone()
+                            }
+                        };
+                        let (main, other) = (name(first), name(1 - first));
+                        let card = crate::replay_inputs::PovCard::new(lang, user_settings.layout.opponent, &main, &other);
+                        let (at, k) = tabs::replays::export_pov_spot(
+                            c.width,
+                            c.height,
+                            card.size(),
+                            scale,
+                            self.config.replay_pov_place,
+                        );
+                        (at, crate::replay_inputs::rasterize_pov(&card, colors, k))
+                    });
                     Some(Box::new(crate::replay_inputs::Overlay {
                         seats,
                         ds,
-                        colors: crate::replay_inputs::Colors::of(&self.theme(self.main_window)),
+                        colors,
                         touch_screen: layout.touch,
                         cache: Default::default(),
+                        pov,
                     }))
                 }
                 _ => None,

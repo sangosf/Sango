@@ -242,11 +242,16 @@ fn paint_chip(frame: &mut geometry::Frame<iced_tiny_skia::Renderer>, joy: u16, d
 fn rasterize_chip(joy: u16, ds: bool, nick: &str, c: Colors, k: f32) -> (u32, u32, Vec<u8>) {
     let (cw, ch) = chip_size(ds);
     let (w, h) = ((cw * k).ceil().max(1.0) as u32, (ch * k).ceil().max(1.0) as u32);
+    rasterize(w, h, |frame| paint_chip(frame, joy, ds, nick, c, k))
+}
+
+/// A `w` × `h` picture of what `paint` draws, premultiplied RGBA.
+fn rasterize(w: u32, h: u32, paint: impl FnOnce(&mut geometry::Frame<iced_tiny_skia::Renderer>)) -> (u32, u32, Vec<u8>) {
     let mut renderer = iced_tiny_skia::Renderer::new(crate::ui::style::DEFAULT_FONT, iced::Pixels(16.0));
     {
         use iced::advanced::graphics::geometry::Renderer as _;
         let mut frame = geometry::Frame::new(&renderer, Size::new(w as f32, h as f32));
-        paint_chip(&mut frame, joy, ds, nick, c, k);
+        paint(&mut frame);
         let geom = frame.into_geometry();
         renderer.draw_geometry(geom);
     }
@@ -334,6 +339,105 @@ fn spot(frame: &mut [u8], fw: u32, fh: u32, (cx, cy): (f32, f32), r: f32, c: Col
     }
 }
 
+/// The POV indicator, as the replay viewer's card draws it
+/// (`session/view/replay/pov.rs`): two lines, each after an arrow
+/// pointing to where that player's screens are; the second line larger
+/// (and the first muted) when one console's screens fill the video.
+pub struct PovCard {
+    pub lines: [(lucide_icons::Icon, String); 2],
+    /// The second line larger, the first muted.
+    pub big: bool,
+}
+
+/// The card's text sizes at 1×: the viewer's body text, and a step up
+/// for the larger line.
+const POV_TEXT: f32 = 13.0;
+/// The gap between a line's arrow and its text, in the text's size.
+const POV_ARROW_GAP: f32 = 0.35;
+
+impl PovCard {
+    /// The card for a video showing `main`'s screens first (and
+    /// `other`'s as `view` says), its lines as the viewer's card words
+    /// them.
+    pub fn new(lang: &unic_langid::LanguageIdentifier, view: crate::config::OpponentView, main: &str, other: &str) -> Self {
+        use crate::config::OpponentView as V;
+        use lucide_icons::Icon;
+        let (lines, big) = match view {
+            V::Off | V::PictureInPicture => (
+                [
+                    (Icon::ArrowUp, crate::t!(lang, "playback-pov-opponent", name = other)),
+                    (Icon::ArrowDown, crate::t!(lang, "playback-pov-current", name = main)),
+                ],
+                true,
+            ),
+            V::StackHorizontally => (
+                [
+                    (Icon::ArrowLeft, crate::t!(lang, "playback-pov-left", name = main)),
+                    (Icon::ArrowRight, crate::t!(lang, "playback-pov-right", name = other)),
+                ],
+                false,
+            ),
+            V::StackVertically => (
+                [
+                    (Icon::ArrowUp, crate::t!(lang, "playback-pov-up", name = main)),
+                    (Icon::ArrowDown, crate::t!(lang, "playback-pov-down", name = other)),
+                ],
+                false,
+            ),
+        };
+        Self { lines, big }
+    }
+
+    fn sizes(&self) -> [f32; 2] {
+        [POV_TEXT, if self.big { POV_TEXT + 3.0 } else { POV_TEXT }]
+    }
+
+    /// Its size at 1×, as the viewer measures its card.
+    pub fn size(&self) -> (f32, f32) {
+        let [small, large] = self.sizes();
+        let line_w = |s: &str, size: f32| s.chars().count() as f32 * size * 0.62 + size * (1.0 + POV_ARROW_GAP);
+        (
+            line_w(&self.lines[0].1, small).max(line_w(&self.lines[1].1, large)) + 28.0,
+            small * 1.3 + large * 1.3 + 4.0 + 16.0,
+        )
+    }
+
+    fn paint(&self, frame: &mut geometry::Frame<iced_tiny_skia::Renderer>, c: Colors, k: f32) {
+        let (cw, ch) = self.size();
+        let plate = Path::rounded_rectangle(Point::new(0.5 * k, 0.5 * k), Size::new((cw - 1.0) * k, (ch - 1.0) * k), (6.0 * k).into());
+        frame.fill(&plate, c.chip);
+        frame.stroke(&plate, Stroke::default().with_width(k).with_color(c.chip_border));
+        let sizes = self.sizes();
+        let mut y = 8.0;
+        for (i, (arrow, line)) in self.lines.iter().enumerate() {
+            let size = sizes[i];
+            let middle = (y + size * 0.65) * k;
+            let color = if self.big && i == 0 { c.muted } else { c.text };
+            let put = |frame: &mut geometry::Frame<iced_tiny_skia::Renderer>, s: String, x: f32, font: iced::Font, color: Color| {
+                frame.fill_text(geometry::Text {
+                    content: s,
+                    position: Point::new(x * k, middle),
+                    color,
+                    size: (size * k).into(),
+                    font,
+                    align_x: iced::advanced::text::Alignment::Left,
+                    align_y: iced::alignment::Vertical::Center,
+                    ..Default::default()
+                });
+            };
+            put(frame, char::from(*arrow).to_string(), 12.0, iced::Font::with_name("lucide"), c.text);
+            put(frame, line.clone(), 12.0 + size * (1.0 + POV_ARROW_GAP), crate::ui::style::DEFAULT_FONT, color);
+            y += size * 1.3 + 4.0;
+        }
+    }
+}
+
+/// The POV indicator as an RGBA picture (premultiplied) at scale `k`.
+pub fn rasterize_pov(card: &PovCard, c: Colors, k: f32) -> (u32, u32, Vec<u8>) {
+    let (cw, ch) = card.size();
+    rasterize((cw * k).ceil().max(1.0) as u32, (ch * k).ceil().max(1.0) as u32, |frame| card.paint(frame, c, k))
+}
+
 /// One exported player's input display.
 pub struct Seat {
     /// Which of the video's players it is (0 = the shown one): whose
@@ -357,6 +461,9 @@ pub struct Overlay {
     pub touch_screen: Option<usize>,
     /// Pictures already drawn, by seat and keys.
     pub cache: std::collections::HashMap<(usize, u16), (u32, u32, Vec<u8>)>,
+    /// The POV indicator: its top-left corner and its picture
+    /// ([`rasterize_pov`]), drawn over every frame.
+    pub pov: Option<((f32, f32), (u32, u32, Vec<u8>))>,
 }
 
 impl Overlay {
@@ -390,6 +497,9 @@ impl crate::replay_render::Overlay for Overlay {
                 .entry((slot, joy))
                 .or_insert_with(|| rasterize_chip(joy, self.ds, &seat.nickname, self.colors, seat.scale));
             blend(frame, width, height, picture, seat.at.0.round() as i32, seat.at.1.round() as i32);
+        }
+        if let Some((at, picture)) = &self.pov {
+            blend(frame, width, height, picture, at.0.round() as i32, at.1.round() as i32);
         }
     }
 }

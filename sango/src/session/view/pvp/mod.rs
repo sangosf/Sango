@@ -636,17 +636,6 @@ fn keep_above_drawers(el: Element<'_, SessionMessage>, drawer_moving: bool) -> E
 }
 
 /// Setup-panel handles with the replay view's standard seat colors.
-pub(in crate::session::view) fn setup_handles_overlay<'a>(
-    lang: &'a LanguageIdentifier,
-    state: &'a State,
-    hide_progress: f32,
-    seats: [bool; 2],
-) -> Element<'a, SessionMessage> {
-    setup_handles_overlay_with_tints(lang, state, hide_progress, seats, |_, side| {
-        [widgets::FIELD_RED, widgets::FIELD_BLUE][side]
-    })
-}
-
 /// Setup-panel handles, riding the screen edges they control.
 /// The local setup sits on the left and the opponent on the right in live PvP.
 /// Each is drawn as a tab emerging from its edge — square

@@ -11,6 +11,7 @@
 use crate::config::{self, OpponentView};
 use crate::platform::video::ds_layout;
 use crate::replay_render::{Canvas, Placement, SeatPlacement};
+use crate::ui::layout_editor;
 
 /// The export's sizing settings as [`ds_layout`] takes them, with
 /// `sizing` standing in for an Auto guess.
@@ -73,28 +74,6 @@ fn place(p: ds_layout::Params, (x, y, w, h): Pane) -> Vec<Placement> {
         .collect()
 }
 
-/// A seat's placement in `pane`: fixed, or all three of Auto's.
-fn seat(layout: &config::ReplayExportLayout, pane: Pane, integer: bool) -> SeatPlacement {
-    let at = |sizing| {
-        place(
-            ds_layout::Params {
-                integer,
-                ..params(layout, sizing)
-            },
-            pane,
-        )
-    };
-    if layout.display.sizing == ds_layout::Sizing::Auto {
-        SeatPlacement::Auto {
-            even: at(ds_layout::Sizing::Even),
-            upper: at(ds_layout::Sizing::EmphasizeTop),
-            lower: at(ds_layout::Sizing::EmphasizeBottom),
-        }
-    } else {
-        SeatPlacement::Fixed(at(layout.display.sizing))
-    }
-}
-
 /// H.264 with 4:2:0 color needs even dimensions.
 fn even(v: f32) -> u32 {
     // Rounded first: the measured layout comes out a hair over whole.
@@ -102,9 +81,6 @@ fn even(v: f32) -> u32 {
     v + (v & 1)
 }
 
-/// The picture-in-picture inset's margin from the top-right corner, as
-/// a share of the video's height.
-const PIP_MARGIN: f32 = 0.02;
 
 /// `layout` as a video that fits its screens draws it: a "Window" shape
 /// takes the pane's own, and there the pane is sized from the screens,
@@ -126,6 +102,103 @@ fn fit_shape(layout: &config::ReplayExportLayout) -> config::ReplayExportLayout 
     l
 }
 
+/// The configuration an export lays its screens out as: the replays'
+/// one-console one, or both consoles' when stacked.
+fn key(layout: &config::ReplayExportLayout) -> config::DsLayoutKey {
+    let both = matches!(layout.opponent, OpponentView::StackHorizontally | OpponentView::StackVertically);
+    config::DsLayoutKey::new(config::DsLayoutContext::Replays, both)
+}
+
+/// Where a Custom layout's places were set, for a video that fits its
+/// screens: a hand-made layout has no size of its own, so the video
+/// takes the one it was made in.
+fn custom_area(layout: &config::ReplayExportLayout) -> Option<(f32, f32)> {
+    let d = layout.display;
+    if d.layout != ds_layout::LayoutType::Custom {
+        return None;
+    }
+    d.placements_of(key(layout))?.first()?.made_in.filter(|&(w, h)| w >= 2.0 && h >= 2.0)
+}
+
+/// The export's screens in a `w` × `h` video as the screen editor lays
+/// them out (the same [`layout_editor::Scene`] the viewer's screen
+/// editor edits, as a video: no margins, no bar strip), with Auto
+/// sizing taken as `sizing`. Two consoles one over the other are
+/// packed the screen gap apart as the viewer draws them; a Custom
+/// layout's places are kept; the picture-in-picture goes where the
+/// viewer put it (grown or shrunk with the video), else beside the
+/// main top screen.
+pub fn scene(layout: &config::ReplayExportLayout, (w, h): (f32, f32), sizing: ds_layout::Sizing) -> layout_editor::Scene {
+    let layout = &fit_shape(layout);
+    let view = layout.opponent;
+    let key = key(layout);
+    let mut d = layout.display;
+    if d.sizing == ds_layout::Sizing::Auto {
+        d.sizing = sizing;
+    }
+    // The export picks Hybrid as a layout of its own; a Custom layout
+    // copied from the replays' keeps its large copy.
+    d.hybrid = d.hybrid && d.layout == ds_layout::LayoutType::Custom;
+    // A video that fits its screens is already at a whole scale; asking
+    // for one again would only let rounding drop it a step.
+    let integer = layout.integer && layout.size.is_some();
+    let params = layout_editor::key_params(d, key, view, !integer);
+    if view == OpponentView::PictureInPicture {
+        let main = ds_layout::Params {
+            placement: d.placement(key, 0),
+            ..params
+        };
+        let mut default_scale = ds_layout::pip_default_scale((w, h), main);
+        if layout.size.is_none() && d.pip.is_none() {
+            // A video that fits its screens never has room beside them:
+            // the corner inset is no more than half the video each way.
+            let (nw, nh) = ds_layout::pip_native(main);
+            let capped = default_scale.min((w / 2.0 / nw).min(h / 2.0 / nh).floor().max(1.0));
+            let margin = (h * layout_editor::VIDEO_PIP_MARGIN).round();
+            let (pw, ph) = (nw * capped, nh * capped);
+            let share = |at: f32, free: f32| if free > 0.0 { (at / free).clamp(0.0, 1.0) } else { 0.0 };
+            d.pip = Some(ds_layout::ScreenPlace {
+                x: share(w - pw - margin, w - pw),
+                y: share(margin, h - ph),
+                scale: capped,
+            });
+            default_scale = capped;
+        }
+        d.pip = pip_place(layout, (w, h), default_scale).or(d.pip);
+    }
+    layout_editor::Scene {
+        display: d,
+        shown: d,
+        key,
+        params,
+        area: (w, h),
+        scale: 1.0,
+        split: layout_editor::split_of(view),
+        pip: view == OpponentView::PictureInPicture,
+        view,
+        split_placement: d.placement(config::DsLayoutKey::one(config::DsLayoutContext::Replays), 0),
+        video: true,
+    }
+}
+
+/// Each console's screens in `scene`, as the renderer places them.
+fn scene_seats(scene: &layout_editor::Scene) -> Vec<Vec<Placement>> {
+    let mut seats: Vec<Vec<Placement>> = Vec::new();
+    for s in scene.screens() {
+        if seats.len() <= s.console {
+            seats.resize_with(s.console + 1, Vec::new);
+        }
+        seats[s.console].push(Placement {
+            screen: match s.screen {
+                ds_layout::Screen::Top => 0,
+                ds_layout::Screen::Bottom => 1,
+            },
+            transform: s.m,
+        });
+    }
+    seats
+}
+
 /// The canvas for an export with `layout`, at `scale` times native for
 /// a video that fits its screens (`0`, raw output, is `1`).
 pub fn canvas(layout: &config::ReplayExportLayout, scale: u8) -> Canvas {
@@ -134,66 +207,48 @@ pub fn canvas(layout: &config::ReplayExportLayout, scale: u8) -> Canvas {
     // the one that needs the room.
     let shape = params(layout, ds_layout::Sizing::EmphasizeTop);
     let (nw, nh) = natural_size(shape);
-    let two = match layout.opponent {
-        OpponentView::StackHorizontally => (2.0, 1.0),
-        OpponentView::StackVertically => (1.0, 2.0),
-        OpponentView::Off | OpponentView::PictureInPicture => (1.0, 1.0),
+    let s = scale.max(1) as f32;
+    let (width, height) = match (layout.size, custom_area(layout)) {
+        (Some((w, h)), _) => (even(w as f32), even(h as f32)),
+        (None, Some((w, h))) => (even(w), even(h)),
+        (None, None) => match layout.opponent {
+            OpponentView::StackHorizontally => (even(nw * s * 2.0), even(nh * s)),
+            // Packed as the viewer draws them: the screen gap between.
+            OpponentView::StackVertically => (
+                even(nw * s),
+                even(nh * s * 2.0 + ds_layout::gap_between(layout.display.gap, s, s)),
+            ),
+            OpponentView::Off | OpponentView::PictureInPicture => (even(nw * s), even(nh * s)),
+        },
     };
-    let (width, height) = match layout.size {
-        Some((w, h)) => (even(w as f32), even(h as f32)),
-        None => {
-            let s = scale.max(1) as f32;
-            (even(nw * s * two.0), even(nh * s * two.1))
+    let area = (width as f32, height as f32);
+    let seats_at = |sizing| {
+        let scene = scene(layout, area, sizing);
+        let mut seats = scene_seats(&scene);
+        // The other console's picture-in-picture: its top screen alone.
+        if let Some(((x0, y0, x1, y1), _)) = scene.pip_rect(1.0) {
+            let main = scene.panes()[0].params;
+            seats.push(place(ds_layout::pip_params(main), (x0, y0, x1 - x0, y1 - y0)));
         }
+        seats
     };
-    let (w, h) = (width as f32, height as f32);
-    let main = (0.0, 0.0, w / two.0, h / two.1);
-    // A video that fits its screens is already at a whole scale; asking
-    // for one again would only let rounding drop it a step.
-    let integer = layout.integer && layout.size.is_some();
-    let mut seats = vec![seat(layout, main, integer)];
-    match layout.opponent {
-        OpponentView::Off => {}
-        OpponentView::StackHorizontally => seats.push(seat(layout, (w / 2.0, 0.0, w / 2.0, h), integer)),
-        OpponentView::StackVertically => seats.push(seat(layout, (0.0, h / 2.0, w, h / 2.0), integer)),
-        OpponentView::PictureInPicture => seats.push(pip_seat(layout, (w, h), integer)),
-    }
+    let seats = if layout.display.sizing == ds_layout::Sizing::Auto {
+        let [even, upper, lower] =
+            [ds_layout::Sizing::Even, ds_layout::Sizing::EmphasizeTop, ds_layout::Sizing::EmphasizeBottom].map(seats_at);
+        even.into_iter()
+            .zip(upper)
+            .zip(lower)
+            .map(|((even, upper), lower)| SeatPlacement::Auto { even, upper, lower })
+            .collect()
+    } else {
+        seats_at(layout.display.sizing).into_iter().map(SeatPlacement::Fixed).collect()
+    };
     Canvas {
         width,
         height,
         seats,
         smooth: layout.display.filter,
     }
-}
-
-/// The other console's picture-in-picture, as the player draws it: its
-/// top screen alone, where and as big as the screen editor put it in
-/// the viewer (its size grown or shrunk with the video against the area
-/// it was set in), else where the viewer puts it by default: right of
-/// the main top screen with their tops lined up, or top right where
-/// there is no room for it there, at the main bottom screen's whole
-/// size. A video that fits its screens never has room beside them, so
-/// there the corner inset is no more than half the video each way.
-fn pip_seat(layout: &config::ReplayExportLayout, (w, h): (f32, f32), integer: bool) -> SeatPlacement {
-    // Auto's sizes measured as Emphasize top, as the canvas is.
-    let main = ds_layout::Params {
-        integer,
-        ..params(layout, ds_layout::Sizing::EmphasizeTop)
-    };
-    let margin = (h * PIP_MARGIN).round();
-    let mut default_scale = ds_layout::pip_default_scale((w, h), main);
-    if layout.size.is_none() {
-        let (nw, nh) = ds_layout::pip_native(main);
-        default_scale = default_scale.min((w / 2.0 / nw).min(h / 2.0 / nh).floor().max(1.0));
-    }
-    let ((x0, y0, x1, y1), _) = ds_layout::pip_rect(
-        (w, h),
-        main,
-        pip_place(layout, (w, h), default_scale),
-        default_scale,
-        (margin, margin),
-    );
-    SeatPlacement::Fixed(place(ds_layout::pip_params(main), (x0, y0, x1 - x0, y1 - y0)))
 }
 
 /// The viewer's picture-in-picture place in a `w` × `h` video: the
@@ -276,6 +331,28 @@ pub fn input_spots(
             None => (spot, 1.0),
         })
         .collect()
+}
+
+/// The POV indicator's top-left corner in a `width` × `height` video
+/// and its scale, for a card `card` big at 1× drawn at `scale`: where
+/// the viewer's card was dragged to (as a share of the pane, its own
+/// size factor on top), else the viewer's default, the top-left corner
+/// 12 px in. Kept whole inside the video.
+pub fn pov_spot(
+    width: u32,
+    height: u32,
+    card: (f32, f32),
+    scale: f32,
+    place: Option<config::PadPlace>,
+) -> ((f32, f32), f32) {
+    let (w, h) = (width as f32, height as f32);
+    let k = scale * place.map_or(1.0, |p| p.scale);
+    let (x, y) = match place {
+        Some(p) => (p.x * w, p.y * h),
+        None => (12.0 * scale, 12.0 * scale),
+    };
+    let (cw, ch) = (card.0 * k, card.1 * k);
+    ((x.clamp(0.0, (w - cw).max(0.0)), y.clamp(0.0, (h - ch).max(0.0))), k)
 }
 
 /// [`input_spots`] for pads that weren't moved.
@@ -498,5 +575,35 @@ mod tests {
         // Integer scaling: 1080 / 384 = 2.
         assert_eq!(p[0].transform[0], 2.0);
         assert_eq!(p[0].transform[4], (1920.0 - 512.0) / 2.0);
+    }
+
+    /// Two consoles one over the other are packed as the viewer draws
+    /// them: the screen gap between the first's bottom screen and the
+    /// second's top one, not two plain halves.
+    #[test]
+    fn a_vertical_stack_is_packed_the_screen_gap_apart() {
+        let mut l = layout();
+        l.opponent = OpponentView::StackVertically;
+        l.display.gap = 10;
+        let c = canvas(&l, 2);
+        assert_eq!((c.width, c.height), (512, 2 * 2 * (384 + 10) + 20));
+        let bottom_of = |seat: &SeatPlacement| {
+            let SeatPlacement::Fixed(p) = seat else { panic!("fixed sizing") };
+            p.iter().map(|p| p.transform[5] + 192.0 * p.transform[3]).fold(0.0f32, f32::max)
+        };
+        let top_of = |seat: &SeatPlacement| {
+            let SeatPlacement::Fixed(p) = seat else { panic!("fixed sizing") };
+            p.iter().map(|p| p.transform[5]).fold(f32::MAX, f32::min)
+        };
+        assert_eq!(top_of(&c.seats[1]) - bottom_of(&c.seats[0]), 20.0);
+    }
+
+    /// The POV indicator sits where the viewer's card is, kept inside.
+    #[test]
+    fn the_pov_indicator_follows_the_viewers_card() {
+        assert_eq!(pov_spot(1920, 1080, (100.0, 50.0), 1.0, None), ((12.0, 12.0), 1.0));
+        let place = config::PadPlace { x: 0.99, y: 0.5, scale: 2.0 };
+        let ((x, y), k) = pov_spot(1920, 1080, (100.0, 50.0), 1.0, Some(place));
+        assert_eq!((x, y, k), (1720.0, 540.0, 2.0));
     }
 }

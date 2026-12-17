@@ -612,11 +612,6 @@ pub fn modal_layer<'a, M: Clone + 'a>(
 /// deepest nesting of slides under a modal (the Play tab nests a few).
 const MODAL_DEPTH: usize = 8;
 
-/// Matchup pane with the replay detail's standard red and blue tints.
-pub fn matchup_pane<'a, M: 'a>(left: Element<'a, M>, right: Element<'a, M>) -> Element<'a, M> {
-    matchup_pane_with_fills(left, right, [FIELD_RED, FIELD_BLUE].map(|color| color.scale_alpha(0.35)))
-}
-
 /// Top-aligned side cards with a gap for the splitter and its VS badge.
 /// The panel fills are supplied in left-to-right order.
 pub(crate) fn matchup_pane_with_fills<'a, M: 'a>(

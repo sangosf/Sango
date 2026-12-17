@@ -1134,6 +1134,10 @@ pub struct Config {
     /// The video's own choice, whatever the app's "Mute battle music".
     #[serde(default)]
     pub replay_export_no_battle_music: bool,
+    /// Draw the POV indicator (who is on which screens) into exported
+    /// videos, where the replay viewer has its card.
+    #[serde(default)]
+    pub replay_export_pov: bool,
     /// The sound of exported videos showing both players' consoles: the
     /// shown player's, both mixed, or a track each. A video of one
     /// console always has that console's sound.
@@ -1435,6 +1439,7 @@ impl Default for Config {
             replay_export_input_players: [true; 2],
             replay_export_custom_speedup: false,
             replay_export_no_battle_music: false,
+            replay_export_pov: false,
             replay_export_audio: Default::default(),
             replay_input_pads: [None; 2],
             replay_input_players: [true; 2],
@@ -1859,6 +1864,7 @@ mod tests {
             "replay_export_input_players": [false, true],
             "replay_export_custom_speedup": true,
             "replay_export_no_battle_music": true,
+            "replay_export_pov": true,
             "replay_export_audio": "SeparateTracks",
             "replay_input_pads": [{ "x": 0.25, "y": 0.5, "scale": 1.5 }, null],
             "replay_input_players": [true, false],

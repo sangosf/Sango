@@ -177,7 +177,16 @@ pub struct Scene {
     /// pane takes when both share the area without four-screen places of
     /// their own, as the session draws them ([`split_placement`]).
     pub split_placement: Option<Placement>,
+    /// The area is an exported video's frame, not the window's game
+    /// area: no margins between two consoles and no bar strip under
+    /// them, and the picture-in-picture keeps a margin of a share of
+    /// the video's height ([`VIDEO_PIP_MARGIN`]).
+    pub video: bool,
 }
+
+/// The picture-in-picture inset's margin from the video's edges, as a
+/// share of its height (see [`Scene::video`]).
+pub const VIDEO_PIP_MARGIN: f32 = 0.02;
 
 /// The strip (physical pixels, at `scale` per logical one) under a
 /// configuration's game area that both its consoles one over the other
@@ -254,15 +263,21 @@ impl Scene {
             } else {
                 params
             };
+            let margin = if self.video {
+                let m = (self.area.1 * VIDEO_PIP_MARGIN).round();
+                (m, m)
+            } else {
+                (
+                    crate::session::view::PIP_MARGIN.0 * scale,
+                    crate::session::view::PIP_MARGIN.1 * scale,
+                )
+            };
             ds_layout::pip_rect(
                 self.area,
                 params,
                 self.display.pip,
                 ds_layout::pip_default_scale(self.area, basis),
-                (
-                    crate::session::view::PIP_MARGIN.0 * scale,
-                    crate::session::view::PIP_MARGIN.1 * scale,
-                ),
+                margin,
             )
         })
     }
@@ -292,7 +307,7 @@ impl Scene {
         } else {
             self.key.both && self.split == AreaOf::TopOfTwo
         };
-        if stacked {
+        if stacked && !self.video {
             crate::session::view::bar_rest(self.key.context) * self.scale
         } else {
             0.0
@@ -336,7 +351,8 @@ impl Scene {
             ..self.params
         };
         self.split
-            .panes(self.area, self.scale, params, self.extra())
+            // A video keeps no margins around the split.
+            .panes(self.area, if self.video { 0.0 } else { self.scale }, params, self.extra())
             .into_iter()
             .map(|(offset, size)| ScenePane { offset, size, params })
             .collect()
@@ -515,6 +531,7 @@ pub fn scene_for(config: &crate::config::Config, key: DsLayoutKey) -> Scene {
         pip: !key.both && key.context != DsLayoutContext::Matches && view == OpponentView::PictureInPicture,
         view,
         split_placement: split_placement(config, key),
+        video: false,
     }
 }
 
@@ -2010,6 +2027,7 @@ mod tests {
             pip: false,
             view: OpponentView::StackHorizontally,
             split_placement: None,
+            video: false,
         }
     }
 
@@ -2222,6 +2240,7 @@ mod tests {
             pip: false,
             view,
             split_placement: None,
+            video: false,
         };
         assert_eq!(s.extra(), 96.0 * 1.25);
         assert!(s.packed());
@@ -2577,6 +2596,7 @@ mod tests {
                 pip: true,
                 view: OpponentView::PictureInPicture,
                 split_placement: None,
+                video: false,
             };
             s.pip_rect(1.0).unwrap().1
         };
@@ -2609,6 +2629,7 @@ mod tests {
                 pip: true,
                 view: OpponentView::PictureInPicture,
                 split_placement: None,
+                video: false,
             };
             s.pip_rect(1.0).unwrap().1
         };
@@ -2814,6 +2835,7 @@ mod tests {
             pip: false,
             view,
             split_placement: None,
+            video: false,
         }
     }
 

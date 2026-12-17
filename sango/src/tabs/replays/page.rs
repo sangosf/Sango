@@ -13,6 +13,7 @@ use super::export::{
     screen_rows, size_rows, uneven_pixels_warning, warning_text_style, ExportJob,
 };
 use super::*;
+use crate::platform::video::ds_layout;
 // Explicit so the macros win over iced's prelude `column!`/`row!` (see mod.rs).
 use sweeten::widget::{column, row};
 
@@ -45,7 +46,7 @@ pub(super) fn export_page<'a>(
             .clone()
             .unwrap_or_else(|| t!(lang, "playback-input-display-player", number = (p + 1) as i64))
     });
-    let [first_name, second_name] = names;
+    let [first_name, second_name] = names.clone();
     let header = container(
         row![
             widgets::labeled_icon_button(
@@ -103,9 +104,28 @@ pub(super) fn export_page<'a>(
         ],
         inputs: t!(lang, "replays-export-summary-inputs"),
     };
+    let mut boxes = preview::boxes(&video, [shown, 1 - shown], &labels, pads.as_ref());
+    if settings.pov {
+        // The POV indicator, as the render places it.
+        let card = crate::replay_inputs::PovCard::new(lang, settings.layout.opponent, &names[shown], &names[1 - shown]);
+        let (w, h) = card.size();
+        let scale = (video.height as f32 / 1080.0).max(0.5) * config.ui_scale;
+        let ((x, y), k) = super::canvas::pov_spot(video.width, video.height, (w, h), scale, config.replay_pov_place);
+        boxes.push(preview::PreviewBox {
+            rect: iced::Rectangle {
+                x,
+                y,
+                width: w * k,
+                height: h * k,
+            },
+            label: t!(lang, "replays-export-pov"),
+            player: shown,
+            kind: preview::BoxKind::Inputs,
+        });
+    }
     let preview = preview::Preview {
         video: (video.width, video.height),
-        boxes: preview::boxes(&video, [shown, 1 - shown], &labels, pads.as_ref()),
+        boxes,
         colors: [0u8, 1].map(|p| {
             md.side(p)
                 .and_then(|s| s.firmware_color)
@@ -131,10 +151,54 @@ pub(super) fn export_page<'a>(
         state.hp_pending.contains(&path),
         length,
     );
+    // The screen editor over the preview, on the video's frame: drag a
+    // screen (or the picture-in-picture) to move it, its corner to
+    // resize it, as in the viewer's screen editor. Moving one makes the
+    // layout Custom, its places set in this video.
+    let layout = settings.layout;
+    let area = (video.width as f32, video.height as f32);
+    // Auto's emphasized top is the shape the video is made for.
+    let scene = super::canvas::scene(&layout, area, ds_layout::Sizing::EmphasizeTop);
+    let top_label = t!(lang, "layout-editor-top-screen");
+    let bottom_label = t!(lang, "layout-editor-bottom-screen");
+    let player_short = |p: usize| t!(lang, "replays-export-player-short", number = (p + 1) as i64);
+    let editor_labels = [
+        top_label.clone(),
+        bottom_label.clone(),
+        player_short(shown),
+        player_short(1 - shown),
+        t!(lang, "layout-editor-large-screen", screen = top_label),
+        t!(lang, "layout-editor-large-screen", screen = bottom_label),
+    ];
+    let video_size = (video.width, video.height);
+    let preview_view = iced::widget::responsive(move |size| {
+        let frame = preview::letterbox(video_size, size);
+        let editor = crate::ui::layout_editor::Editor {
+            scene,
+            stand_in: false,
+            labels: editor_labels.clone(),
+            on_change: Box::new(move |d| Message::Export(ExportMessage::SetLayout(edited(layout, &scene, d, area)))),
+        };
+        iced::widget::stack![
+            iced::widget::canvas(preview.clone()).width(Fill).height(Fill),
+            container(
+                iced::widget::canvas(editor)
+                    .width(Length::Fixed(frame.width))
+                    .height(Length::Fixed(frame.height))
+            )
+            .padding(iced::Padding {
+                top: frame.y,
+                left: frame.x,
+                right: 0.0,
+                bottom: 0.0,
+            }),
+        ]
+        .into()
+    });
     let preview_pane = container(
         column![
             form_label(t!(lang, "replays-export-preview")),
-            iced::widget::canvas(preview).width(Fill).height(Fill),
+            preview_view,
             strip,
         ]
         .spacing(8),
@@ -162,13 +226,22 @@ pub(super) fn export_page<'a>(
         .into()
     };
     let screens = || screen_rows(lang, settings.layout, &state.export_viewer_gaps);
-    let overlays = || {
-        input_players_row(
-            lang,
-            settings.input_display,
-            settings.input_players,
-            player_labels.clone(),
-        )
+    let overlays = || -> Element<'a, Message> {
+        column![
+            input_players_row(
+                lang,
+                settings.input_display,
+                settings.input_players,
+                player_labels.clone(),
+            ),
+            iced::widget::checkbox(settings.pov)
+                .label(t!(lang, "replays-export-pov"))
+                .text_size(TEXT_CAPTION)
+                .style(widgets::chunky_checkbox)
+                .on_toggle(|b| Message::Export(ExportMessage::SetPov(b))),
+        ]
+        .spacing(8)
+        .into()
     };
     let audio = || -> Element<'a, Message> {
         // The sound only has a choice with two consoles in the video.
@@ -188,7 +261,7 @@ pub(super) fn export_page<'a>(
     };
     let rendering = || -> Element<'a, Message> {
         column![
-            rendering_rows(lang, settings.rendering),
+            rendering_rows(lang, settings.rendering, uneven_pixels_warning(lang, settings)),
             iced::widget::checkbox(settings.custom_screen_speedup)
                 .label(t!(lang, "replays-export-custom-screen-speedup"))
                 .text_size(TEXT_CAPTION)
@@ -198,11 +271,7 @@ pub(super) fn export_page<'a>(
         .spacing(8)
         .into()
     };
-    // The uneven-pixels warning heads the column, outside the folds: the
-    // video size, the scaling and the internal resolution all set it
-    // off, and folding any of their sections away shouldn't hide it.
     let sections = column![]
-        .push(uneven_pixels_warning(lang, settings))
         .push(section(
             state,
             ExportSection::Video,
@@ -494,6 +563,38 @@ fn output_path<'a>(path: String) -> Element<'a, Message> {
 
 /// The widest a render's output path runs on one line.
 const PATH_MAX_W: f32 = 360.0;
+
+/// The export's layout after the screen editor over the preview gave
+/// `display` for `scene` (laid out in a video of `area`): the editor
+/// works on the scene's settings, which stand Auto in as Emphasize top,
+/// take the export's Hybrid layout as melonDS's and put a
+/// picture-in-picture where it shows; only what the drag changed is
+/// kept, and a picture-in-picture moved here is sized in this video.
+fn edited(
+    layout: config::ReplayExportLayout,
+    scene: &crate::ui::layout_editor::Scene,
+    mut display: config::DsDisplay,
+    area: (f32, f32),
+) -> config::ReplayExportLayout {
+    let old = layout.display;
+    let mut out = layout;
+    if display.pip != scene.display.pip {
+        out.pip_made_in = Some(area);
+    } else {
+        display.pip = old.pip;
+    }
+    if old.sizing == ds_layout::Sizing::Auto && display.sizing == scene.display.sizing {
+        display.sizing = old.sizing;
+    }
+    // The export's Hybrid layout made Custom keeps its large copies.
+    if old.layout == ds_layout::LayoutType::Hybrid && display.layout == ds_layout::LayoutType::Custom {
+        display.hybrid = true;
+    } else if display.layout != ds_layout::LayoutType::Custom {
+        display.hybrid = old.hybrid;
+    }
+    out.display = display;
+    out
+}
 
 /// The strip under the preview: the rounds to render (the setup section
 /// first when the recording opens on one), and how long they run. The
