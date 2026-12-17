@@ -777,13 +777,25 @@ document.getElementById("make").onclick = async () => {
   /// `?variant=` picks one, the first by default).
   /// What a landing draft gets to build with: escaping, the site's
   /// Lucide icons (and `icon(paths)` for another one), the logo, links.
-  /// The main page's screenshots named PREFIX-1.webp, PREFIX-2.webp, ... in
-  /// number order, as addresses; none: an empty list.
+  /// The main page's screenshots, PREFIX-N-WIDTH.webp: each one shrunk
+  /// ahead of time to several widths (Lanczos), so the browser picks one
+  /// instead of shrinking a big one itself. In number order, each as
+  /// { src, srcset }; none: an empty list.
   const shots = (prefix) => {
     if (!shotsDir || !existsSync(shotsDir)) return [];
-    const re = new RegExp(`^${prefix}-(\\d{1,2})\\.webp$`);
-    return readdirSync(shotsDir).map((f) => [f, re.exec(f)]).filter(([, m]) => m)
-      .sort((a, b) => Number(a[1][1]) - Number(b[1][1])).map(([f]) => `/shots/${f}`);
+    const re = new RegExp(`^${prefix}-(\\d{1,2})-(\\d{3,4})\\.webp$`);
+    const byShot = new Map();
+    for (const f of readdirSync(shotsDir)) {
+      const m = re.exec(f);
+      if (!m) continue;
+      const n = Number(m[1]);
+      if (!byShot.has(n)) byShot.set(n, []);
+      byShot.get(n).push([Number(m[2]), `/shots/${f}`]);
+    }
+    return [...byShot.keys()].sort((a, b) => a - b).map((n) => {
+      const sizes = byShot.get(n).sort((a, b) => a[0] - b[0]);
+      return { src: (sizes.find(([w]) => w >= 575) ?? sizes.at(-1))[1], srcset: sizes.map(([w, u]) => `${u} ${w}w`).join(", ") };
+    });
   };
   const landingKit = { esc, icons: lucide, iconUrl, baseUrl, GAME_NAME, GET_SANGO_URL, shots };
 
@@ -975,7 +987,7 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
       res.end(head ? undefined : png);
       return;
     }
-    const shot = /^\/shots\/([a-z]+-\d{1,2}\.webp)$/.exec(path);
+    const shot = /^\/shots\/([a-z]+-\d{1,2}-\d{3,4}\.webp)$/.exec(path);
     if (shot) {
       if (!shotsDir || !sendFile(res, head, join(shotsDir, shot[1]), "image/webp")) notFound(res, head);
       return;

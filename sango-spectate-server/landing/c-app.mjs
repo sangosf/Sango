@@ -91,7 +91,10 @@ export default (kit) => {
       return `<div class="landing-shot" role="img" aria-label="Screenshot of the ${esc(s.tab)} tab (placeholder)" data-todo="screenshot">${s.icon}<span>Screenshot</span></div>`;
     }
     const alt = (i) => `${s.tab}: ${s.shotNames?.[i] ?? `screenshot ${i + 1}`}`;
-    const img = (src, i, extra = "") => `<img src="${esc(src)}" alt="${esc(alt(i))}" width="1920" height="1080" decoding="async"${i > 0 ? ' loading="lazy"' : ""}${extra}>`;
+    // The width the slider shows at (575 px at most, the panel's column;
+    // the whole pane under 760 px): the browser takes the copy that fits.
+    const SIZES = "(max-width: 760px) calc(100vw - 68px), min(575px, 52vw)";
+    const img = (shot, i, extra = "") => `<img src="${esc(shot.src)}" srcset="${esc(shot.srcset)}" sizes="${SIZES}" alt="${esc(alt(i))}" width="1920" height="1080" decoding="async"${i > 0 ? ' loading="lazy"' : ""}${extra}>`;
     if (list.length === 1) return `<div class="landing-slides"><div class="landing-slide-view">${img(list[0], 0)}</div></div>`;
     const dots = list.map((_, i) => `<button type="button" class="landing-slide-dot" aria-label="${esc(alt(i))}"${i === 0 ? ' aria-current="true"' : ""}></button>`).join("");
     // The first picture again at the end, so the last slides on into the
