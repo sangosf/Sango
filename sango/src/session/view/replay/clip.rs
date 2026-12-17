@@ -22,7 +22,7 @@ pub(super) fn clip_lift(state: &State) -> f32 {
 
 /// The clip strip: mark-in/mark-out stamps, the marked span's
 /// wallclock readout, a one-line summary of the export settings the
-/// clip takes from the Render popover, export quality, clear, and the
+/// clip takes from the Export page, export quality, clear, and the
 /// export CTA — swapped wholesale for a progress line while an export
 /// job is running. Lives between the scrubber and the transport row,
 /// only while the bar's scissors toggle is on.
@@ -161,7 +161,7 @@ pub(super) fn clip_strip<'a>(
             None => {}
         }
     }
-    // Everything else the clip's video takes from the Render popover,
+    // Everything else the clip's video takes from the Export page,
     // so none of it comes as a surprise.
     strip = strip.push(
         text(export.summary.text(lang))

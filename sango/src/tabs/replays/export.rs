@@ -1,6 +1,6 @@
 //! Replay video export: the per-replay render job + its settings, the
-//! floating export popover (form → progress → result), and the message
-//! handling that drives them. Split out of the replays tab so the
+//! setting rows the Export page ([`super::page`]) lays out, and the
+//! message handling that drives them. Split out of the replays tab so the
 //! list/detail browsing code in `mod.rs` isn't carrying the whole
 //! encode pipeline's UI state.
 //!
@@ -79,8 +79,8 @@ pub enum ExportMessage {
     /// Take the replay viewer's opponent view and screen settings
     /// (Settings → Graphics), as far as a video can draw them.
     MatchViewer,
-    /// Open or close the form's screen layout section.
-    ToggleLayoutSection,
+    /// Open or close one of the Export page's setting sections.
+    ToggleSection(ExportSection),
     /// The input display's pick: `None` leaves it out of the video,
     /// `Some` draws it with those players' pads, by player number.
     SetInputs(Option<[bool; 2]>),
@@ -103,12 +103,13 @@ pub enum ExportMessage {
     SetRendering(crate::config::DsRendering),
     /// Toggle the Nth round in the per-replay round mask.
     ToggleRound(usize, bool),
-    /// Open / close the export-options popover. Distinct from
-    /// [`SaveAs`](Self::SaveAs) (which actually triggers the export).
-    /// Both carry a path because panel open-state is per-replay — the
-    /// same panel can be open on replay A while closed on B.
-    PanelOpen(std::path::PathBuf),
-    PanelClose(std::path::PathBuf),
+    /// Open the Export page for this replay (the detail's Render
+    /// button). Distinct from [`SaveAs`](Self::SaveAs), which actually
+    /// starts a render.
+    OpenPage(std::path::PathBuf),
+    /// Leave the Export page for the replay detail (its Back button, or
+    /// Esc). The settings stay as they are, and a running render goes on.
+    Back,
     /// The player's Export-clip flow landed a save path: start a clip
     /// export ([`crate::replay_render::Clip`] — the marked span, the
     /// jump-start snapshot, and the session's round marks were all
@@ -124,6 +125,17 @@ pub enum ExportMessage {
         /// swapped viewer exports the perspective it was showing.
         swap_sides: bool,
     },
+}
+
+/// The Export page's setting sections, each folded away by its header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ExportSection {
+    Video,
+    Screens,
+    Overlays,
+    Audio,
+    Quality,
+    Rendering,
 }
 
 impl ReplaysState {
@@ -143,9 +155,9 @@ impl ReplaysState {
                 settings,
             } => {
                 // The form comes from when Save As was clicked; the
-                // round mask is taken as the user has it right now. With
-                // the panel forced open mid-render, the form widgets are
-                // out of reach until the render finishes anyway.
+                // round mask is taken as the user has it right now. Changes
+                // made on the Export page while it runs are for the next
+                // render.
                 // Where the chapters get cut. Empty until this replay's
                 // analysis has finished, in which case the render is one
                 // chapter covering the match — the same answer the mask
@@ -164,11 +176,6 @@ impl ReplaysState {
                 let job = ExportJob::new(output.clone());
                 let canceller = job.canceller.clone();
                 entry.job = Some(job);
-                // Pin the panel open so it stays visible if the
-                // user navigates elsewhere mid-render. The Done
-                // state will collapse naturally on the next
-                // navigation sweep.
-                entry.panel_open = true;
                 Some(Effect::StartExport {
                     replay,
                     output,
@@ -189,12 +196,11 @@ impl ReplaysState {
                 swap_sides,
             } => {
                 // The player's clip export rides the same per-replay
-                // job machinery as the panel's — the tab shows its
-                // progress and owns its canceller; the panel is
-                // pinned open so the job is visible when the user
-                // next visits the tab. The round mask doesn't apply
-                // (the span is the gate), so the form's checkboxes
-                // are left untouched.
+                // job machinery as the Export page's — the tab shows its
+                // progress (in the replay's detail and on its Export
+                // page) and owns its canceller. The round mask doesn't
+                // apply (the span is the gate), so the page's round
+                // picks are left untouched.
                 // The clip's marks were captured from the live session,
                 // which can't say whether the first interval is a setup
                 // section — the chart's analysis can.
@@ -203,7 +209,6 @@ impl ReplaysState {
                 let job = ExportJob::new(output.clone());
                 let canceller = job.canceller.clone();
                 entry.job = Some(job);
-                entry.panel_open = true;
                 Some(Effect::StartExport {
                     replay,
                     output,
@@ -261,7 +266,6 @@ impl ReplaysState {
                 let was_cancelled = entry.job.as_ref().is_some_and(|j| j.canceller.is_cancelled());
                 if was_cancelled {
                     entry.job = None;
-                    entry.panel_open = false;
                 } else {
                     entry
                         .job
@@ -284,11 +288,9 @@ impl ReplaysState {
                 None
             }
             ExportMessage::Dismiss(p) => {
-                // Reset clears the finished/errored job so the panel
-                // reverts to its form state. Panel stays open — Reset
-                // is "do another render of this replay", not "I'm done
-                // with the panel". Closing is the dedicated Render
-                // toggle's job.
+                // Clears the finished/errored job, so the replay's detail
+                // drops its status line and the Export page's bar gets
+                // its Render button back.
                 if let Some(entry) = self.per.get_mut(&p) {
                     entry.job = None;
                 }
@@ -347,8 +349,10 @@ impl ReplaysState {
                 self.per.entry(p).or_default().swap_sides = swap;
                 None
             }
-            ExportMessage::ToggleLayoutSection => {
-                self.export_layout_open = !self.export_layout_open;
+            ExportMessage::ToggleSection(section) => {
+                if !self.export_closed.remove(&section) {
+                    self.export_closed.insert(section);
+                }
                 None
             }
             ExportMessage::SetCustomSize(on) => {
@@ -400,14 +404,13 @@ impl ReplaysState {
                 }
                 None
             }
-            ExportMessage::PanelOpen(p) => {
-                self.per.entry(p).or_default().panel_open = true;
+            ExportMessage::OpenPage(p) => {
+                self.per.entry(p.clone()).or_default();
+                self.export_page = Some(p);
                 None
             }
-            ExportMessage::PanelClose(p) => {
-                if let Some(entry) = self.per.get_mut(&p) {
-                    entry.panel_open = false;
-                }
+            ExportMessage::Back => {
+                self.export_page = None;
                 None
             }
         }
@@ -443,8 +446,8 @@ impl ExportError {
     }
 }
 
-/// Whether netplay holds back starting a render (the Render popover's
-/// Save button and the player's Export clip): from connecting, through
+/// Whether netplay holds back starting a render (the Export page's
+/// Render button and the player's Export clip): from connecting, through
 /// the lobby, to the match itself (`match_running`, a PvP session). A
 /// render is long, heavy work that would compete with the match for the
 /// CPU. A failed attempt isn't netplay any more, so unlike Watch it
@@ -492,7 +495,7 @@ pub struct ExportJob {
     /// Every frame is in and the encoders are finishing.
     pub finalizing: bool,
     /// OpenGL was picked but couldn't start, so the video is drawn in
-    /// Software: the finished popover says so.
+    /// Software: the finished render's status says so.
     pub software_fallback: bool,
 }
 
@@ -535,8 +538,8 @@ impl ExportJob {
 }
 
 /// What a running export says about itself: "Rendering…", or
-/// "Finalizing…" once every frame is in, or "Cancelling…". The Render
-/// popover and the clip strip both say it.
+/// "Finalizing…" once every frame is in, or "Cancelling…". The Export
+/// page, the replay's detail and the clip strip all say it.
 pub fn progress_caption(lang: &LanguageIdentifier, cancelling: bool, finalizing: bool) -> String {
     if cancelling {
         t!(lang, "replays-export-cancelling")
@@ -627,7 +630,7 @@ pub fn clip_span_label(start: u32, end: u32) -> String {
     format!("{}-{}", at(start), at(end))
 }
 
-/// The export settings a clip takes from the Render popover, as the
+/// The export settings a clip takes from the Export page, as the
 /// clip strip sums them up in one line: the video's size, whether both
 /// consoles are in it, the input display, and the file type.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -667,18 +670,13 @@ impl ExportSummary {
 /// parent, looked up by path.
 #[derive(Debug, Default, Clone)]
 pub struct PerReplay {
-    /// Export popover visibility. The view forces it open
-    /// while a render is in flight (see [`ReplaysState::is_panel_open`]),
-    /// so a closed bool here only takes effect after the render
-    /// settles.
-    pub panel_open: bool,
     /// Active or finished export job for this replay.
     pub job: Option<ExportJob>,
     /// Per-round include mask. Empty until this replay's telemetry
     /// analysis finishes and [`ReplaysState::adopt_stats`] sizes it —
     /// nothing else knows how many rounds the recording has.
     pub rounds: Vec<bool>,
-    /// The popover's Perspective pick: render the whole replay from the
+    /// The Export page's Perspective pick: render the whole replay from the
     /// side of the recorder's opponent. Off (the recorder's side) until
     /// picked; a clip follows the viewer's swap instead.
     pub swap_sides: bool,
@@ -806,37 +804,21 @@ impl ReplaysState {
 
 impl ReplaysState {
     /// Drop per-replay entries that hold no in-flight render — i.e.
-    /// just stale form / Done-state UI. Called on navigation so
-    /// panels collapse when the user moves on, while in-progress
-    /// renders keep their state pinned. The currently-selected
-    /// replay is also exempt so navigating to a fresh replay
-    /// doesn't immediately blow away the entry we just created
-    /// for it (rounds defaults, panel-open intent, etc.).
+    /// just stale round picks / Done-state UI. Called on navigation so
+    /// a finished render's status goes once the user moves on, while
+    /// in-progress renders keep their state pinned. The
+    /// currently-selected replay is also exempt so navigating to a
+    /// fresh replay doesn't immediately blow away the entry we just
+    /// created for it (rounds defaults, etc.).
     pub(super) fn sweep_idle_entries(&mut self) {
         let keep = self.selected.clone();
         self.per
             .retain(|p, e| Some(p) == keep.as_ref() || e.job.as_ref().is_some_and(|j| j.result.is_none()));
     }
 
-    /// True iff the panel for `path` should render — either the
-    /// user explicitly opened it or there's an in-flight render
-    /// keeping it pinned. View pulls this rather than reading the
-    /// flag directly so the "in-flight = always open" invariant
-    /// lives in one place.
-    pub fn is_panel_open(&self, path: &std::path::Path) -> bool {
-        self.per
-            .get(path)
-            .is_some_and(|e| e.panel_open || e.job.as_ref().is_some_and(|j| j.result.is_none()))
-    }
-
-    /// True iff `path` has a render currently in progress. The
-    /// Render-toggle button uses this to disable itself so the
-    /// user can't even try to close the popover mid-render.
-    pub fn is_rendering(&self, path: &std::path::Path) -> bool {
-        self.per
-            .get(path)
-            .and_then(|e| e.job.as_ref())
-            .is_some_and(|j| j.result.is_none())
+    /// Whether the Export page is open for `path`.
+    pub fn is_page_open(&self, path: &std::path::Path) -> bool {
+        self.export_page.as_deref() == Some(path)
     }
 
     /// Job lookup for the sidebar's per-row render badge.
@@ -845,7 +827,7 @@ impl ReplaysState {
     }
 
     /// Whether `path`'s whole-replay render is from the recorder's
-    /// opponent's side (the popover's Perspective pick).
+    /// opponent's side (the Export page's Perspective pick).
     pub fn swap_sides_for(&self, path: &std::path::Path) -> bool {
         self.per.get(path).is_some_and(|e| e.swap_sides)
     }
@@ -858,54 +840,17 @@ impl ReplaysState {
     }
 }
 
-/// Floating render popover. Three-state body inside one shared
-/// popover shell:
-///
-///   * No job: the form (scale / raw output / mute / round mask +
-///     Save As…).
-///   * In-flight job: progress bar + percentage.
-///   * Finished job: success/error line + Open Replay + Reset
-///     (Reset clears the job → form returns).
-///
-fn popover_shell<'a>(
-    lang: &'a LanguageIdentifier,
-    replay_path: &std::path::Path,
-    close_enabled: bool,
-    body: Element<'a, Message>,
-) -> Element<'a, Message> {
-    let close = widgets::icon_button_styled(
-        Icon::X,
-        t!(lang, "playback-close"),
-        close_enabled.then(|| Message::Export(ExportMessage::PanelClose(replay_path.to_path_buf()))),
-        [4.0, 6.0],
-        widgets::flat,
-    );
-    let header = row![
-        Icon::Clapperboard.widget().size(16.0),
-        text(t!(lang, "replays-export")).size(TEXT_BODY),
-        horizontal_space(),
-        close,
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
-    container(column![header, body].spacing(10))
-        .width(Length::Fixed(440.0))
-        .padding(12)
-        .style(widgets::panel)
-        .into()
-}
+/// The width a setting row's label takes on the Export page, so the
+/// controls of a section line up and fill the rest of its settings
+/// column.
+const LABEL_W: f32 = 104.0;
 
 /// The export's 3D renderer: which one, and while an OpenGL one is
 /// picked, its internal resolution and its one option. The output
 /// resolution is the scale picker's; the two are independent.
-fn rendering_rows<'a>(lang: &'a LanguageIdentifier, r: crate::config::DsRendering) -> Element<'a, Message> {
+pub(super) fn rendering_rows<'a>(lang: &'a LanguageIdentifier, r: crate::config::DsRendering) -> Element<'a, Message> {
     use crate::config::DsRenderer3d as R;
     let set = move |r: crate::config::DsRendering| Message::Export(ExportMessage::SetRendering(r));
-    let label = |s: String| {
-        text(s)
-            .size(TEXT_CAPTION)
-            .style(widgets::muted_text_style)
-    };
     let renderers = vec![
         widgets::Choice::new(R::Software, t!(lang, "settings-ds-renderer-software")),
         widgets::Choice::new(R::OpenGl, t!(lang, "settings-ds-renderer-opengl")),
@@ -917,11 +862,9 @@ fn rendering_rows<'a>(lang: &'a LanguageIdentifier, r: crate::config::DsRenderin
         r.renderer = c.value;
         set(r)
     })
-    .text_size(TEXT_CAPTION);
-    let mut col = column![row![label(t!(lang, "settings-ds-renderer")), renderer_pick]
-        .spacing(8)
-        .align_y(Alignment::Center)]
-    .spacing(8);
+    .text_size(TEXT_CAPTION)
+    .width(Fill);
+    let mut col = column![form_row(t!(lang, "settings-ds-renderer"), renderer_pick)].spacing(8);
     if r.renderer != R::Software {
         let scales: Vec<widgets::Choice<u8>> = (1..=16u8)
             .map(|s| widgets::Choice::new(s, format!("{s}× ({}×{})", 256 * s as u32, 192 * s as u32)))
@@ -932,7 +875,8 @@ fn rendering_rows<'a>(lang: &'a LanguageIdentifier, r: crate::config::DsRenderin
             r.scale = c.value;
             set(r)
         })
-        .text_size(TEXT_CAPTION);
+        .text_size(TEXT_CAPTION)
+        .width(Fill);
         let (key, on) = if r.renderer == R::OpenGl {
             (t!(lang, "settings-ds-better-polygons"), r.better_polygons)
         } else {
@@ -952,11 +896,7 @@ fn rendering_rows<'a>(lang: &'a LanguageIdentifier, r: crate::config::DsRenderin
                 set(r)
             });
         col = col
-            .push(
-                row![label(t!(lang, "settings-ds-internal-resolution")), scale_pick]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-            )
+            .push(form_row(t!(lang, "settings-ds-internal-resolution"), scale_pick))
             .push(option);
     }
     col.into()
@@ -964,7 +904,10 @@ fn rendering_rows<'a>(lang: &'a LanguageIdentifier, r: crate::config::DsRenderin
 
 /// The MP4 encoder's choices: quality, encode speed, and colour (which a
 /// lossless render, kept as RGB, has no use for).
-fn encoding_rows<'a>(lang: &'a LanguageIdentifier, e: crate::replay_render::Encoding) -> Element<'a, Message> {
+pub(super) fn encoding_rows<'a>(
+    lang: &'a LanguageIdentifier,
+    e: crate::replay_render::Encoding,
+) -> Element<'a, Message> {
     use crate::replay_render::{ColorMode as C, Quality as Q, Speed as S};
     /// A caption-size picker over `options` that sends the encoding with
     /// the pick applied.
@@ -985,6 +928,7 @@ fn encoding_rows<'a>(lang: &'a LanguageIdentifier, e: crate::replay_render::Enco
             Message::Export(ExportMessage::SetEncoding(e))
         })
         .text_size(TEXT_CAPTION)
+        .width(Fill)
         .into()
     }
     let quality = pick(
@@ -1042,20 +986,21 @@ const VIDEO_SIZES: [(u32, u32); 6] = [
 
 /// The theme's warning color, for a choice that still renders but
 /// comes out worse than it could.
-fn warning_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
+pub(super) fn warning_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
     iced::widget::text::Style {
         color: Some(theme.palette().warning),
     }
 }
 
 /// A muted caption-size form label.
-fn form_label<'a>(s: String) -> iced::widget::Text<'a> {
+pub(super) fn form_label<'a>(s: String) -> iced::widget::Text<'a> {
     text(s).size(TEXT_CAPTION).style(widgets::muted_text_style)
 }
 
-/// One form row: label, then control.
-fn form_row<'a>(label: String, control: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    row![form_label(label), control.into()]
+/// One form row: label, then control, the label at [`LABEL_W`] so a
+/// section's controls start in one line.
+pub(super) fn form_row<'a>(label: String, control: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    row![form_label(label).width(Length::Fixed(LABEL_W)), control.into()]
         .spacing(8)
         .align_y(Alignment::Center)
         .into()
@@ -1080,6 +1025,7 @@ fn layout_picker<'a, T: Copy + PartialEq + std::fmt::Debug + 'static>(
         Message::Export(ExportMessage::SetLayout(l))
     })
     .text_size(TEXT_CAPTION)
+    .width(Fill)
     .into()
 }
 
@@ -1117,7 +1063,7 @@ pub(crate) fn player_label(lang: &LanguageIdentifier, player: usize, nickname: O
 
 /// The input display in the video: off, or whose pads it shows, by
 /// player number (both, or either one).
-fn input_players_row<'a>(
+pub(super) fn input_players_row<'a>(
     lang: &'a LanguageIdentifier,
     on: bool,
     players: [bool; 2],
@@ -1137,13 +1083,14 @@ fn input_players_row<'a>(
     let pick = widgets::picker(options, selected, |c: widgets::Choice<Option<[bool; 2]>>| {
         Message::Export(ExportMessage::SetInputs(c.value))
     })
-    .text_size(TEXT_CAPTION);
+    .text_size(TEXT_CAPTION)
+    .width(Fill);
     form_row(t!(lang, "replays-export-input-display"), pick)
 }
 
 /// Whose side the whole-replay video is from, by the players' names:
 /// the recorder's (`swap` off) or their opponent's.
-fn perspective_row<'a>(
+pub(super) fn perspective_row<'a>(
     lang: &'a LanguageIdentifier,
     replay_path: &std::path::Path,
     swap: bool,
@@ -1160,13 +1107,17 @@ fn perspective_row<'a>(
     let pick = widgets::picker(options, selected, move |c: widgets::Choice<bool>| {
         Message::Export(ExportMessage::SetPerspective(path.clone(), c.value))
     })
-    .text_size(TEXT_CAPTION);
+    .text_size(TEXT_CAPTION)
+    .width(Fill);
     form_row(t!(lang, "replays-export-perspective"), pick)
 }
 
 /// The sound of a video showing both consoles. A one-console video has
 /// that console's alone, so the row only shows with two.
-fn audio_row<'a>(lang: &'a LanguageIdentifier, audio: crate::replay_render::ExportAudio) -> Element<'a, Message> {
+pub(super) fn audio_row<'a>(
+    lang: &'a LanguageIdentifier,
+    audio: crate::replay_render::ExportAudio,
+) -> Element<'a, Message> {
     use crate::replay_render::ExportAudio as A;
     let options: Vec<widgets::Choice<A>> = [
         (A::ShownPlayer, t!(lang, "replays-export-audio-shown")),
@@ -1180,7 +1131,8 @@ fn audio_row<'a>(lang: &'a LanguageIdentifier, audio: crate::replay_render::Expo
     let pick = widgets::picker(options, selected, |c: widgets::Choice<A>| {
         Message::Export(ExportMessage::SetAudio(c.value))
     })
-    .text_size(TEXT_CAPTION);
+    .text_size(TEXT_CAPTION)
+    .width(Fill);
     form_row(t!(lang, "replays-export-audio"), pick)
 }
 
@@ -1194,13 +1146,13 @@ fn parse_custom_side(s: &str) -> Option<u32> {
     s.parse::<u32>().ok().filter(|v| CUSTOM_SIDE.contains(v))
 }
 
-/// The video's size and whose screens are in it.
-fn size_rows<'a>(
+/// The video's size: fit, a preset, or custom with its two fields
+/// under the picker.
+pub(super) fn size_rows<'a>(
     lang: &'a LanguageIdentifier,
     l: crate::config::ReplayExportLayout,
     custom_size: Option<&'a (String, String)>,
 ) -> Element<'a, Message> {
-    use crate::config::OpponentView as V;
     /// A video size choice: fit, a preset, or custom.
     #[derive(Clone, Copy, PartialEq, Debug)]
     enum Size {
@@ -1214,7 +1166,10 @@ fn size_rows<'a>(
             .iter()
             .map(|&(w, h)| widgets::Choice::new(Size::Fixed(w, h), format!("{w}×{h}"))),
     );
-    sizes.push(widgets::Choice::new(Size::Custom, t!(lang, "replays-export-size-custom")));
+    sizes.push(widgets::Choice::new(
+        Size::Custom,
+        t!(lang, "replays-export-size-custom"),
+    ));
     let current = match (custom_size, l.size) {
         (Some(_), _) => Size::Custom,
         (None, None) => Size::Fit,
@@ -1226,26 +1181,31 @@ fn size_rows<'a>(
         Size::Fit => Message::Export(ExportMessage::SetSize(None)),
         Size::Fixed(w, h) => Message::Export(ExportMessage::SetSize(Some((w, h)))),
     })
-    .text_size(TEXT_CAPTION);
-    let mut size_row = row![form_label(t!(lang, "replays-export-size")), size_pick]
-        .spacing(8)
-        .align_y(Alignment::Center);
+    .text_size(TEXT_CAPTION)
+    .width(Fill);
+    let mut col = column![form_row(t!(lang, "replays-export-size"), size_pick)].spacing(6);
     if let Some((w, h)) = custom_size {
         let field = |value: &'a str, height: bool| {
             text_input("", value)
                 .size(TEXT_CAPTION)
-                .width(Length::Fixed(56.0))
+                .width(Fill)
                 .on_input(move |s| Message::Export(ExportMessage::CustomSizeInput(height, s)))
         };
-        size_row = size_row
-            .push(field(w, false))
-            .push(form_label("×".into()))
-            .push(field(h, true));
+        col = col.push(
+            row![
+                Space::new().width(Length::Fixed(LABEL_W)),
+                field(w, false),
+                form_label("×".into()),
+                field(h, true),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        );
         // A side under the smallest isn't applied: the render keeps the last
         // usable size, so say so instead of leaving the old one silently
         // in force.
         if parse_custom_side(w).is_none() || parse_custom_side(h).is_none() {
-            size_row = size_row.push(
+            col = col.push(
                 text(t!(
                     lang,
                     "replays-export-size-range",
@@ -1257,45 +1217,34 @@ fn size_rows<'a>(
             );
         }
     }
-    let opponent = layout_picker(
-        l,
-        l.opponent,
-        V::ORDER
-            .into_iter()
-            .map(|v| (v, crate::session::view::opponent_view_label(lang, v)))
-            .collect(),
-        |l, v| l.opponent = v,
-    );
-    column![size_row, form_row(t!(lang, "playback-opponent-view"), opponent)]
-        .spacing(8)
-        .into()
+    col.into()
 }
 
-/// The export's screen arrangement: the Settings → Graphics set, the
-/// export's own copy, behind a header that folds it away.
-fn layout_section<'a>(
+/// The export's screen arrangement: "Match the replay viewer", then the
+/// Settings → Graphics set (the export's own copy) with whose screens
+/// are in the video among them.
+pub(super) fn screen_rows<'a>(
     lang: &'a LanguageIdentifier,
     l: crate::config::ReplayExportLayout,
-    open: bool,
     viewer_gaps: &'a [crate::config::ViewerGap],
 ) -> Element<'a, Message> {
+    use crate::config::OpponentView as V;
     use crate::platform::video::ds_layout::{Aspect, LayoutType, Rotation, Sizing};
-    let header = button(
-        row![
-            (if open { Icon::ChevronDown } else { Icon::ChevronRight })
-                .widget()
-                .size(14.0),
-            text(t!(lang, "settings-ds-layout")).size(TEXT_CAPTION),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center),
-    )
-    .padding([4, 6])
-    .style(widgets::flat)
-    .on_press(Message::Export(ExportMessage::ToggleLayoutSection));
-    let mut col = column![header].spacing(8);
-    if !open {
-        return col.into();
+    let mut col = column![widgets::labeled_icon_button(
+        Icon::Import,
+        t!(lang, "replays-export-match-viewer"),
+        Message::Export(ExportMessage::MatchViewer),
+        [4.0, 10.0],
+        widgets::neutral,
+    )]
+    .spacing(8);
+    // What the last "Match the replay viewer" couldn't carry over.
+    for gap in viewer_gaps {
+        let note = match gap {
+            crate::config::ViewerGap::FourScreens => t!(lang, "replays-export-match-viewer-four-screens"),
+            crate::config::ViewerGap::Effect => t!(lang, "replays-export-match-viewer-effect"),
+        };
+        col = col.push(form_label(note));
     }
     let aspects = || {
         vec![
@@ -1307,373 +1256,128 @@ fn layout_section<'a>(
         ]
     };
     let d = l.display;
-    col = col
-        .push(
-            row![
-                form_row(
-                    t!(lang, "settings-ds-layout"),
-                    layout_picker(
-                        l,
-                        d.layout,
-                        vec![
-                            (LayoutType::Natural, t!(lang, "settings-ds-layout-natural")),
-                            (LayoutType::Vertical, t!(lang, "settings-ds-layout-vertical")),
-                            (LayoutType::Horizontal, t!(lang, "settings-ds-layout-horizontal")),
-                            (LayoutType::Hybrid, t!(lang, "settings-ds-layout-hybrid")),
-                        ],
-                        |l, v| l.display.layout = v,
-                    ),
-                ),
-                form_row(
-                    t!(lang, "settings-ds-rotation"),
-                    layout_picker(
-                        l,
-                        d.rotation,
-                        vec![
-                            (Rotation::Deg0, "0°".to_string()),
-                            (Rotation::Deg90, "90°".to_string()),
-                            (Rotation::Deg180, "180°".to_string()),
-                            (Rotation::Deg270, "270°".to_string()),
-                        ],
-                        |l, v| l.display.rotation = v,
-                    ),
-                ),
-            ]
-            .spacing(14),
-        )
-        .push(
-            row![
-                form_row(
-                    t!(lang, "settings-ds-sizing"),
-                    layout_picker(
-                        l,
-                        d.sizing,
-                        vec![
-                            (Sizing::Even, t!(lang, "settings-ds-sizing-even")),
-                            (Sizing::EmphasizeTop, t!(lang, "settings-ds-sizing-emphasize-top")),
-                            (Sizing::EmphasizeBottom, t!(lang, "settings-ds-sizing-emphasize-bottom")),
-                            (Sizing::Auto, t!(lang, "settings-ds-sizing-auto")),
-                            (Sizing::TopOnly, t!(lang, "settings-ds-sizing-top-only")),
-                            (Sizing::BottomOnly, t!(lang, "settings-ds-sizing-bottom-only")),
-                        ],
-                        |l, v| l.display.sizing = v,
-                    ),
-                ),
-                form_row(
-                    t!(lang, "settings-ds-gap"),
-                    widgets::screen_gap_field(d.gap, move |g| {
-                        let mut l = l;
-                        l.display.gap = g;
-                        Message::Export(ExportMessage::SetLayout(l))
-                    }),
-                ),
-            ]
-            .spacing(14),
-        )
-        .push(form_row(
-            t!(lang, "settings-ds-aspect-top"),
-            layout_picker(l, d.aspect_top, aspects(), |l, v| l.display.aspect_top = v),
-        ))
-        .push(form_row(
-            t!(lang, "settings-ds-aspect-bottom"),
-            layout_picker(l, d.aspect_bottom, aspects(), |l, v| l.display.aspect_bottom = v),
-        ))
-        .push(
-            row![
-                layout_check(l, t!(lang, "settings-ds-swap"), d.swap, |l, v| l.display.swap = v),
-                layout_check(l, t!(lang, "settings-ds-swap-emphasis"), d.swap_emphasis, |l, v| l
-                    .display
-                    .swap_emphasis = v),
-            ]
-            .spacing(14),
-        )
-        .push(
-            row![
-                layout_check(l, t!(lang, "settings-ds-filter"), d.filter, |l, v| l.display.filter = v),
-                layout_check(l, t!(lang, "settings-fractional-scaling"), !l.integer, |l, v| l.integer = !v),
-            ]
-            .spacing(14),
-        )
-        .push(widgets::labeled_icon_button(
-            Icon::Import,
-            t!(lang, "replays-export-match-viewer"),
-            Message::Export(ExportMessage::MatchViewer),
-            [4.0, 10.0],
-            widgets::neutral,
-        ));
-    // What the last "Match the replay viewer" couldn't carry over.
-    for gap in viewer_gaps {
-        let note = match gap {
-            crate::config::ViewerGap::FourScreens => t!(lang, "replays-export-match-viewer-four-screens"),
-            crate::config::ViewerGap::Effect => t!(lang, "replays-export-match-viewer-effect"),
-        };
-        col = col.push(form_label(note));
-    }
-    col.into()
+    col.push(form_row(
+        t!(lang, "settings-ds-layout"),
+        layout_picker(
+            l,
+            d.layout,
+            vec![
+                (LayoutType::Natural, t!(lang, "settings-ds-layout-natural")),
+                (LayoutType::Vertical, t!(lang, "settings-ds-layout-vertical")),
+                (LayoutType::Horizontal, t!(lang, "settings-ds-layout-horizontal")),
+                (LayoutType::Hybrid, t!(lang, "settings-ds-layout-hybrid")),
+            ],
+            |l, v| l.display.layout = v,
+        ),
+    ))
+    .push(form_row(
+        t!(lang, "settings-ds-rotation"),
+        layout_picker(
+            l,
+            d.rotation,
+            vec![
+                (Rotation::Deg0, "0°".to_string()),
+                (Rotation::Deg90, "90°".to_string()),
+                (Rotation::Deg180, "180°".to_string()),
+                (Rotation::Deg270, "270°".to_string()),
+            ],
+            |l, v| l.display.rotation = v,
+        ),
+    ))
+    .push(form_row(
+        t!(lang, "settings-ds-sizing"),
+        layout_picker(
+            l,
+            d.sizing,
+            vec![
+                (Sizing::Even, t!(lang, "settings-ds-sizing-even")),
+                (Sizing::EmphasizeTop, t!(lang, "settings-ds-sizing-emphasize-top")),
+                (Sizing::EmphasizeBottom, t!(lang, "settings-ds-sizing-emphasize-bottom")),
+                (Sizing::Auto, t!(lang, "settings-ds-sizing-auto")),
+                (Sizing::TopOnly, t!(lang, "settings-ds-sizing-top-only")),
+                (Sizing::BottomOnly, t!(lang, "settings-ds-sizing-bottom-only")),
+            ],
+            |l, v| l.display.sizing = v,
+        ),
+    ))
+    .push(form_row(
+        t!(lang, "settings-ds-gap"),
+        widgets::screen_gap_field(d.gap, move |g| {
+            let mut l = l;
+            l.display.gap = g;
+            Message::Export(ExportMessage::SetLayout(l))
+        }),
+    ))
+    .push(form_row(
+        t!(lang, "settings-ds-aspect-top"),
+        layout_picker(l, d.aspect_top, aspects(), |l, v| l.display.aspect_top = v),
+    ))
+    .push(form_row(
+        t!(lang, "settings-ds-aspect-bottom"),
+        layout_picker(l, d.aspect_bottom, aspects(), |l, v| l.display.aspect_bottom = v),
+    ))
+    .push(form_row(
+        t!(lang, "playback-opponent-view"),
+        layout_picker(
+            l,
+            l.opponent,
+            V::ORDER
+                .into_iter()
+                .map(|v| (v, crate::session::view::opponent_view_label(lang, v)))
+                .collect(),
+            |l, v| l.opponent = v,
+        ),
+    ))
+    .push(layout_check(l, t!(lang, "settings-ds-swap"), d.swap, |l, v| {
+        l.display.swap = v
+    }))
+    .push(layout_check(
+        l,
+        t!(lang, "settings-ds-swap-emphasis"),
+        d.swap_emphasis,
+        |l, v| l.display.swap_emphasis = v,
+    ))
+    .push(layout_check(l, t!(lang, "settings-ds-filter"), d.filter, |l, v| {
+        l.display.filter = v
+    }))
+    .push(layout_check(
+        l,
+        t!(lang, "settings-fractional-scaling"),
+        !l.integer,
+        |l, v| l.integer = !v,
+    ))
+    .into()
 }
 
-pub(super) fn export_popover<'a>(
+/// The warning that the screens' pixels come out uneven (see
+/// [`ExportSettings::uneven_pixels`]), when they do.
+pub(super) fn uneven_pixels_warning<'a>(
     lang: &'a LanguageIdentifier,
-    settings: &'a ExportSettings,
-    selected_rounds: &'a [bool],
-    // The recording opens on a setup section, so `selected_rounds[0]`
-    // is it (labeled as such) and the round numbering starts at slot 1.
-    has_setup: bool,
-    // This replay's match analysis is still running, so how many rounds
-    // it has is not known yet — see `ReplaysState::adopt_stats`.
-    rounds_pending: bool,
-    job: Option<&'a ExportJob>,
-    replay_path: &std::path::Path,
-    // The form's own interface state (see `ReplaysState`).
-    layout_open: bool,
-    custom_size: Option<&'a (String, String)>,
-    // What the last "Match the replay viewer" left out.
-    viewer_gaps: &'a [crate::config::ViewerGap],
-    // The replay's players by player number, named as the viewer's
-    // input display menu names them (see [`player_label`]).
-    player_labels: [String; 2],
-    // Which of them recorded the replay, and whether the render is from
-    // the other's side (the Perspective pick).
-    recorder: usize,
-    swap_sides: bool,
-    // Netplay is on, so a render can't start (see
-    // [`netplay_blocks_export`]).
-    netplay_blocked: bool,
-) -> Element<'a, Message> {
-    // In-flight + finished states wrap a tighter body — render
-    // them first so the rest of the fn deals only with the form.
-    if let Some(job) = job {
-        let body: Element<'a, Message> = match &job.result {
-            None => {
-                let pct = job.fraction();
-                let pct_label = job.progress_text(lang);
-                let cancel_requested = job.canceller.is_cancelled();
-                // Disabled (None on_press) once the user has clicked
-                // cancel — the encoder thread still has to wind down
-                // its current tick + delete its unfinished file, and we
-                // don't want a second click queueing anything.
-                let cancel_button = widgets::icon_button_styled(
-                    Icon::X,
-                    t!(lang, "replays-export-cancel").to_string(),
-                    if cancel_requested {
-                        None
-                    } else {
-                        Some(Message::Export(ExportMessage::Cancel(replay_path.to_path_buf())))
-                    },
-                    [4.0, 6.0],
-                    widgets::flat,
-                );
-                let caption = job.caption(lang);
-                column![
-                    text(caption).size(TEXT_CAPTION).style(widgets::muted_text_style),
-                    text(job.output.display().to_string()).size(TEXT_CAPTION),
-                    // Progress bar + percentage + Cancel side-by-side.
-                    // The bar takes the remaining width via `length()`
-                    // = Fill so the icon-only cancel hugs the right
-                    // edge and the percent label sits between them.
-                    row![
-                        // Long + thin. `length()` is the primary axis
-                        // (width in horizontal) and defaults to Fill;
-                        // `girth()` is the secondary axis (height) and
-                        // defaults to 30 px, which is the chunky look
-                        // we don't want.
-                        iced::widget::progress_bar(0.0..=1.0, pct)
-                            .girth(Length::Fixed(4.0))
-                            .style(widgets::slim_progress_bar),
-                        text(pct_label).size(TEXT_CAPTION).style(widgets::muted_text_style),
-                        cancel_button,
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                ]
-                .spacing(6)
-                .into()
-            }
-            Some(Ok(path)) => {
-                let path_for_open = path.clone();
-                let mut col = column![
-                    text(t!(lang, "replays-export-success"))
-                        .size(TEXT_CAPTION)
-                        .style(widgets::success_text_style),
-                    text(path.display().to_string()).size(TEXT_CAPTION),
-                ]
-                .spacing(6);
-                if job.software_fallback {
-                    col = col.push(
-                        row![
-                            Icon::TriangleAlert.widget().size(14.0).style(warning_text_style),
-                            text(t!(lang, "replays-export-software-fallback"))
-                                .size(TEXT_CAPTION)
-                                .style(warning_text_style),
-                        ]
-                        .spacing(6)
-                        .align_y(Alignment::Center),
-                    );
-                }
-                col.push(
-                    row![
-                        widgets::labeled_icon_button(
-                            Icon::Play,
-                            t!(lang, "replays-export-open"),
-                            Message::Export(ExportMessage::OpenFile(path_for_open)),
-                            [4.0, 10.0],
-                            widgets::neutral,
-                        ),
-                        widgets::labeled_icon_button(
-                            Icon::RefreshCw,
-                            t!(lang, "replays-export-reset"),
-                            Message::Export(ExportMessage::Dismiss(replay_path.to_path_buf())),
-                            [4.0, 10.0],
-                            widgets::flat,
-                        ),
-                    ]
-                    .spacing(8),
-                )
-                .into()
-            }
-            Some(Err(e)) => column![
-                text(t!(lang, "replays-export-error", error = e.describe(lang)))
-                    .size(TEXT_CAPTION)
-                    .style(widgets::danger_text_style),
-                widgets::labeled_icon_button(
-                    Icon::RefreshCw,
-                    t!(lang, "replays-export-reset"),
-                    Message::Export(ExportMessage::Dismiss(replay_path.to_path_buf())),
-                    [4.0, 10.0],
-                    widgets::flat,
-                ),
-            ]
-            .spacing(6)
-            .into(),
-        };
-        return popover_shell(lang, replay_path, job.result.is_some(), body);
+    settings: &ExportSettings,
+) -> Option<Element<'a, Message>> {
+    if !settings.uneven_pixels() {
+        return None;
     }
-    // Form path — there's no job for THIS replay (the `if let
-    // Some(job)` branch above returned). Multiple concurrent
-    // renders are allowed, so the form is always live here.
-    // The clip strip uses this exact picker and state too, so changing
-    // either surface immediately updates the other.
-    let scale_picker = widgets::replay_export_scale_picker(
-        lang,
-        settings.scale_pick(),
-        |scale| Message::Export(ExportMessage::SetScale(scale)),
-        None,
-    );
-    // Save As… commits the form. Disabled when nothing is selected, and
-    // during netplay, with a tooltip saying why (the label can't).
-    let any_round = selected_rounds.is_empty() || selected_rounds.iter().any(|b| *b);
-    let can_start = any_round && !netplay_blocked;
-    let save_as_btn: Element<'a, Message> = if can_start {
-        widgets::labeled_icon_button(
-            Icon::Upload,
-            t!(lang, "replays-export-save-as"),
-            Message::Export(ExportMessage::SaveAs(replay_path.to_path_buf())),
-            [4.0, 10.0],
-            widgets::neutral,
-        )
-    } else {
-        widgets::labeled_icon_button_maybe(
-            Icon::Upload,
-            t!(lang, "replays-export-save-as"),
-            None,
-            [4.0, 10.0],
-            widgets::flat,
-        )
+    // What clears it: with a set size the output resolution sizes
+    // nothing, the video size, the scaling and the internal resolution
+    // do.
+    let warning = match settings.layout.size {
+        None => t!(lang, "replays-export-uneven-pixels"),
+        Some(_) => t!(
+            lang,
+            "replays-export-uneven-pixels-sized",
+            fractional = if settings.layout.integer { "no" } else { "yes" }
+        ),
     };
-    let save_as_btn: Element<'a, Message> = if netplay_blocked {
-        iced::widget::tooltip(
-            save_as_btn,
-            widgets::tooltip_bubble(t!(lang, "replays-export-netplay")),
-            iced::widget::tooltip::Position::Top,
-        )
-        .gap(4)
-        .into()
-    } else {
-        save_as_btn
-    };
-    let speedup_chk = iced::widget::checkbox(settings.custom_screen_speedup)
-        .label(t!(lang, "replays-export-custom-screen-speedup"))
-        .style(widgets::chunky_checkbox)
-        .on_toggle(|b| Message::Export(ExportMessage::SetCustomSpeedup(b)));
-    let music_chk = iced::widget::checkbox(settings.no_battle_music)
-        .label(t!(lang, "replays-export-no-battle-music"))
-        .style(widgets::chunky_checkbox)
-        .on_toggle(|b| Message::Export(ExportMessage::SetNoBattleMusic(b)));
-    let controls_row = row![scale_picker].spacing(14).align_y(Alignment::Center);
-    let mut body = column![controls_row].spacing(8);
-    // The encoder's choices only mean something for an MP4.
-    if settings.scale != 0 {
-        body = body.push(encoding_rows(lang, settings.encoding));
-    }
-    body = body.push(speedup_chk).push(music_chk);
-    body = body.push(perspective_row(lang, replay_path, swap_sides, &player_labels, recorder));
-    body = body.push(input_players_row(
-        lang,
-        settings.input_display,
-        settings.input_players,
-        player_labels,
-    ));
-    body = body.push(size_rows(lang, settings.layout, custom_size));
-    if settings.layout.opponent != crate::config::OpponentView::Off {
-        body = body.push(audio_row(lang, settings.audio));
-    }
-    body = body.push(rendering_rows(lang, settings.rendering));
-    if settings.uneven_pixels() {
-        // What clears it: with a set size the output resolution sizes
-        // nothing, the video size, the scaling and the internal
-        // resolution do.
-        let warning = match settings.layout.size {
-            None => t!(lang, "replays-export-uneven-pixels"),
-            Some(_) => t!(
-                lang,
-                "replays-export-uneven-pixels-sized",
-                fractional = if settings.layout.integer { "no" } else { "yes" }
-            ),
-        };
-        body = body.push(
-            row![
-                Icon::TriangleAlert.widget().size(14.0).style(warning_text_style),
-                text(warning)
-                    .size(TEXT_CAPTION)
-                    .style(warning_text_style),
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center),
-        );
-    }
-    body = body.push(layout_section(lang, settings.layout, layout_open, viewer_gaps));
-    if rounds_pending {
-        // Where the rounds fall is the match analysis's answer, and it
-        // hasn't finished. Say so rather than leaving a gap the user
-        // reads as "this replay has one round": exporting right now
-        // renders the whole match as a single chapter.
-        body = body.push(
-            text(t!(lang, "replays-export-rounds-analyzing"))
-                .size(TEXT_CAPTION)
-                .style(widgets::muted_text_style),
-        );
-    } else if selected_rounds.len() > 1 {
-        let label = text(t!(lang, "replays-export-rounds"))
-            .size(TEXT_CAPTION)
-            .style(widgets::muted_text_style);
-        let mut rounds_row = row![label].spacing(6).align_y(Alignment::Center);
-        for (i, picked) in selected_rounds.iter().enumerate() {
-            let section_label = if has_setup && i == 0 {
-                t!(lang, "replays-export-setup")
-            } else {
-                format!("{}", i + 1 - has_setup as usize)
-            };
-            let cb = iced::widget::checkbox(*picked)
-                .label(section_label)
-                .style(widgets::chunky_checkbox)
-                .on_toggle(move |v| Message::Export(ExportMessage::ToggleRound(i, v)));
-            rounds_row = rounds_row.push(cb);
-        }
-        body = body.push(rounds_row);
-    }
-    body = body.push(row![horizontal_space(), save_as_btn].align_y(Alignment::Center));
-
-    popover_shell(lang, replay_path, true, body.into())
+    Some(
+        row![
+            Icon::TriangleAlert.widget().size(14.0).style(warning_text_style),
+            text(warning).size(TEXT_CAPTION).style(warning_text_style),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .into(),
+    )
 }
 
 #[cfg(test)]

@@ -16,12 +16,14 @@ mod detail;
 mod export;
 mod format;
 mod list;
+mod page;
+mod preview;
 use crate::library::game::family_display_name_or_raw;
 use detail::replay_detail;
 pub use canvas::{canvas as export_canvas, input_spots as export_input_spots};
 pub use export::{
     clip_span_label, netplay_blocks_export, progress_caption, progress_text, ExportError, ExportMessage, ExportRate,
-    ExportSettings, ExportSummary, PerReplay,
+    ExportSection, ExportSettings, ExportSummary, PerReplay,
 };
 use format::{format_ts, link_code_display};
 pub use list::DateFilter;
@@ -186,10 +188,15 @@ pub struct ReplaysState {
     /// (scale, raw output, mute), not per-replay choices, so they
     /// live outside `per`.
     pub export_settings: ExportSettings,
-    /// The export form's interface state: whether its screen layout
-    /// section is open, whether "Custom" is the picked video size, and
-    /// the custom size as typed.
-    pub export_layout_open: bool,
+    /// The replay whose Export page is open in place of the list and
+    /// the detail, if any. Left on the replay's detail (Back, Esc), or
+    /// when the selection moves elsewhere.
+    pub export_page: Option<std::path::PathBuf>,
+    /// The Export page's interface state: which of its setting sections
+    /// are folded away (all open to start with, for this run of the app
+    /// only), whether "Custom" is the picked video size, and the custom
+    /// size as typed.
+    pub export_closed: std::collections::HashSet<ExportSection>,
     pub export_custom_size: Option<(String, String)>,
     /// What the last "Match the replay viewer" couldn't carry into the
     /// export's layout, said under its button until the layout changes.
@@ -363,7 +370,7 @@ pub enum Effect {
         clip: Option<crate::replay_render::Clip>,
         /// Render the opposite seat's perspective: the player's swap
         /// toggle as it stood when the clip export started, or the
-        /// Render popover's Perspective pick for a whole-replay export.
+        /// Export page's Perspective pick for a whole-replay export.
         swap_sides: bool,
         /// The job's canceller, which this tab keeps for its Cancel
         /// button.
@@ -572,6 +579,7 @@ impl ReplaysState {
 
     fn clear_selection(&mut self) {
         self.selected = None;
+        self.export_page = None;
         self.pending_selection = None;
         self.loaded = None;
         self.opponent_loaded = None;
@@ -586,6 +594,9 @@ impl ReplaysState {
     fn select(&mut self, p: std::path::PathBuf, preview: ReplayPreview) -> Option<Effect> {
         if self.selected.as_ref() != Some(&p) {
             self.detail_enter.start(iced::time::Instant::now());
+            // The Export page is the replay's own; another replay's
+            // selection opens on its detail.
+            self.export_page = None;
             self.viewed_build = BuildSide::You;
             // Moving off a replay re-masks it, so coming back to one
             // that was unmasked earlier doesn't put its chart straight
@@ -712,6 +723,17 @@ impl ReplaysState {
         let replays_path = config.replays_path();
         let replays = scanners.replays.read();
 
+        // The selected replay's Export page takes the tab's whole area,
+        // in place of the filters, the list and the detail.
+        if let Some(r) = self
+            .export_page
+            .as_ref()
+            .filter(|p| self.selected.as_ref() == Some(*p))
+            .and_then(|p| replays.iter().find(|r| &r.path == p))
+        {
+            return page::export_page(lang, r, self, config, export_blocked);
+        }
+
         let top = self.filter_strip(lang, &replays);
 
         // Left list — AND of game + search + completeness filters.
@@ -773,7 +795,6 @@ impl ReplaysState {
                     self,
                     scanners,
                     netplay_active,
-                    export_blocked,
                     config.streamer_mode,
                     downloads,
                     Some(left),
@@ -792,7 +813,6 @@ impl ReplaysState {
                 self,
                 scanners,
                 netplay_active,
-                export_blocked,
                 config.streamer_mode,
                 downloads,
                 None,

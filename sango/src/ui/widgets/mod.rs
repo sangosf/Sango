@@ -140,7 +140,7 @@ pub fn replay_export_scale_picker<'a, M: Clone + 'a>(
         picker = picker.on_toggle(on_toggle);
     }
     // No tooltip: the label already says it, and a bubble above the
-    // picker covers whatever sits there (the Render popover's title).
+    // picker covers whatever sits there.
     picker.into()
 }
 

@@ -504,7 +504,7 @@ impl App {
                     | L::DataFileSelected(_) | L::ModsChanged(_) | L::SangoPatchPicked(_))
             )
                 | Message::Replays(R::Selected(_) | R::BuildSelected(_)
-                    | R::Export(E::PanelOpen(_) | E::Start { .. } | E::StartClip { .. }))
+                    | R::Export(E::OpenPage(_) | E::Start { .. } | E::StartClip { .. }))
         )
     }
 }

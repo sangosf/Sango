@@ -164,7 +164,7 @@ impl App {
                 copy_image_to_clipboard(img);
                 iced::Task::none()
             }
-            // The popover's button is already off during netplay; this is
+            // The Export page's Render button is already off during netplay; this is
             // for a click that lands as the lobby opens.
             E::OpenExportSaveDialog { .. } if self.export_blocked() => iced::Task::none(),
             E::OpenExportSaveDialog {
@@ -363,7 +363,7 @@ impl App {
         has_setup: bool,
         clip: Option<crate::replay_render::Clip>,
         // Render the opposite seat's perspective: the viewer's swap
-        // toggle when the clip export started, or the Render popover's
+        // toggle when the clip export started, or the Export page's
         // Perspective pick for a whole-replay export.
         swap_sides: bool,
         canceller: crate::replay_render::Canceller,

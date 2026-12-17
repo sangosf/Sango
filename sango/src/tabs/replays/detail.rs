@@ -116,8 +116,6 @@ pub(super) fn replay_detail<'a>(
     state: &'a ReplaysState,
     scanners: &'a Catalog,
     netplay_active: bool,
-    // Netplay holds renders back (see `export::netplay_blocks_export`).
-    export_blocked: bool,
     streamer_mode: bool,
     downloads: &'a crate::library::download::Downloads,
     // The replay list, handed in while the build view is widened: the
@@ -196,8 +194,8 @@ pub(super) fn replay_detail<'a>(
     let title = format!("{game_short} @ {}", link_code_display(lang, &md.link_code));
 
     // Title + metadata pane: title row with action buttons, then
-    // timestamp and file path. Render settings float above this
-    // detail stack as a popover rather than changing its layout.
+    // timestamp and file path. Render opens the replay's Export page
+    // in place of the whole tab.
     let title_pane = container(
         column![
             row![
@@ -205,21 +203,14 @@ pub(super) fn replay_detail<'a>(
                 // wraps naturally without squashing the action
                 // buttons on the right.
                 container(text(title).size(18)).width(Fill),
-                {
-                    // Per-replay toggle. Disabled outright while a
-                    // render for this replay is in flight, so the
-                    // user can't even attempt to close the panel
-                    // mid-render (which would otherwise be a
-                    // no-op, but a dead button is more honest).
-                    let msg = if state.is_rendering(&r.path) {
-                        None
-                    } else if state.is_panel_open(&r.path) {
-                        Some(Message::Export(ExportMessage::PanelClose(r.path.clone())))
-                    } else {
-                        Some(Message::Export(ExportMessage::PanelOpen(r.path.clone())))
-                    };
-                    widgets::icon_button_maybe(Icon::Clapperboard, t!(lang, "replays-export"), msg, STANDARD_PADDING)
-                },
+                // Open to a running render too: the page shows its
+                // progress.
+                widgets::icon_button(
+                    Icon::Clapperboard,
+                    t!(lang, "replays-export"),
+                    Message::Export(ExportMessage::OpenPage(r.path.clone())),
+                    STANDARD_PADDING,
+                ),
                 widgets::icon_button(
                     Icon::FolderOpen,
                     t!(lang, "patches-open-folder"),
@@ -468,9 +459,30 @@ pub(super) fn replay_detail<'a>(
         .into()
     };
 
+    // This replay's render, running or finished, from its Export page
+    // or the viewer's clip strip: said under the title, so leaving the
+    // page doesn't hide it. A finished one's line goes with its ✕, or
+    // when the selection moves on.
+    let job_pane = state.job(&r.path).map(|job| {
+        let dismiss = widgets::icon_button_styled(
+            Icon::X,
+            t!(lang, "playback-close"),
+            job.result
+                .is_some()
+                .then(|| Message::Export(ExportMessage::Dismiss(r.path.clone()))),
+            [4.0, 6.0],
+            widgets::flat,
+        );
+        let status = page::job_status(lang, job, &r.path, job.result.is_some().then_some(dismiss));
+        container(status)
+            .width(Fill)
+            .padding([8.0, style::PANE_PADDING])
+            .style(widgets::pane)
+    });
     // Hidden, the graph's pane leaves the column outright, so the save
     // view below (the column's one Fill child) takes its height.
     let panes = column![title_pane]
+        .push(job_pane)
         .push((!state.hp_hidden).then_some(hp_pane))
         .push(matchup_pane)
         .spacing(style::PANE_GAP)
@@ -497,63 +509,7 @@ pub(super) fn replay_detail<'a>(
         .into(),
         None => slide(panes.push(preview).height(Fill).into()),
     };
-    if !state.is_panel_open(&r.path) {
-        return content;
-    }
-
-    // Transparent click-away layer, then the popover itself. It is
-    // aligned beneath the top-right replay actions and floats over the
-    // detail panes without reflowing them. An in-flight render stays
-    // pinned: its progress/cancel controls must remain reachable. It
-    // also drops the click-away layer, which would otherwise swallow
-    // every press on the panes beneath (the save viewer's tabs among
-    // them) for the whole render; presses outside the card then reach
-    // the detail view as usual.
-    let rendering = state.is_rendering(&r.path);
-    let click_away = iced::widget::mouse_area(iced::widget::Space::new().width(Length::Fill).height(Length::Fill))
-        .on_press(Message::Export(ExportMessage::PanelClose(r.path.clone())));
-    let popover = export::export_popover(
-        lang,
-        &state.export_settings,
-        state.rounds_for(&r.path),
-        state.hp_charts.get(&r.path).is_some_and(|c| c.has_setup),
-        state.hp_pending.contains(&r.path),
-        state.job(&r.path),
-        &r.path,
-        state.export_layout_open,
-        state.export_custom_size.as_ref(),
-        &state.export_viewer_gaps,
-        [0usize, 1].map(|player| {
-            export::player_label(
-                lang,
-                player,
-                r.metadata.side(player as u8).map(|s| s.nickname.as_str()),
-                player == r.local_player_index as usize,
-            )
-        }),
-        r.local_player_index as usize,
-        state.swap_sides_for(&r.path),
-        export_blocked,
-    );
-    // Swallow presses on unused parts of the panel so they do not hit
-    // the click-away layer. Child controls capture their own presses.
-    let popover = iced::widget::mouse_area(popover).on_press(Message::NoOp);
-    let positioned = container(popover)
-        .width(Fill)
-        .height(Fill)
-        .align_x(iced::alignment::Horizontal::Right)
-        .align_y(iced::alignment::Vertical::Top)
-        .padding(iced::Padding {
-            top: 48.0,
-            right: style::PANE_PADDING,
-            bottom: 0.0,
-            left: 0.0,
-        });
-    if rendering {
-        iced::widget::stack![content, positioned].into()
-    } else {
-        iced::widget::stack![content, click_away, positioned].into()
-    }
+    content
 }
 
 /// Height of the HP graph in the detail panel: a 54 px trace field plus
