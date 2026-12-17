@@ -1336,32 +1336,13 @@ impl<M> iced::advanced::Widget<M, Theme, iced::Renderer> for PixelSnap<'_, M> {
 }
 
 /// A dropdown's step through its entries for `event`, as sweeten's
-/// pick_list takes them (Sango's vendored copy): the wheel over the closed
-/// field, Up / Down over it or with its menu open. `wheel_pixels` keeps a
-/// touchpad's scroll that isn't a whole entry yet. `Some(steps)` (+ down,
-/// - up) when the event is the dropdown's to take; capture it then.
-pub fn dropdown_steps(event: &iced::Event, over_field: bool, open: bool, wheel_pixels: &mut f32) -> Option<i32> {
-    use iced::{keyboard, mouse};
-    const STEP_PIXELS: f32 = 40.0;
+/// pick_list takes them (Sango's vendored copy): Up / Down over the field
+/// or with its menu open. Not the wheel, which changed them by accident
+/// (owner, 2026-12-17). `Some(steps)` (+ down, - up) when the event is
+/// the dropdown's to take; capture it then.
+pub fn dropdown_steps(event: &iced::Event, over_field: bool, open: bool) -> Option<i32> {
+    use iced::keyboard;
     match event {
-        iced::Event::Mouse(mouse::Event::WheelScrolled { delta }) if over_field && !open => Some(match *delta {
-            mouse::ScrollDelta::Lines { y, .. } => {
-                *wheel_pixels = 0.0;
-                if y < 0.0 {
-                    1
-                } else if y > 0.0 {
-                    -1
-                } else {
-                    0
-                }
-            }
-            mouse::ScrollDelta::Pixels { y, .. } => {
-                *wheel_pixels += y;
-                let whole = (*wheel_pixels / STEP_PIXELS).trunc();
-                *wheel_pixels -= whole * STEP_PIXELS;
-                -(whole as i32)
-            }
-        }),
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
             key: keyboard::Key::Named(named),
             ..

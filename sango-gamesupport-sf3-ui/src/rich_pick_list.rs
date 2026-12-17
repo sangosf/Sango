@@ -171,8 +171,6 @@ struct RichPickList<'a> {
 #[derive(Default)]
 struct State {
     open: bool,
-    /// A touchpad's scroll not yet a whole line.
-    wheel_pixels: f32,
 }
 
 impl Widget<Action, iced::Theme, iced::Renderer> for RichPickList<'_> {
@@ -268,7 +266,7 @@ impl Widget<Action, iced::Theme, iced::Renderer> for RichPickList<'_> {
         {
             let state = tree.state.downcast_mut::<State>();
             let over = cursor.is_over(layout.bounds());
-            if let Some(steps) = widgets::dropdown_steps(event, over, state.open, &mut state.wheel_pixels) {
+            if let Some(steps) = widgets::dropdown_steps(event, over, state.open) {
                 let enabled = vec![true; self.steps.len()];
                 if let Some(i) = widgets::dropdown_step_to(&enabled, self.current, steps) {
                     shell.publish(self.steps[i].clone());

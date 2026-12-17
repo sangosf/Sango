@@ -74,8 +74,6 @@ use crate::overlay::menu::{self, Menu};
 
 use std::borrow::Borrow;
 
-/// Sango: a touchpad's scroll, in pixels, for one entry.
-const WHEEL_STEP_PIXELS: f32 = 40.0;
 use std::f32;
 
 /// A widget for selecting a single value from a list of options.
@@ -529,35 +527,9 @@ where
                     shell.capture_event();
                 }
             }
-            // Sango: the wheel over a closed field steps through the
-            // entries (no Ctrl needed), skipping disabled ones. A
-            // touchpad's pixel deltas step once per `WHEEL_STEP_PIXELS`.
-            Event::Mouse(mouse::Event::WheelScrolled { delta })
-                if cursor.is_over(layout.bounds()) && !state.is_open =>
-            {
-                let steps = match *delta {
-                    mouse::ScrollDelta::Lines { y, .. } => {
-                        state.wheel_pixels = 0.0;
-                        if y < 0.0 {
-                            1
-                        } else if y > 0.0 {
-                            -1
-                        } else {
-                            0
-                        }
-                    }
-                    mouse::ScrollDelta::Pixels { y, .. } => {
-                        state.wheel_pixels += y;
-                        let whole = (state.wheel_pixels / WHEEL_STEP_PIXELS).trunc();
-                        state.wheel_pixels -= whole * WHEEL_STEP_PIXELS;
-                        -(whole as i32)
-                    }
-                };
-                for _ in 0..steps.unsigned_abs() {
-                    let _ = self.step(state, steps.signum(), shell);
-                }
-                shell.capture_event();
-            }
+            // Sango: the wheel doesn't step through the entries, not
+            // even with Ctrl: it changed them by accident (owner,
+            // 2026-12-17). Up / Down do.
             // Sango: Up / Down step through the entries, over a closed
             // field or with the menu open (the highlight follows); Enter
             // closes the menu on the entry reached.
@@ -834,8 +806,6 @@ struct State<P: text::Paragraph> {
     keyboard_modifiers: keyboard::Modifiers,
     is_open: bool,
     hovered_option: Option<usize>,
-    /// A touchpad's scroll not yet a whole step (Sango).
-    wheel_pixels: f32,
     options: Vec<paragraph::Plain<P>>,
     placeholder: paragraph::Plain<P>,
 }
@@ -848,7 +818,6 @@ impl<P: text::Paragraph> State<P> {
             keyboard_modifiers: keyboard::Modifiers::default(),
             is_open: bool::default(),
             hovered_option: Option::default(),
-            wheel_pixels: 0.0,
             options: Vec::new(),
             placeholder: paragraph::Plain::default(),
         }

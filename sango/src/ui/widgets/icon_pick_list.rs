@@ -174,8 +174,6 @@ struct IconPickList<'a, M> {
 #[derive(Default)]
 struct State {
     open: bool,
-    /// A touchpad's scroll not yet a whole line.
-    wheel_pixels: f32,
 }
 
 impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for IconPickList<'_, M> {
@@ -275,7 +273,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for IconPickList<'_, M> {
         {
             let state = tree.state.downcast_mut::<State>();
             let over = cursor.is_over(layout.bounds());
-            if let Some(steps) = super::dropdown_steps(event, over, state.open, &mut state.wheel_pixels) {
+            if let Some(steps) = super::dropdown_steps(event, over, state.open) {
                 let enabled: Vec<bool> = self.steps.iter().map(Option::is_some).collect();
                 if let Some(i) = super::dropdown_step_to(&enabled, self.current, steps) {
                     if let Some(message) = self.steps[i].clone() {
