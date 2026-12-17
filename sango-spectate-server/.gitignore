@@ -6,3 +6,4 @@ portraits/
 shots/
 # Made by tools/og-card.mjs (deploy.sh makes it again each time).
 og-card.png
+og-card-embed.png

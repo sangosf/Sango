@@ -815,15 +815,18 @@ document.getElementById("make").onclick = async () => {
     // The big picture (tools/og-card.mjs, 2026-12-17) under the words, as
     // Tango's page shows its own; the address carries the file's time so
     // a new picture is fetched again. None made: the logo.
-    const card = ogCardPath && existsSync(ogCardPath)
-      ? `${baseUrl}/og-card.png?v=${Math.floor(statSync(ogCardPath).mtimeMs).toString(36)}` : null;
+    // Discord's copy is the match cards' size and shape (og-card-embed.png:
+    // 400 wide, see-through corners); other apps get the big solid one.
+    const cardUrl = (file, name) => (existsSync(file) ? `${baseUrl}/${name}?v=${Math.floor(statSync(file).mtimeMs).toString(36)}` : null);
+    const card = ogCardPath ? cardUrl(ogCardPath, "og-card.png") : null;
+    const small = ogCardPath ? cardUrl(ogCardPath.replace(/\.png$/, "-embed.png"), "og-card-embed.png") ?? card : null;
     if (card) out += `\n<meta property="og:image" content="${esc(card)}">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta name="twitter:card" content="summary_large_image">`;
     else if (embedLogoUrl) out += `\n<meta property="og:image" content="${esc(embedLogoUrl)}">`;
     const lines = (s) => s.split("\n").map(md).join("\n");
     const text = { type: 10, content: `# ${title}\n**${lines(e.bold)}**\n${lines(e.line)}` };
     // With the picture the logo is in it: the words alone, then the picture.
     const parts = card
-      ? [text, { type: 12, items: [{ media: { url: card }, description: "Sango" }] }]
+      ? [text, { type: 12, items: [{ media: { url: small }, description: "Sango" }] }]
       : [embedLogoUrl ? { type: 9, components: [text], accessory: { type: 11, media: { url: embedLogoUrl }, description: "Sango" } } : text];
     const button = { type: 2, style: 5, url: e.button.url, label: e.button.label, emoji: { name: e.button.emoji } };
     const json = JSON.stringify({ component: { type: 17, accent_color: ACCENT, components: [...parts, { type: 1, components: [button] }] } })
@@ -1022,8 +1025,9 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
       res.end(head ? undefined : png);
       return;
     }
-    if (path === "/og-card.png") {
-      if (!ogCardPath || !sendFile(res, head, ogCardPath, "image/png")) notFound(res, head);
+    if (path === "/og-card.png" || path === "/og-card-embed.png") {
+      const file = ogCardPath && (path === "/og-card.png" ? ogCardPath : ogCardPath.replace(/\.png$/, "-embed.png"));
+      if (!file || !sendFile(res, head, file, "image/png")) notFound(res, head);
       return;
     }
     const shot = /^\/shots\/([a-z]+-\d{1,2}-\d{3,4}\.webp)$/.exec(path);

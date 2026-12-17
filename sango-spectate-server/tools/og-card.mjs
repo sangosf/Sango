@@ -1,7 +1,12 @@
 // The main page's link preview picture (Open Graph, 1200x630): Sango's
 // logo, name and tagline on the match cards' pane colour, with the site's
 // constellation backdrop for decoration.
-//   node tools/og-card.mjs [out.png]   (default: og-card.png next to server.mjs)
+//   node tools/og-card.mjs [out.png] [width] [round]
+// (default: og-card.png next to server.mjs, 1200 wide). The match cards'
+// edge (banner.mjs): 8 px corners and a 1.25 px accent line at 20%, in the
+// picture's own pixels. `round`: the corners outside it see-through, as
+// Discord's copy of a match card; otherwise filled with the card colour,
+// as other apps' copy (c=1).
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -92,19 +97,27 @@ for (const [x, y, r, a] of [[0.72, 0.10, 14, 0.30], [0.76, 0.19, 8, 0.22], [0.08
   sparkle(W * x, H * y, r, a);
 }
 
-// The card's accent edge, as on the match cards.
-svg += `<rect x="1.5" y="1.5" width="${W - 3}" height="${H - 3}" fill="none" stroke="rgb(${ACCENT})" stroke-opacity="0.35" stroke-width="3"/>`;
 
 // Logo left, words right (Tango's layout).
 const LOGO = 300;
 svg += `<image href="data:image/png;base64,${icon}" x="${85}" y="${(H - LOGO) / 2}" width="${LOGO}" height="${LOGO}"/>`;
 const tx = 450;
-svg += `<text x="${tx}" y="285" font-family="Noto Sans" font-size="112" fill="rgb(${ACCENT})">Sango</text>`;
-svg += `<text x="${tx}" y="362" font-family="Noto Sans" font-size="36" fill="${TEXT}">A rollback netcode solution for the</text>`;
-svg += `<text x="${tx}" y="410" font-family="Noto Sans" font-size="36" fill="${TEXT}">Mega Man Star Force series of games.</text>`;
-svg += `<text x="${tx}" y="466" font-family="Noto Sans" font-size="25" fill="${MUTED}">Free and open-source, based on Tango and the getgud library.</text>`;
+svg += `<text x="${tx}" y="305" font-family="Noto Sans" font-size="112" fill="rgb(${ACCENT})">Sango</text>`;
+svg += `<text x="${tx}" y="382" font-family="Noto Sans" font-size="36" fill="${TEXT}">A rollback netcode solution for the</text>`;
+svg += `<text x="${tx}" y="430" font-family="Noto Sans" font-size="36" fill="${TEXT}">Mega Man Star Force series of games.</text>`;
 
-const doc = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${svg}</svg>`;
+const outW = Number(process.argv[3] ?? W);
+const outH = Math.round((outW * H) / W);
+const round = process.argv[4] === "round";
+const k = W / outW;
+const corner = 8 * k;
+const line = 1.25 * k;
+// Everything inside the card's rounded shape, then its edge line.
+const doc = `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="0 0 ${W} ${H}">` +
+  (round ? "" : `<rect width="${W}" height="${H}" fill="${hex(PANE)}"/>`) +
+  `<defs><clipPath id="card"><rect width="${W}" height="${H}" rx="${corner}"/></clipPath></defs>` +
+  `<g clip-path="url(#card)">${svg}</g>` +
+  `<rect x="${line / 2}" y="${line / 2}" width="${W - line}" height="${H - line}" rx="${corner - line / 2}" fill="none" stroke="rgb(${ACCENT})" stroke-opacity="0.2" stroke-width="${line}"/></svg>`;
 const png = new Resvg(doc, { font: { fontFiles: [`${fontsDir}NotoSans-Regular.ttf`], loadSystemFonts: false, defaultFontFamily: "Noto Sans" } }).render().asPng();
 const out = process.argv[2] ?? here("og-card.png");
 writeFileSync(out, png);
