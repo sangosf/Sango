@@ -74,8 +74,11 @@ export default (kit) => {
     },
     {
       id: "replays", tab: "Replays", icon: FILM, title: "Every match, saved",
+      // The owner's replay screenshots (2026-12-17).
+      shots: shots("replays"),
+      shotNames: ["Replay list", "Watching a replay"],
       points: [
-        "Sango keeps a replay of every match automatically.",
+        "Sango automatically keeps a replay of every match played.",
         "Play it back any time, or export it as a video with various options to make the format exactly as desired.",
       ],
     },
@@ -178,7 +181,7 @@ ${panels}
 
 <footer class="landing-footer">
 <p>Sango is free and open source under the <span class="landing-nowrap">GPL-3.0</span> license. <a href="#github" data-todo="github url">Read the source code on GitHub</a></p>
-<p>Sango is a fork of Tango, the rollback netplay frontend for the Mega Man Battle Network games, and runs the game on a DS core from melonDS.</p>
+<p>Sango is a fork of Tango, the rollback netplay program for the Mega Man Battle Network series of games, Sango runs the games on a DS core from melonDS.</p>
 <p>Mega Man Star Force and Ryuusei no Rockman are trademarks of Capcom. Sango is a fan project, not affiliated with or endorsed by Capcom.</p>
 </footer>`;
 
