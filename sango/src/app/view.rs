@@ -391,7 +391,8 @@ impl App {
             .style(widgets::body_surface)
             .into();
         if let (Some(p), EnterScope::Body { dx }) = (enter, self.screen_enter_scope) {
-            body_content = anim::slide_in(body_content, p, iced::Vector::new(dx, 0.0));
+            // In place, not floating: the top bar's tooltips stay above it.
+            body_content = anim::slide_in_place(body_content, p, iced::Vector::new(dx, 0.0));
         }
         let body_surface: Element<'_, Message> = iced::widget::stack![widgets::cyber_backdrop(), body_content]
             .width(Fill)
