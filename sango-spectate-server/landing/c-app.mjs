@@ -17,7 +17,7 @@ export default (kit) => {
   // that release's version.
   const SOURCE_URL = "https://github.com/sangosf/sango";
   const DOWNLOAD_URL = `${SOURCE_URL}/releases/latest/download/sango-x86_64-windows.exe`;
-  const VERSION = "0.9.7";
+  const VERSION = "1.0.0";
   const make = icons.icon ?? ((paths) => `<svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`);
 
   // Lucide (ISC) path data. The app's own icons for its tabs: Gamepad,
