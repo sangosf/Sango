@@ -5325,7 +5325,7 @@ dependencies = [
 
 [[package]]
 name = "sango"
-version = "0.9.8-8-dev"
+version = "0.9.8-9-dev"
 dependencies = [
  "anyhow",
  "arboard",
