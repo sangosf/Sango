@@ -80,6 +80,9 @@ pub enum Message {
     /// Debug tab: forget every package's README / changes popup state
     /// (seen versions and "Don't show again").
     DebugResetPackageNotes,
+    /// Debug tab: show the picked Mod's popup now, as an update
+    /// (`true`: its CHANGELOG) or as a first pick (its README).
+    DebugPackageNote(bool),
     /// Debug tab: single-player run-ahead, 0 to
     /// [`RUN_AHEAD_MAX`](sango_session::singleplayer::RUN_AHEAD_MAX)
     /// frames. Not saved: off at every launch.

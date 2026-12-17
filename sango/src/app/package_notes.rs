@@ -98,6 +98,43 @@ impl App {
         }
     }
 
+    /// The Debug tab's preview: the picked Mod's popup, as an update
+    /// (its CHANGELOG, else its README) or as a first pick (its README),
+    /// whatever was seen or silenced, without marking anything seen.
+    pub(super) fn debug_package_note(&mut self, changes: bool) {
+        let Some(((name, version), package)) = self.picked_mod() else {
+            return;
+        };
+        let filled = |s: Option<&str>| s.filter(|s| !s.trim().is_empty()).map(str::to_owned);
+        let changelog = if changes { filled(package.changelog.as_deref()) } else { None };
+        let Some((changes, body)) = changelog
+            .map(|c| (true, c))
+            .or_else(|| filled(package.readme.as_deref()).map(|r| (false, r)))
+        else {
+            return;
+        };
+        let mut shown = anim::Overlay::new(false);
+        shown.open();
+        shown.sync(iced::time::Instant::now());
+        self.package_note = Some(Note {
+            name,
+            title: package.manifest.title.clone(),
+            version,
+            changes,
+            items: markdown::parse(&body).collect(),
+            shown,
+        });
+    }
+
+    /// The Mod in the Play tab's stack, if one is picked.
+    pub(super) fn picked_mod(&self) -> Option<(ModKey, std::sync::Arc<crate::library::mods::Package>)> {
+        self.loadout.mods().iter().find_map(|(name, version)| {
+            let package = crate::library::mods::find(name, version)?;
+            matches!(package.manifest.kind, crate::library::mods::Kind::Mod)
+                .then(|| ((name.clone(), version.clone()), package))
+        })
+    }
+
     pub(super) fn update_package_note(&mut self, msg: NoteMessage) -> iced::Task<Message> {
         match msg {
             NoteMessage::DontShowAgain(on) => {

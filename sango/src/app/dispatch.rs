@@ -176,6 +176,10 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            Message::DebugPackageNote(changes) => {
+                self.debug_package_note(changes);
+                iced::Task::none()
+            }
             Message::DebugSim15(on) => {
                 self.config.sf3_sim15 = on;
                 self.persist_config();

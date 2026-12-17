@@ -355,14 +355,22 @@ impl App {
                 .patches
                 .view(lang, &self.config, self.library_scan == LibraryScan::Pending)
                 .map(Message::Patches),
-            Tab::Debug => debug_view(
-                lang,
-                self.debug_gallery,
-                self.config.net_sim_tester,
-                self.config.sf3_sim15,
-                self.config.hold_guessed_frames,
-                self.config.game_window,
-            ),
+            Tab::Debug => {
+                let page = debug_view(
+                    lang,
+                    self.debug_gallery,
+                    self.config.net_sim_tester,
+                    self.config.sf3_sim15,
+                    self.config.hold_guessed_frames,
+                    self.config.game_window,
+                    self.picked_mod().map(|(_, p)| p.manifest.title.clone()),
+                );
+                // The popup previewed from here shows over this tab.
+                match self.package_note_layer(lang) {
+                    Some(note) => iced::widget::stack![page, note].into(),
+                    None => page,
+                }
+            }
             Tab::Spectate => self.spectate.view(lang, &self.config).map(Message::Spectate),
             Tab::Settings => {
                 tabs::settings::view(lang, &self.config, &self.settings, self.updater.status_blocking(), None)
@@ -681,6 +689,7 @@ fn debug_view<'a>(
     sim15: bool,
     hold_guessed: bool,
     game_window: crate::config::GameWindow,
+    picked_mod: Option<String>,
 ) -> Element<'a, Message> {
     use iced::widget::{checkbox, scrollable, text};
     use lucide_icons::Icon;
@@ -809,6 +818,28 @@ fn debug_view<'a>(
                 sango_ui::widgets::primary_button,
             ),
             text(t!(lang, "debug-reset-package-notes-tip")).size(13),
+            row![
+                sango_ui::widgets::labeled_icon_button_maybe(
+                    Icon::Sparkles,
+                    t!(lang, "debug-package-note-update"),
+                    picked_mod.is_some().then_some(Message::DebugPackageNote(true)),
+                    [6.0, 12.0],
+                    sango_ui::widgets::primary_button,
+                ),
+                sango_ui::widgets::labeled_icon_button_maybe(
+                    Icon::BookOpen,
+                    t!(lang, "debug-package-note-readme"),
+                    picked_mod.is_some().then_some(Message::DebugPackageNote(false)),
+                    [6.0, 12.0],
+                    sango_ui::widgets::primary_button,
+                ),
+            ]
+            .spacing(12),
+            text(match &picked_mod {
+                Some(title) => t!(lang, "debug-package-note-tip", title = title.as_str()),
+                None => t!(lang, "debug-package-note-none"),
+            })
+            .size(13),
         ]
         .spacing(8),
     )
