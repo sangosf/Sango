@@ -96,7 +96,7 @@ export default (kit) => {
     // The width the slider shows at (575 px at most, the panel's column;
     // the whole pane under 760 px): the browser takes the copy that fits.
     const SIZES = "(max-width: 760px) calc(100vw - 68px), min(575px, 52vw)";
-    const img = (shot, i, extra = "") => `<img src="${esc(shot.src)}" srcset="${esc(shot.srcset)}" sizes="${SIZES}" alt="${esc(alt(i))}" width="1920" height="1080" decoding="async" data-full="${esc(shot.full)}"${i > 0 ? ' loading="lazy"' : ""}${extra}>`;
+    const img = (shot, i, extra = "") => `<img src="${esc(shot.src)}" srcset="${esc(shot.srcset)}" sizes="${SIZES}" alt="${esc(alt(i))}" width="1920" height="1080" decoding="async" draggable="false" data-full="${esc(shot.full)}"${i > 0 ? ' loading="lazy"' : ""}${extra}>`;
     // Shown over the picture while the pointer is on it: back, on, and
     // full size (bottom right).
     const full = `<button type="button" class="landing-slide-button landing-slide-full" aria-label="View full size">${MAXIMIZE}</button>`;
@@ -586,6 +586,17 @@ body.landing .landing-shot {
 
 /* Screenshot slider: the pictures side by side, the track sliding one
    width at a time. */
+body.landing .landing-slides,
+body.landing .landing-lightbox {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+body.landing .landing-slides img,
+body.landing .landing-lightbox img {
+  -webkit-user-drag: none;
+}
+
 body.landing .landing-slides {
   display: grid;
   gap: 8px;
@@ -658,7 +669,7 @@ body.landing .landing-slide-button:hover {
 }
 
 body.landing .landing-slide-view:hover .landing-slide-button,
-body.landing .landing-slide-view:focus-within .landing-slide-button {
+body.landing .landing-slide-view:has(:focus-visible) .landing-slide-button {
   opacity: 1;
 }
 
@@ -1019,7 +1030,7 @@ body.landing .landing-footer a:hover {
       lightbox = document.createElement("dialog");
       lightbox.className = "landing-lightbox";
       lightbox.setAttribute("aria-label", "Screenshot, full size");
-      lightbox.innerHTML = '<img alt="">'
+      lightbox.innerHTML = '<img alt="" draggable="false">'
         + '<button type="button" class="landing-slide-button landing-slide-prev" aria-label="Previous screenshot">${CHEVRON_LEFT}</button>'
         + '<button type="button" class="landing-slide-button landing-slide-next" aria-label="Next screenshot">${CHEVRON_RIGHT}</button>'
         + '<button type="button" class="landing-slide-button landing-slide-close" aria-label="Close">${X_ICON}</button>'
@@ -1097,7 +1108,9 @@ body.landing .landing-footer a:hover {
     });
     slides.addEventListener("pointerenter", () => { held = true; });
     slides.addEventListener("pointerleave", () => { held = false; });
-    slides.addEventListener("focusin", () => { held = true; });
+    // Keyboard focus only: a clicked button keeps focus, and that
+    // shouldn't stop the slider until the next click elsewhere.
+    slides.addEventListener("focusin", (event) => { if (event.target.matches(":focus-visible")) held = true; });
     slides.addEventListener("focusout", () => { held = false; });
     setInterval(() => {
       if (held || viewing || document.hidden || slides.closest(".landing-panel")?.hidden) return;
