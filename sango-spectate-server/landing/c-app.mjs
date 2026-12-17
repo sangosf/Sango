@@ -1157,14 +1157,15 @@ body.landing .landing-sub a:hover {
   return {
     title: "Sango",
     description: "A rollback netcode solution for the Mega Man Star Force series of games. Free and open-source, based on Tango and the getgud library.",
-    // The link preview (draft, 2026-12-17): the other embeds' layout, a
-    // header, a bold line and a plain one beside the logo, and a button.
+    // The link preview, the owner's (2026-12-17): the other embeds'
+    // layout, a header, a bold line and a plain one beside the logo (line
+    // breaks where the owner put them), and a button to the site.
     embed: {
-      emoji: "🌟",
+      emoji: "🌠",
       title: "Sango",
-      bold: "A rollback netcode solution for the Mega Man Star Force series of games.",
-      line: "Free and open-source, based on Tango and the getgud library.",
-      button: { label: `Download ${VERSION}`, emoji: "📥", url: DOWNLOAD_URL },
+      bold: "A rollback netcode solution for the \nMega Man Star Force series of games.",
+      line: "Free and open-source, \nbased on Tango and the getgud library.",
+      button: { label: "Open website", emoji: "🌐", url: baseUrl },
     },
     css,
     html,

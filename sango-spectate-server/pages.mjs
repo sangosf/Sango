@@ -809,9 +809,12 @@ document.getElementById("make").onclick = async () => {
   function landingEmbed(e) {
     if (!e) return "";
     const title = `${e.emoji} ${e.title}`;
-    let out = `<meta property="og:title" content="${esc(title)}">\n<meta property="og:description" content="${esc(`${e.bold} - ${e.line}`)}">`;
+    // Other apps drop line breaks (WhatsApp): one line each there.
+    const flat = (s) => s.replace(/\s*\n\s*/g, " ");
+    let out = `<meta property="og:title" content="${esc(title)}">\n<meta property="og:description" content="${esc(`${flat(e.bold)} - ${flat(e.line)}`)}">`;
     if (embedLogoUrl) out += `\n<meta property="og:image" content="${esc(embedLogoUrl)}">`;
-    const text = { type: 10, content: `# ${title}\n**${md(e.bold)}**\n${md(e.line)}` };
+    const lines = (s) => s.split("\n").map(md).join("\n");
+    const text = { type: 10, content: `# ${title}\n**${lines(e.bold)}**\n${lines(e.line)}` };
     const header = embedLogoUrl ? { type: 9, components: [text], accessory: { type: 11, media: { url: embedLogoUrl }, description: "Sango" } } : text;
     const button = { type: 2, style: 5, url: e.button.url, label: e.button.label, emoji: { name: e.button.emoji } };
     const json = JSON.stringify({ component: { type: 17, accent_color: ACCENT, components: [header, { type: 1, components: [button] }] } })
