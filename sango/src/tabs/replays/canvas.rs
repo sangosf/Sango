@@ -106,9 +106,30 @@ fn even(v: f32) -> u32 {
 /// a share of the video's height.
 const PIP_MARGIN: f32 = 0.02;
 
+/// `layout` as a video that fits its screens draws it: a "Window" shape
+/// takes the pane's own, and there the pane is sized from the screens,
+/// so it would be measured in a square and squeeze them. Such a video
+/// draws them at the console's own 4:3 instead.
+fn fit_shape(layout: &config::ReplayExportLayout) -> config::ReplayExportLayout {
+    let mut l = *layout;
+    if l.size.is_none() {
+        let native = |a| {
+            if a == ds_layout::Aspect::Window {
+                ds_layout::Aspect::Native
+            } else {
+                a
+            }
+        };
+        l.display.aspect_top = native(l.display.aspect_top);
+        l.display.aspect_bottom = native(l.display.aspect_bottom);
+    }
+    l
+}
+
 /// The canvas for an export with `layout`, at `scale` times native for
 /// a video that fits its screens (`0`, raw output, is `1`).
 pub fn canvas(layout: &config::ReplayExportLayout, scale: u8) -> Canvas {
+    let layout = &fit_shape(layout);
     // Auto's variants share a shape near enough; the emphasized one is
     // the one that needs the room.
     let shape = params(layout, ds_layout::Sizing::EmphasizeTop);
@@ -146,9 +167,13 @@ pub fn canvas(layout: &config::ReplayExportLayout, scale: u8) -> Canvas {
 }
 
 /// The other console's picture-in-picture, as the player draws it: its
-/// top screen alone, top right at the main bottom screen's whole size,
-/// but no more than half the video each way (a video that fits its
-/// screens has no room beside them, unlike a window).
+/// top screen alone, where and as big as the screen editor put it in
+/// the viewer (its size grown or shrunk with the video against the area
+/// it was set in), else where the viewer puts it by default: right of
+/// the main top screen with their tops lined up, or top right where
+/// there is no room for it there, at the main bottom screen's whole
+/// size. A video that fits its screens never has room beside them, so
+/// there the corner inset is no more than half the video each way.
 fn pip_seat(layout: &config::ReplayExportLayout, (w, h): (f32, f32), integer: bool) -> SeatPlacement {
     // Auto's sizes measured as Emphasize top, as the canvas is.
     let main = ds_layout::Params {
@@ -156,16 +181,59 @@ fn pip_seat(layout: &config::ReplayExportLayout, (w, h): (f32, f32), integer: bo
         ..params(layout, ds_layout::Sizing::EmphasizeTop)
     };
     let margin = (h * PIP_MARGIN).round();
-    let (nw, nh) = ds_layout::pip_native(main);
-    let half = (w / 2.0 / nw).min(h / 2.0 / nh).floor().max(1.0);
+    let mut default_scale = ds_layout::pip_default_scale((w, h), main);
+    if layout.size.is_none() {
+        let (nw, nh) = ds_layout::pip_native(main);
+        default_scale = default_scale.min((w / 2.0 / nw).min(h / 2.0 / nh).floor().max(1.0));
+    }
     let ((x0, y0, x1, y1), _) = ds_layout::pip_rect(
         (w, h),
         main,
-        None,
-        ds_layout::pip_default_scale((w, h), main).min(half),
+        pip_place(layout, (w, h), default_scale),
+        default_scale,
         (margin, margin),
     );
     SeatPlacement::Fixed(place(ds_layout::pip_params(main), (x0, y0, x1 - x0, y1 - y0)))
+}
+
+/// The viewer's picture-in-picture place in a `w` × `h` video: the
+/// same share of the room around it, and its size (physical pixels per
+/// native one in the viewer) times what the video is of the viewer's
+/// area, the smaller of the two ways so it keeps fitting. Placed with
+/// no area known (an older copy), only where it sits is kept, at
+/// `default_scale`. Whole sizes are [`ds_layout::pip_rect`]'s to keep.
+fn pip_place(
+    layout: &config::ReplayExportLayout,
+    (w, h): (f32, f32),
+    default_scale: f32,
+) -> Option<ds_layout::ScreenPlace> {
+    let place = layout.display.pip?;
+    let scale = match layout.pip_made_in {
+        Some((aw, ah)) if aw > 0.0 && ah > 0.0 => place.scale * (w / aw).min(h / ah),
+        _ => default_scale,
+    };
+    Some(ds_layout::ScreenPlace { scale, ..place })
+}
+
+/// Whether some screen in `canvas` comes out at other than a whole
+/// multiple of the `internal` resolution an OpenGL renderer draws it
+/// at, or smaller than that: its pixels then come out uneven (or the
+/// detail drawn is thrown away). Measured along a screen's height,
+/// which no aspect stretches.
+pub fn uneven_pixels(canvas: &Canvas, internal: u8) -> bool {
+    let internal = internal.clamp(1, 16) as f32;
+    canvas
+        .seats
+        .iter()
+        .flat_map(|seat| match seat {
+            SeatPlacement::Fixed(p) => vec![p],
+            SeatPlacement::Auto { even, upper, lower } => vec![even, upper, lower],
+        })
+        .flatten()
+        .any(|p| {
+            let per_texel = p.transform[2].hypot(p.transform[3]) / internal;
+            per_texel < 1.0 - 1e-3 || (per_texel - per_texel.round()).abs() > 1e-3
+        })
 }
 
 /// The input display's chips in a `width` × `height` video laid out
@@ -276,6 +344,105 @@ mod tests {
             assert!(x >= 0.0 && x + 256.0 * a <= w);
             assert!(y >= 0.0 && y + 192.0 * a <= h);
         }
+    }
+
+    fn pip_transform(c: &Canvas) -> [f32; 6] {
+        let SeatPlacement::Fixed(p) = &c.seats[1] else {
+            panic!("fixed sizing")
+        };
+        p[0].transform
+    }
+
+    /// Unmoved, the inset sits where the viewer puts it: right of the
+    /// main top screen, the screen gap apart, their tops lined up.
+    #[test]
+    fn the_picture_in_picture_defaults_beside_the_top_screen() {
+        let mut l = layout();
+        l.opponent = OpponentView::PictureInPicture;
+        l.size = Some((1920, 1080));
+        l.display.layout = ds_layout::LayoutType::Horizontal;
+        l.display.sizing = ds_layout::Sizing::EmphasizeTop;
+        l.display.gap = 8;
+        let c = canvas(&l, 1);
+        let SeatPlacement::Fixed(main) = &c.seats[0] else {
+            panic!("fixed sizing")
+        };
+        let top = main.iter().find(|p| p.screen == 0).unwrap().transform;
+        let [a, _, _, _, x, y] = pip_transform(&c);
+        assert!(x >= top[4] + 256.0 * top[0]);
+        assert_eq!(y, top[5]);
+        assert_eq!(a, a.floor());
+    }
+
+    /// Moved and sized in the screen editor, the inset keeps its place
+    /// and grows or shrinks with the video against the viewer's area.
+    #[test]
+    fn the_picture_in_picture_keeps_the_viewers_place() {
+        let mut l = layout();
+        l.opponent = OpponentView::PictureInPicture;
+        l.size = Some((960, 540));
+        l.display.pip = Some(ds_layout::ScreenPlace {
+            x: 0.0,
+            y: 1.0,
+            scale: 4.0,
+        });
+        l.pip_made_in = Some((1920.0, 1080.0));
+        let [a, _, _, d, x, y] = pip_transform(&canvas(&l, 1));
+        // Half the area: half the size, bottom left.
+        assert_eq!((a, d), (2.0, 2.0));
+        assert_eq!((x, y), (0.0, 540.0 - 384.0));
+        // Twice the area: twice the size.
+        l.size = Some((3840, 2160));
+        let [a, ..] = pip_transform(&canvas(&l, 1));
+        assert_eq!(a, 8.0);
+        // Whole sizes still: 4 × 0.625 is drawn at 2.
+        l.size = Some((1200, 675));
+        let [a, ..] = pip_transform(&canvas(&l, 1));
+        assert_eq!(a, 2.0);
+    }
+
+    /// "Window" takes the pane's shape, which a video that fits its
+    /// screens takes from them: drawn at 4:3, not squeezed into a
+    /// square and padded.
+    #[test]
+    fn a_window_shape_fits_as_the_consoles_own() {
+        let mut l = layout();
+        let native = canvas(&l, 2);
+        l.display.aspect_top = ds_layout::Aspect::Window;
+        l.display.aspect_bottom = ds_layout::Aspect::Window;
+        assert_eq!(canvas(&l, 2), native);
+        // A set size keeps the window's shape.
+        l.size = Some((1920, 1080));
+        let SeatPlacement::Fixed(p) = &canvas(&l, 2).seats[0] else {
+            panic!("fixed sizing")
+        };
+        assert!(p[0].transform[0] > p[0].transform[3]);
+    }
+
+    /// Screens drawn at a whole multiple of the internal resolution
+    /// are even; a part of one, or under it, isn't.
+    #[test]
+    fn uneven_pixels_against_the_internal_resolution() {
+        let l = layout();
+        assert!(!uneven_pixels(&canvas(&l, 4), 1));
+        assert!(!uneven_pixels(&canvas(&l, 4), 2));
+        assert!(!uneven_pixels(&canvas(&l, 4), 4));
+        assert!(!uneven_pixels(&canvas(&l, 8), 4));
+        assert!(uneven_pixels(&canvas(&l, 5), 4));
+        assert!(uneven_pixels(&canvas(&l, 2), 4));
+        // Emphasize top in a set size: the small screen counts too.
+        let mut l = layout();
+        l.size = Some((1920, 1080));
+        l.display.layout = ds_layout::LayoutType::Horizontal;
+        l.display.sizing = ds_layout::Sizing::EmphasizeTop;
+        let c = canvas(&l, 1);
+        let SeatPlacement::Fixed(p) = &c.seats[0] else {
+            panic!("fixed sizing")
+        };
+        let scales: Vec<f32> = p.iter().map(|p| p.transform[3]).collect();
+        assert!(scales.iter().any(|s| *s != scales[0]));
+        let min = scales.iter().cloned().fold(f32::MAX, f32::min) as u8;
+        assert!(uneven_pixels(&c, min + 1));
     }
 
     /// A fixed size keeps its size and centers the screens in it.

@@ -522,6 +522,7 @@ pub(super) fn replay_detail<'a>(
         &r.path,
         state.export_layout_open,
         state.export_custom_size.as_ref(),
+        &state.export_viewer_gaps,
         [0usize, 1].map(|player| {
             export::player_label(
                 lang,

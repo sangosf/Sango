@@ -449,13 +449,8 @@ impl App {
         };
         // Raw output fitted to the screens keeps them at the internal
         // resolution they were drawn at, as before there was a layout.
-        let fit_scale = match user_settings.scale {
-            0 if user_settings.rendering.renderer != crate::config::DsRenderer3d::Software => {
-                user_settings.rendering.scale.clamp(1, 16)
-            }
-            s => s,
-        };
-        let canvas = two_screens.then(|| tabs::replays::export_canvas(&user_settings.layout, fit_scale));
+        let canvas =
+            two_screens.then(|| tabs::replays::export_canvas(&user_settings.layout, user_settings.fit_scale()));
         // The input display: the exported players' pads, shown player
         // first, in the bottom-left of their share of the video.
         let overlay: Option<Box<dyn crate::replay_render::Overlay>> =

@@ -188,6 +188,9 @@ pub struct ReplaysState {
     /// the custom size as typed.
     pub export_layout_open: bool,
     pub export_custom_size: Option<(String, String)>,
+    /// What the last "Match the replay viewer" couldn't carry into the
+    /// export's layout, said under its button until the layout changes.
+    pub export_viewer_gaps: Vec<crate::config::ViewerGap>,
     /// Lazy-loaded duration/round/completion stats keyed by replay
     /// path. Populated by the App's background worker after a
     /// scan; sidebar reads it to render the second caption line.

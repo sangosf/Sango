@@ -879,6 +879,13 @@ pub struct ReplayExportLayout {
     pub integer: bool,
     /// Whether and how the other player's screens are in the video.
     pub opponent: OpponentView,
+    /// The replay viewer's game area (physical pixels) when its
+    /// picture-in-picture place ([`DsDisplay::pip`]) was copied: that
+    /// place's size is in the viewer's pixels, so the video grows or
+    /// shrinks it by what the video is of this area. `None` keeps only
+    /// where it sits, at the default size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pip_made_in: Option<(f32, f32)>,
 }
 
 impl Default for ReplayExportLayout {
@@ -888,7 +895,68 @@ impl Default for ReplayExportLayout {
             display: DsDisplay::default(),
             integer: true,
             opponent: OpponentView::Off,
+            pip_made_in: None,
         }
+    }
+}
+
+/// What "Match the replay viewer" couldn't carry into the export's
+/// layout, to say so under the button.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ViewerGap {
+    /// The viewer places both consoles' four screens over the whole
+    /// game area (a Custom layout made for both consoles); a video lays
+    /// each console out in its own share, with the one-console places.
+    FourScreens,
+    /// The upscale algorithm (hq2x and the like) is only drawn in the
+    /// window.
+    Effect,
+}
+
+impl ReplayExportLayout {
+    /// Takes the replay viewer's screen setup (Settings → Graphics):
+    /// the opponent view, and the screen settings it draws with that
+    /// view (the "Replays, both consoles" ones with both consoles one
+    /// beside or over the other, else the one-console "Replays" ones,
+    /// whose picture-in-picture place comes along). The video size
+    /// stays the export's own. `viewer_area` is the viewer's game area
+    /// (as the screen editor measures it), which the picture-in-
+    /// picture's size is measured against. Returns what couldn't be
+    /// carried over.
+    pub fn match_viewer(&mut self, config: &Config, viewer_area: (f32, f32)) -> Vec<ViewerGap> {
+        let mut gaps = Vec::new();
+        let view = config.opponent_view;
+        let one = DsLayoutKey::one(DsLayoutContext::Replays);
+        let key = DsLayoutKey::new(
+            DsLayoutContext::Replays,
+            matches!(view, OpponentView::StackHorizontally | OpponentView::StackVertically),
+        );
+        let one_display = config.display(one);
+        let mut d = config.display(key);
+        if key.both {
+            // The viewer's split panes take the one-console layout's
+            // places, unless it has four-screen ones, which a video
+            // (each console in its own share) can't draw.
+            if d.layout == ds_layout::LayoutType::Custom && d.placements_of(key).is_some() {
+                gaps.push(ViewerGap::FourScreens);
+            }
+            let drawn = one_display.placement(one, 0);
+            d.set_placements(one, drawn.as_ref().map(std::slice::from_ref));
+        }
+        // Hybrid mode is the export's own Hybrid layout.
+        if d.hybrid && d.layout != ds_layout::LayoutType::Custom {
+            d.layout = ds_layout::LayoutType::Hybrid;
+            d.hybrid = false;
+        }
+        d.pip = one_display.pip;
+        self.pip_made_in = d.pip.map(|_| viewer_area);
+        self.display = d;
+        self.integer = !config.fractional_scaling;
+        self.opponent = view;
+        if !config.video_filter.is_empty() {
+            gaps.push(ViewerGap::Effect);
+        }
+        gaps
     }
 }
 
@@ -1777,6 +1845,7 @@ mod tests {
                 },
                 "integer": false,
                 "opponent": "PictureInPicture",
+                "pip_made_in": [1920.0, 1000.0],
             },
             "replay_export_scale": 2,
             "replay_export_encoding": { "quality": "Lossless", "speed": "SmallerFile", "color": "Editing" },
@@ -2262,6 +2331,89 @@ mod tests {
         assert_eq!(Config::default().replay_export_scale, 4);
         let config: Config = serde_json::from_value(serde_json::json!({ "replay_export_scale": 0 })).unwrap();
         assert_eq!(config.replay_export_scale, 0);
+    }
+
+    /// An export layout from before the picture-in-picture's area was
+    /// kept reads with none, and none isn't written.
+    #[test]
+    fn replay_export_pip_area_defaults_to_none() {
+        let config: Config =
+            serde_json::from_value(serde_json::json!({ "replay_export_layout": { "opponent": "PictureInPicture" } }))
+                .unwrap();
+        assert_eq!(config.replay_export_layout.pip_made_in, None);
+        assert_eq!(config.replay_export_layout.opponent, OpponentView::PictureInPicture);
+        let json = serde_json::to_value(ReplayExportLayout::default()).unwrap();
+        assert!(json.get("pip_made_in").is_none());
+    }
+
+    /// "Match the replay viewer" takes the opponent view and, one
+    /// console shown, the Replays settings with their picture-in-picture
+    /// place and the area it was set in; the video size stays.
+    #[test]
+    fn matching_the_viewer_takes_one_console_and_its_pip() {
+        let mut c = Config::default();
+        c.opponent_view = OpponentView::PictureInPicture;
+        let one = DsLayoutKey::one(DsLayoutContext::Replays);
+        let mut d = c.display(one);
+        d.layout = ds_layout::LayoutType::Horizontal;
+        d.gap = 8;
+        d.pip = Some(ds_layout::ScreenPlace {
+            x: 1.0,
+            y: 0.0,
+            scale: 3.0,
+        });
+        c.set_display(one, d);
+        c.fractional_scaling = true;
+        let mut l = ReplayExportLayout {
+            size: Some((1280, 720)),
+            ..Default::default()
+        };
+        assert_eq!(l.match_viewer(&c, (1920.0, 1000.0)), vec![]);
+        assert_eq!(l.size, Some((1280, 720)));
+        assert_eq!(l.opponent, OpponentView::PictureInPicture);
+        assert_eq!(l.display, d);
+        assert!(!l.integer);
+        assert_eq!(l.pip_made_in, Some((1920.0, 1000.0)));
+    }
+
+    /// With both consoles one over the other, the both-consoles settings
+    /// come over with the one-console places the viewer's split panes
+    /// use; four-screen places and the upscale algorithm are said to be
+    /// left out.
+    #[test]
+    fn matching_the_viewer_takes_both_consoles_and_says_what_it_leaves() {
+        let mut c = Config::default();
+        c.opponent_view = OpponentView::StackVertically;
+        c.video_filter = "hq2x".into();
+        let one = DsLayoutKey::one(DsLayoutContext::Replays);
+        let both = DsLayoutKey::both(DsLayoutContext::Replays);
+        let place = |x| {
+            ds_layout::Placement::new(
+                ds_layout::ScreenPlace { x, y: 0.0, scale: 2.0 },
+                ds_layout::ScreenPlace { x, y: 1.0, scale: 2.0 },
+            )
+        };
+        let mut d1 = c.display(one);
+        d1.layout = ds_layout::LayoutType::Custom;
+        d1.set_placements(one, Some(&[place(0.25)]));
+        c.set_display(one, d1);
+        let mut d2 = c.display(both);
+        d2.layout = ds_layout::LayoutType::Custom;
+        d2.sizing = ds_layout::Sizing::EmphasizeBottom;
+        d2.swap = true;
+        c.set_display(both, d2);
+        let mut l = ReplayExportLayout::default();
+        // No four-screen places: the split panes' one-console places.
+        assert_eq!(l.match_viewer(&c, (1920.0, 1000.0)), vec![ViewerGap::Effect]);
+        assert_eq!(l.opponent, OpponentView::StackVertically);
+        assert_eq!(l.display.sizing, ds_layout::Sizing::EmphasizeBottom);
+        assert_eq!(l.display.placement(one, 0), d1.placement(one, 0));
+        assert_eq!(l.pip_made_in, None);
+        d2.set_placements(both, Some(&[place(0.0), place(1.0)]));
+        c.set_display(both, d2);
+        c.video_filter.clear();
+        assert_eq!(l.match_viewer(&c, (1920.0, 1000.0)), vec![ViewerGap::FourScreens]);
+        assert_eq!(l.display.placement(one, 0), d1.placement(one, 0));
     }
 
     /// The encoder choices are remembered; a config from before them,

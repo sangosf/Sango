@@ -64,8 +64,9 @@ pub enum ExportMessage {
     SetEncoding(crate::replay_render::Encoding),
     /// The video's size and screen arrangement.
     SetLayout(crate::config::ReplayExportLayout),
-    /// Take the screen arrangement from Settings → Graphics.
-    CopyGraphicsLayout,
+    /// Take the replay viewer's opponent view and screen settings
+    /// (Settings → Graphics), as far as a video can draw them.
+    MatchViewer,
     /// Open or close the form's screen layout section.
     ToggleLayoutSection,
     /// The input display's pick: `None` leaves it out of the video,
@@ -261,18 +262,19 @@ impl ReplaysState {
             }
             ExportMessage::SetLayout(l) => {
                 self.export_settings.layout = l;
+                // What the last match left out no longer describes it.
+                self.export_viewer_gaps.clear();
                 Some(Effect::PersistExportLayout(l))
             }
-            ExportMessage::CopyGraphicsLayout => {
+            ExportMessage::MatchViewer => {
+                use crate::config::{DsLayoutContext, DsLayoutKey, OpponentView};
+                // The picture-in-picture's size is measured against the
+                // area the screen editor shows it in.
+                let one = DsLayoutKey::one(DsLayoutContext::Replays);
+                let (area, _) =
+                    crate::ui::layout_editor::area_for(one, config.display(one), OpponentView::PictureInPicture);
                 let l = &mut self.export_settings.layout;
-                let mut d = config.display(crate::config::DsLayoutKey::one(crate::config::DsLayoutContext::Replays));
-                // Hybrid mode is the export's own Hybrid layout.
-                if d.hybrid && d.layout != crate::platform::video::ds_layout::LayoutType::Custom {
-                    d.layout = crate::platform::video::ds_layout::LayoutType::Hybrid;
-                    d.hybrid = false;
-                }
-                l.display = d;
-                l.integer = !config.fractional_scaling;
+                self.export_viewer_gaps = l.match_viewer(config, area);
                 Some(Effect::PersistExportLayout(*l))
             }
             ExportMessage::SetInputs(pick) => {
@@ -514,6 +516,28 @@ impl Default for ExportSettings {
 }
 
 impl ExportSettings {
+    /// The scale a video that fits its screens is drawn at: the output
+    /// resolution, but raw output keeps an OpenGL renderer's internal
+    /// one, as it was drawn, as before there was a layout.
+    pub fn fit_scale(&self) -> u8 {
+        match self.scale {
+            0 if self.rendering.renderer != crate::config::DsRenderer3d::Software => self.rendering.scale.clamp(1, 16),
+            s => s,
+        }
+    }
+
+    /// An OpenGL renderer is picked, and the video draws some screen at
+    /// other than a whole multiple of its internal resolution (or
+    /// smaller): its pixels come out uneven. Only a warning; the render
+    /// still goes ahead.
+    pub fn uneven_pixels(&self) -> bool {
+        self.rendering.renderer != crate::config::DsRenderer3d::Software
+            && super::canvas::uneven_pixels(
+                &super::canvas::canvas(&self.layout, self.fit_scale()),
+                self.rendering.scale,
+            )
+    }
+
     /// What the scale picker shows. With a set video size the scale
     /// sizes nothing (the screens are laid out in the size picked), so
     /// the picker only offers raw or MP4 then.
@@ -776,6 +800,14 @@ const VIDEO_SIZES: [(u32, u32); 6] = [
     (1080, 1080),
 ];
 
+/// The theme's warning color, for a choice that still renders but
+/// comes out worse than it could.
+fn warning_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
+    iced::widget::text::Style {
+        color: Some(theme.palette().warning),
+    }
+}
+
 /// A muted caption-size form label.
 fn form_label<'a>(s: String) -> iced::widget::Text<'a> {
     text(s).size(TEXT_CAPTION).style(widgets::muted_text_style)
@@ -962,6 +994,7 @@ fn layout_section<'a>(
     lang: &'a LanguageIdentifier,
     l: crate::config::ReplayExportLayout,
     open: bool,
+    viewer_gaps: &'a [crate::config::ViewerGap],
 ) -> Element<'a, Message> {
     use crate::platform::video::ds_layout::{Aspect, LayoutType, Rotation, Sizing};
     let header = button(
@@ -1080,11 +1113,19 @@ fn layout_section<'a>(
         )
         .push(widgets::labeled_icon_button(
             Icon::Import,
-            t!(lang, "replays-export-copy-graphics"),
-            Message::Export(ExportMessage::CopyGraphicsLayout),
+            t!(lang, "replays-export-match-viewer"),
+            Message::Export(ExportMessage::MatchViewer),
             [4.0, 10.0],
             widgets::neutral,
         ));
+    // What the last "Match the replay viewer" couldn't carry over.
+    for gap in viewer_gaps {
+        let note = match gap {
+            crate::config::ViewerGap::FourScreens => t!(lang, "replays-export-match-viewer-four-screens"),
+            crate::config::ViewerGap::Effect => t!(lang, "replays-export-match-viewer-effect"),
+        };
+        col = col.push(form_label(note));
+    }
     col.into()
 }
 
@@ -1103,6 +1144,8 @@ pub(super) fn export_popover<'a>(
     // The form's own interface state (see `ReplaysState`).
     layout_open: bool,
     custom_size: Option<&'a (String, String)>,
+    // What the last "Match the replay viewer" left out.
+    viewer_gaps: &'a [crate::config::ViewerGap],
     // The replay's players by player number, named as the viewer's
     // input display menu names them (see [`player_label`]).
     player_labels: [String; 2],
@@ -1278,7 +1321,19 @@ pub(super) fn export_popover<'a>(
     ));
     body = body.push(size_rows(lang, settings.layout, custom_size));
     body = body.push(rendering_rows(lang, settings.rendering));
-    body = body.push(layout_section(lang, settings.layout, layout_open));
+    if settings.uneven_pixels() {
+        body = body.push(
+            row![
+                Icon::TriangleAlert.widget().size(14.0).style(warning_text_style),
+                text(t!(lang, "replays-export-uneven-pixels"))
+                    .size(TEXT_CAPTION)
+                    .style(warning_text_style),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        );
+    }
+    body = body.push(layout_section(lang, settings.layout, layout_open, viewer_gaps));
     if rounds_pending {
         // Where the rounds fall is the match analysis's answer, and it
         // hasn't finished. Say so rather than leaving a gap the user
