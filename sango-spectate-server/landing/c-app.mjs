@@ -39,6 +39,9 @@ export default (kit) => {
   const sections = [
     {
       id: "play", tab: "Play", icon: GAMEPAD, title: "Battle against opponents online",
+      // The owner's match screenshots (2026-12-17).
+      shots: shots("play"),
+      shotNames: ["Online match", "Online match", "Online match", "Online match"],
       points: [
         "Rollback netcode provides a seamless experience with a low frame delay even at high latencies.",
         "Start searching for an opponent, or share a link code or URL that opens Sango and starts automatically searching.",
@@ -1112,11 +1115,21 @@ body.landing .landing-footer a:hover {
     // shouldn't stop the slider until the next click elsewhere.
     slides.addEventListener("focusin", (event) => { if (event.target.matches(":focus-visible")) held = true; });
     slides.addEventListener("focusout", () => { held = false; });
+    // Each move (a button, a dot, or its own) starts the wait again, and
+    // so does the pointer leaving, so it never slides right after one.
+    const WAIT = 4500;
+    let lastMove = performance.now();
+    const moved = () => { lastMove = performance.now(); };
+    track.addEventListener("transitionstart", moved);
+    slides.addEventListener("click", moved);
+    slides.addEventListener("pointerleave", moved);
     setInterval(() => {
-      if (held || viewing || document.hidden || slides.closest(".landing-panel")?.hidden) return;
+      if (held || viewing || document.hidden || slides.closest(".landing-panel")?.hidden) { moved(); return; }
+      if (performance.now() - lastMove < WAIT) return;
       if (at === count) place(0, false);
       place(at + 1, true);
-    }, 4500);
+      moved();
+    }, 250);
   }
 }
 `;
