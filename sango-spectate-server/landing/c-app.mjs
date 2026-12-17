@@ -58,7 +58,7 @@ export default (kit) => {
       shotNames: ["Overview", "Folder", "Abilities", "Noise Cards", "Brothers", "Purpose Card", "White Cards", "Brother Folders"],
       points: [
         "Directly edit Folders, Abilities, Noise Cards, Brother Bands, Purpose Card, White Cards, and more, all from a convenient and intuitive UI.",
-        "Sample saves are provided to give an idea of what full builds look like.",
+        "Community sample saves are provided to be used, built upon, and to give an idea of what full builds look like.",
       ],
     },
     {
@@ -141,7 +141,7 @@ ${shotBlock(s)}
 <section class="landing-pane landing-hero" aria-labelledby="landing-title">
 ${iconUrl ? `<div class="landing-logo"><img src="${esc(iconUrl)}" width="512" height="512" alt=""></div>` : ""}
 <h1 id="landing-title"><span class="landing-wordmark">Sango</span> <span class="landing-headline">A rollback netcode solution for the Mega Man Star Force series of games.</span></h1>
-<p class="landing-sub">Free and open-source, based on Tango and the getgud protocol.</p>
+<p class="landing-sub">Free and open-source, based on <a href="https://tango.n1gp.net/" target="_blank" rel="noopener">Tango</a> and the <a href="https://github.com/tangobattle/getgud" target="_blank" rel="noopener">getgud</a> library.</p>
 <div class="landing-actions">
 <a class="open landing-download" href="#download" data-todo="download url"><canvas class="open-plate" aria-hidden="true" hidden></canvas>${DOWNLOAD}<span class="open-label" data-todo="version">Download X.Y.Z</span></a>
 <a class="copy-code landing-button" href="#github" data-todo="github url" data-tip="Free and open source under GPL-3.0">${CODE}<span>Source code</span></a>
@@ -184,7 +184,7 @@ ${panels}
 
 <footer class="landing-footer">
 <p>Sango is free and open source under the <span class="landing-nowrap">GPL-3.0</span> license. <a href="#github" data-todo="github url">Read the source code on GitHub</a></p>
-<p>Sango is a fork of Tango, the rollback netplay program for the Mega Man Battle Network series of games, Sango runs the games on a DS core from melonDS.</p>
+<p>Sango is a fork of <a href="https://tango.n1gp.net/" target="_blank" rel="noopener">Tango</a>, the rollback netplay program for the Mega Man Battle Network series of games, Sango runs the games on a DS core from <a href="https://melonds.kuribo64.net/" target="_blank" rel="noopener">melonDS</a>.</p>
 <p>Mega Man Star Force and Ryuusei no Rockman are trademarks of Capcom. Sango is a fan project, not affiliated with or endorsed by Capcom.</p>
 </footer>`;
 
@@ -876,12 +876,14 @@ body.landing .landing-footer p {
 }
 
 body.landing .landing-footer a,
-body.landing .landing-legal a {
+body.landing .landing-legal a,
+body.landing .landing-sub a {
   color: var(--accent);
   text-decoration: none;
 }
 
-body.landing .landing-footer a:hover {
+body.landing .landing-footer a:hover,
+body.landing .landing-sub a:hover {
   text-decoration: underline;
 }
 
@@ -1147,7 +1149,7 @@ body.landing .landing-footer a:hover {
 
   return {
     title: "Sango",
-    description: "A rollback netcode solution for the Mega Man Star Force series of games. Free and open-source, based on Tango and the getgud protocol.",
+    description: "A rollback netcode solution for the Mega Man Star Force series of games. Free and open-source, based on Tango and the getgud library.",
     css,
     html,
     script,
