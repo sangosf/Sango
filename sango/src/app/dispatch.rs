@@ -480,6 +480,18 @@ impl App {
                         | (Page::Nickname, Message::Welcome(W::Continue)),
                 );
         }
+        // A reorder of the stack already taken needs no new look at the
+        // ROMs: waiting for one left the dropped row back in its old
+        // place until the check came back.
+        if let Message::Play(P::Loadout(L::SangoPatchPicked(stack))) = message {
+            let mut next = stack.clone();
+            let mut now = self.loadout.mods().to_vec();
+            next.sort();
+            now.sort();
+            if next == now {
+                return false;
+            }
+        }
         self.main_ready() && matches!(
             message,
             Message::Play(
