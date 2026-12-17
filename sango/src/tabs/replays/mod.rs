@@ -313,6 +313,7 @@ pub enum Effect {
     /// The export's "Remove battle music" was turned on or off: likewise.
     PersistExportNoBattleMusic(bool),
     PersistExportPov(bool),
+    PersistExportOverlay([Option<config::PadPlace>; 2], Option<config::PadPlace>),
     /// The sound picked for two-console videos changed: likewise.
     PersistExportAudio(crate::replay_render::ExportAudio),
     /// The export's output scale (or raw-or-MP4 format) changed: likewise.

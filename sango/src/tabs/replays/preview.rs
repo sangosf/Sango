@@ -18,6 +18,8 @@ pub(super) enum BoxKind {
     Screen,
     /// A player's pad of the input display.
     Inputs,
+    /// The POV indicator.
+    Pov,
 }
 
 /// One labelled box of the preview.
@@ -29,6 +31,10 @@ pub(super) struct PreviewBox {
     /// Whose it is, by player number (0 or 1).
     pub player: usize,
     pub kind: BoxKind,
+    /// An overlay that can be dragged: its slot (see
+    /// [`ExportMessage::SetOverlayPlace`](super::export::ExportMessage::SetOverlayPlace))
+    /// and its size factor now.
+    pub drag: Option<(usize, f32)>,
 }
 
 /// The names the preview's boxes go by.
@@ -133,6 +139,7 @@ pub(super) fn boxes(
                 label: format!("{} - {}", labels.players[player], labels.screens[p.screen.min(1)]),
                 player,
                 kind: BoxKind::Screen,
+                drag: None,
             });
         }
     }
@@ -152,6 +159,7 @@ pub(super) fn boxes(
                 label: format!("{} - {}", labels.players[player], labels.inputs),
                 player,
                 kind: BoxKind::Inputs,
+                drag: Some((slot, scale)),
             });
         }
     }
@@ -196,7 +204,7 @@ impl<M> canvas::Program<M> for Preview {
                 BoxKind::Screen => fill,
                 // Pads sit over the screens: see-through, so the screen
                 // under one still shows.
-                BoxKind::Inputs => Color { a: 0.55, ..fill },
+                BoxKind::Inputs | BoxKind::Pov => Color { a: 0.55, ..fill },
             };
             frame.fill_rectangle(r.position(), r.size(), fill);
             frame.stroke(
@@ -229,6 +237,176 @@ impl<M> canvas::Program<M> for Preview {
             });
         }
         vec![frame.into_geometry()]
+    }
+}
+
+/// The corner handle's size (logical pixels) that resizes an overlay.
+const HANDLE: f32 = 12.0;
+/// The smallest an overlay can be made, times its normal size.
+const MIN_FACTOR: f32 = 0.25;
+
+/// Drags the overlays (the input display's pads, the POV indicator)
+/// around the preview, over the screen editor: a box's body moves it, its
+/// bottom-right corner resizes it. Presses anywhere else go on to the
+/// screen editor under it.
+pub(super) struct OverlayDrag<M> {
+    pub video: (u32, u32),
+    /// The draggable boxes, drawn last on top: slot, size factor, box
+    /// (video pixels), colour.
+    pub items: Vec<(usize, f32, Rectangle, Color)>,
+    pub on_place: Box<dyn Fn(usize, crate::config::PadPlace) -> M>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Grabbed {
+    slot: usize,
+    factor: f32,
+    rect: Rectangle,
+    from: Point,
+    resize: bool,
+}
+
+#[derive(Default)]
+pub(super) struct DragState {
+    drag: Option<Grabbed>,
+    hover: Option<(usize, bool)>,
+}
+
+impl<M> OverlayDrag<M> {
+    /// The topmost box under `p` (preview pixels) and whether `p` is on
+    /// its resize corner.
+    fn hit(&self, frame: Rectangle, p: Point) -> Option<(usize, bool)> {
+        self.items.iter().enumerate().rev().find_map(|(i, &(_, _, rect, _))| {
+            let r = to_preview(frame, self.video.0, rect);
+            r.contains(p).then(|| (i, p.x >= r.x + r.width - HANDLE && p.y >= r.y + r.height - HANDLE))
+        })
+    }
+
+    /// The place `g` is dragged to with the cursor at `to`.
+    fn dragged(&self, frame: Rectangle, g: &Grabbed, to: Point) -> crate::config::PadPlace {
+        let (vw, vh) = (self.video.0.max(1) as f32, self.video.1.max(1) as f32);
+        let k = frame.width / vw;
+        let (dx, dy) = ((to.x - g.from.x) / k, (to.y - g.from.y) / k);
+        let r = g.rect;
+        if g.resize {
+            let grow = ((r.width + dx) / r.width).max((r.height + dy) / r.height);
+            // No smaller than a quarter, no bigger than fits from its corner.
+            let most = ((vw - r.x) / r.width).min((vh - r.y) / r.height);
+            let grow = grow.max(MIN_FACTOR / g.factor).min(most.max(MIN_FACTOR / g.factor));
+            crate::config::PadPlace {
+                x: r.x / vw,
+                y: r.y / vh,
+                scale: g.factor * grow,
+            }
+        } else {
+            let x = (r.x + dx).clamp(0.0, (vw - r.width).max(0.0));
+            let y = (r.y + dy).clamp(0.0, (vh - r.height).max(0.0));
+            crate::config::PadPlace {
+                x: x / vw,
+                y: y / vh,
+                scale: g.factor,
+            }
+        }
+    }
+}
+
+impl<M> canvas::Program<M> for OverlayDrag<M> {
+    type State = DragState;
+
+    fn update(
+        &self,
+        state: &mut DragState,
+        event: &iced::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<iced::widget::Action<M>> {
+        use iced::widget::Action;
+        let iced::Event::Mouse(event) = event else {
+            return None;
+        };
+        let frame = letterbox(self.video, bounds.size());
+        let at = cursor.position_in(bounds);
+        match event {
+            mouse::Event::ButtonPressed(mouse::Button::Left) => {
+                let p = at?;
+                let (i, resize) = self.hit(frame, p)?;
+                let (slot, factor, rect, _) = self.items[i];
+                state.drag = Some(Grabbed {
+                    slot,
+                    factor,
+                    rect,
+                    from: p,
+                    resize,
+                });
+                Some(Action::capture())
+            }
+            mouse::Event::ButtonReleased(mouse::Button::Left) if state.drag.is_some() => {
+                state.drag = None;
+                Some(Action::request_redraw().and_capture())
+            }
+            mouse::Event::CursorMoved { .. } => {
+                if let Some(g) = state.drag {
+                    // Past the preview's edge too.
+                    let raw = cursor.land().position()?;
+                    let to = Point::new(raw.x - bounds.x, raw.y - bounds.y);
+                    return Some(Action::publish((self.on_place)(g.slot, self.dragged(frame, &g, to))).and_capture());
+                }
+                let hover = at.and_then(|p| self.hit(frame, p)).map(|(i, r)| (self.items[i].0, r));
+                if hover != state.hover {
+                    state.hover = hover;
+                    return Some(Action::request_redraw());
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        state: &DragState,
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let video = letterbox(self.video, bounds.size());
+        let active = state.drag.map(|g| g.slot).or(state.hover.map(|(s, _)| s));
+        for &(slot, _, rect, color) in &self.items {
+            let r = to_preview(video, self.video.0, rect);
+            let lit = active == Some(slot);
+            // The corner handle, always there; the outline brightens
+            // while it is hovered or dragged.
+            frame.fill_rectangle(
+                Point::new(r.x + r.width - HANDLE, r.y + r.height - HANDLE),
+                Size::new(HANDLE, HANDLE),
+                Color { a: if lit { 1.0 } else { 0.8 }, ..color },
+            );
+            if lit {
+                frame.stroke(
+                    &canvas::Path::rectangle(r.position(), r.size()),
+                    canvas::Stroke::default().with_color(color).with_width(2.5),
+                );
+            }
+        }
+        vec![frame.into_geometry()]
+    }
+
+    fn mouse_interaction(&self, state: &DragState, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        match state.drag {
+            Some(g) if g.resize => return mouse::Interaction::ResizingDiagonallyDown,
+            Some(_) => return mouse::Interaction::Grabbing,
+            None => {}
+        }
+        if !cursor.is_over(bounds) {
+            return mouse::Interaction::default();
+        }
+        match state.hover {
+            Some((_, true)) => mouse::Interaction::ResizingDiagonallyDown,
+            Some(_) => mouse::Interaction::Grab,
+            None => mouse::Interaction::default(),
+        }
     }
 }
 

@@ -123,6 +123,12 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            E::PersistExportOverlay(pads, pov) => {
+                self.config.replay_export_pads = pads;
+                self.config.replay_export_pov_place = pov;
+                self.persist_config();
+                iced::Task::none()
+            }
             E::PersistExportPov(on) => {
                 self.config.replay_export_pov = on;
                 self.persist_config();
@@ -480,7 +486,7 @@ impl App {
                         c.height,
                         chip,
                         scale,
-                        self.config.replay_input_pads,
+                        user_settings.pad_places(self.config.replay_input_pads),
                     );
                     // No pads with the input display off (the POV
                     // indicator alone).
@@ -528,7 +534,7 @@ impl App {
                             c.height,
                             card.size(),
                             scale,
-                            self.config.replay_pov_place,
+                            user_settings.pov_place(self.config.replay_pov_place),
                         );
                         (at, crate::replay_inputs::rasterize_pov(&card, colors, k))
                     });

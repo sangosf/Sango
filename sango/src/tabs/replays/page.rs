@@ -90,7 +90,7 @@ pub(super) fn export_page<'a>(
                 video.height,
                 chip,
                 scale,
-                config.replay_input_pads,
+                settings.pad_places(config.replay_input_pads),
             ),
             chip,
             players: settings.input_players,
@@ -110,7 +110,7 @@ pub(super) fn export_page<'a>(
         let card = crate::replay_inputs::PovCard::new(lang, settings.layout.opponent, &names[shown], &names[1 - shown]);
         let (w, h) = card.size();
         let scale = (video.height as f32 / 1080.0).max(0.5) * config.ui_scale;
-        let ((x, y), k) = super::canvas::pov_spot(video.width, video.height, (w, h), scale, config.replay_pov_place);
+        let ((x, y), k) = super::canvas::pov_spot(video.width, video.height, (w, h), scale, settings.pov_place(config.replay_pov_place));
         boxes.push(preview::PreviewBox {
             rect: iced::Rectangle {
                 x,
@@ -120,7 +120,8 @@ pub(super) fn export_page<'a>(
             },
             label: t!(lang, "replays-export-pov"),
             player: shown,
-            kind: preview::BoxKind::Inputs,
+            kind: preview::BoxKind::Pov,
+            drag: Some((super::export::POV_SLOT, k / scale)),
         });
     }
     let preview = preview::Preview {
@@ -185,6 +186,21 @@ pub(super) fn export_page<'a>(
             accents: Some(accents),
             on_change: Box::new(move |d| Message::Export(ExportMessage::SetLayout(edited(layout, &scene, d, area)))),
         };
+        // The pads and the POV indicator, dragged over the screen
+        // editor (presses elsewhere go on to it).
+        let overlays = preview::OverlayDrag {
+            video: video_size,
+            items: preview
+                .boxes
+                .iter()
+                .filter_map(|b| {
+                    let (slot, factor) = b.drag?;
+                    let color = preview::player_colors(ds_colors[b.player.min(1)], b.player == recorder).1;
+                    Some((slot, factor, b.rect, color))
+                })
+                .collect(),
+            on_place: Box::new(|slot, place| Message::Export(ExportMessage::SetOverlayPlace(slot, place))),
+        };
         iced::widget::stack![
             iced::widget::canvas(preview.clone()).width(Fill).height(Fill),
             container(
@@ -198,6 +214,7 @@ pub(super) fn export_page<'a>(
                 right: 0.0,
                 bottom: 0.0,
             }),
+            iced::widget::canvas(overlays).width(Fill).height(Fill),
         ]
         .into()
     });

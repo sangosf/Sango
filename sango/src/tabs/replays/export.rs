@@ -89,6 +89,10 @@ pub enum ExportMessage {
     SetNoBattleMusic(bool),
     /// Draw the POV indicator into the video.
     SetPov(bool),
+    /// An overlay dragged in the Export page's preview: the input
+    /// display's pad (slot 0 the shown player's, 1 the other's) or the
+    /// POV indicator ([`POV_SLOT`]), at its new place.
+    SetOverlayPlace(usize, crate::config::PadPlace),
     /// The sound of a video showing both consoles.
     SetAudio(crate::replay_render::ExportAudio),
     /// Whose side this replay's whole-replay render is from: `true` is
@@ -138,6 +142,23 @@ pub enum ExportSection {
     Audio,
     Quality,
     Rendering,
+}
+
+/// The POV indicator's slot in [`ExportMessage::SetOverlayPlace`],
+/// after the two pads.
+pub const POV_SLOT: usize = 2;
+
+impl ExportSettings {
+    /// Where the video puts the pads: its own places, else the viewer's.
+    pub fn pad_places(&self, viewer: [Option<crate::config::PadPlace>; 2]) -> [Option<crate::config::PadPlace>; 2] {
+        [0, 1].map(|i| self.pads[i].or(viewer[i]))
+    }
+
+    /// Where the video puts the POV indicator: its own place, else the
+    /// viewer's.
+    pub fn pov_place(&self, viewer: Option<crate::config::PadPlace>) -> Option<crate::config::PadPlace> {
+        self.pov_place.or(viewer)
+    }
 }
 
 impl ReplaysState {
@@ -344,6 +365,14 @@ impl ReplaysState {
             ExportMessage::SetPov(on) => {
                 self.export_settings.pov = on;
                 Some(Effect::PersistExportPov(on))
+            }
+            ExportMessage::SetOverlayPlace(slot, place) => {
+                let s = &mut self.export_settings;
+                match slot {
+                    0 | 1 => s.pads[slot] = Some(place),
+                    _ => s.pov_place = Some(place),
+                }
+                Some(Effect::PersistExportOverlay(s.pads, s.pov_place))
             }
             ExportMessage::SetAudio(audio) => {
                 self.export_settings.audio = audio;
@@ -721,6 +750,11 @@ pub struct ExportSettings {
     /// Draw the POV indicator
     /// ([`crate::config::Config::replay_export_pov`]).
     pub pov: bool,
+    /// The video's own pad and POV indicator places
+    /// ([`crate::config::Config::replay_export_pads`]); `None` follows
+    /// the viewer's.
+    pub pads: [Option<crate::config::PadPlace>; 2],
+    pub pov_place: Option<crate::config::PadPlace>,
     /// The sound of a video showing both consoles
     /// ([`crate::config::Config::replay_export_audio`]).
     pub audio: crate::replay_render::ExportAudio,
@@ -740,6 +774,8 @@ impl Default for ExportSettings {
             custom_screen_speedup: false,
             no_battle_music: false,
             pov: false,
+            pads: [None; 2],
+            pov_place: None,
             audio: Default::default(),
             rendering: Default::default(),
         }
@@ -804,6 +840,8 @@ impl ReplaysState {
         s.custom_screen_speedup = config.replay_export_custom_speedup;
         s.no_battle_music = config.replay_export_no_battle_music;
         s.pov = config.replay_export_pov;
+        s.pads = config.replay_export_pads;
+        s.pov_place = config.replay_export_pov_place;
         s.audio = config.replay_export_audio;
         // A remembered size that isn't one of the presets is a custom one.
         if let Some((w, h)) = config.replay_export_layout.size.filter(|s| !VIDEO_SIZES.contains(s)) {

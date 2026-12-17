@@ -1138,6 +1138,14 @@ pub struct Config {
     /// videos, where the replay viewer has its card.
     #[serde(default)]
     pub replay_export_pov: bool,
+    /// Where exported videos put the input display's pads (shown player
+    /// first) and the POV indicator, as shares of the video, dragged in
+    /// the Export page's preview. `None` follows the replay viewer's
+    /// spot ([`Self::replay_input_pads`], [`Self::replay_pov_place`]).
+    #[serde(default)]
+    pub replay_export_pads: [Option<PadPlace>; 2],
+    #[serde(default)]
+    pub replay_export_pov_place: Option<PadPlace>,
     /// The sound of exported videos showing both players' consoles: the
     /// shown player's, both mixed, or a track each. A video of one
     /// console always has that console's sound.
@@ -1440,6 +1448,8 @@ impl Default for Config {
             replay_export_custom_speedup: false,
             replay_export_no_battle_music: false,
             replay_export_pov: false,
+            replay_export_pads: [None; 2],
+            replay_export_pov_place: None,
             replay_export_audio: Default::default(),
             replay_input_pads: [None; 2],
             replay_input_players: [true; 2],
@@ -1865,6 +1875,8 @@ mod tests {
             "replay_export_custom_speedup": true,
             "replay_export_no_battle_music": true,
             "replay_export_pov": true,
+            "replay_export_pads": [null, { "x": 0.25, "y": 0.75, "scale": 1.5 }],
+            "replay_export_pov_place": { "x": 0.5, "y": 0.0, "scale": 1.0 },
             "replay_export_audio": "SeparateTracks",
             "replay_input_pads": [{ "x": 0.25, "y": 0.5, "scale": 1.5 }, null],
             "replay_input_players": [true, false],
