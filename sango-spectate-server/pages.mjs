@@ -790,7 +790,10 @@ document.getElementById("make").onclick = async () => {
       if (!m) continue;
       const n = Number(m[1]);
       if (!byShot.has(n)) byShot.set(n, []);
-      byShot.get(n).push([Number(m[2]), `/shots/${f}`]);
+      // The file's time in the address: a picture replaced under the same
+      // name gets a new address, so no browser keeps the old one.
+      const v = Math.floor(statSync(join(shotsDir, f)).mtimeMs).toString(36);
+      byShot.get(n).push([Number(m[2]), `/shots/${f}?v=${v}`]);
     }
     return [...byShot.keys()].sort((a, b) => a - b).map((n) => {
       const sizes = byShot.get(n).sort((a, b) => a[0] - b[0]);
