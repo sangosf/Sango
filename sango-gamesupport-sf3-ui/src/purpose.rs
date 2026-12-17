@@ -435,7 +435,10 @@ fn star_kind(lang: &LanguageIdentifier, kind: usize) -> String {
 /// the Attack Stars under their abilities' names ("NrmlStar +3").
 pub(crate) fn bonus_lines(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, save: &Save) -> Vec<String> {
     let b = match cart {
-        Some(cart) => save.purpose_bonuses_with(|p| cart.purpose(p as usize).map(|p| p.abilities.clone())),
+        Some(cart) => save.purpose_bonuses_with(
+            |p| cart.purpose(p as usize).map(|p| p.abilities.clone()),
+            cart.purpose_limits(),
+        ),
         None => save.purpose_bonuses(),
     };
     let label = |index: usize| cart.and_then(|c| c.purpose_card_label(index));

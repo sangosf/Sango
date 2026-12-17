@@ -18,7 +18,7 @@
 //! `docs/card_art.md`. The game's lists draw no per-card icon, so a
 //! card's icon is its picture, scaled down.
 
-use crate::save::{MainMenuStar, Version, MAIN_MENU_STARS};
+use crate::save::{MainMenuStar, PurposeLimits, Version, MAIN_MENU_STARS, NUM_STAR_KINDS};
 use sango_gamesupport_common_dataview::nds;
 use sango_gamesupport_common_dataview::rom::ChipClass;
 
@@ -364,6 +364,17 @@ struct Arm9<'a> {
 }
 
 impl Arm9<'_> {
+    /// The whole ARM9 binary as the header places it.
+    fn code(&self) -> &[u8] {
+        let word = |at: usize| {
+            self.rom
+                .get(at..at + 4)
+                .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+                .unwrap_or(0) as usize
+        };
+        self.rom.get(word(0x20)..word(0x20) + word(0x2c)).unwrap_or(&[])
+    }
+
     fn get(&self, addr: u32) -> &[u8] {
         let word = |at: usize| {
             self.rom
@@ -1446,6 +1457,7 @@ pub struct Assets {
     /// The battle Results screen's ABILITY picture ([`Assets::ability_picture`]).
     ability_picture: Option<Picture>,
     purposes: Vec<Purpose>,
+    purpose_limits: PurposeLimits,
     purpose_card_labels: Vec<String>,
     /// By Noise form; empty if the cart's files don't decode.
     noise_art: Vec<NoiseArt>,
@@ -1827,6 +1839,7 @@ impl Assets {
             no_data_picture: results_picture(cart.file("/datbin/com/btl_result.bin"), RESULTS_NO_DATA),
             ability_picture: ability_picture(cart.file("/datbin/com/btl_result_local.bin")),
             purposes,
+            purpose_limits: purpose_limits(arm9.code()),
             purpose_card_labels: text(offsets.purpose_card_labels),
             noise_art,
             sub_card_names,
@@ -2096,6 +2109,11 @@ impl Assets {
     /// A Purpose (0-9).
     pub fn purpose(&self, purpose: usize) -> Option<&Purpose> {
         self.purposes.get(purpose)
+    }
+
+    /// How the Purpose bonuses add up on this cart ([`purpose_limits`]).
+    pub fn purpose_limits(&self) -> &PurposeLimits {
+        &self.purpose_limits
     }
 
     /// One of the Purpose Card screen's labels ([`PURPOSE_LABEL_TURN`],
@@ -2456,6 +2474,23 @@ mod tests {
         }
         assert!(assets.element_icon(3).is_some());
         assert_eq!(check_purposes(&assets)[7], "UltmteGuardMstr");
+    }
+
+    /// Every cart's code gives the game's Purpose limits, and a cap
+    /// changed in the code is read back.
+    #[test]
+    #[ignore = "needs SF3_ROM, SF3_ROM_BA_US, SF3_ROM_RJ_JP and SF3_ROM_BA_JP"]
+    fn purpose_limits_read() {
+        for var in ["SF3_ROM", "SF3_ROM_BA_US", "SF3_ROM_RJ_JP", "SF3_ROM_BA_JP"] {
+            let rom = std::fs::read(std::env::var(var).unwrap()).unwrap();
+            let mut code = Arm9 { rom: &rom }.code().to_vec();
+            assert_eq!(purpose_limits(&code), PurposeLimits::default(), "{var}");
+            // Access Lv's `cmp r0, #7 ; bls ; movs r0, #7`, made 10.
+            let at = code.windows(6).position(|w| w == [0x07, 0x28, 0x01, 0xd9, 0x07, 0x20]).unwrap();
+            code[at] = 10;
+            code[at + 4] = 10;
+            assert_eq!(purpose_limits(&code).access_cap, 10, "{var}");
+        }
     }
 
     /// The save picker's card table ([`picker_cards`]) reads in every
@@ -2855,4 +2890,80 @@ DstryrBreath")
             }
         }
     }
+}
+
+/// The Purpose bonuses' steps and caps, read from the code that applies
+/// them (`func_0202b820`, the ability switch: RE notes
+/// docs/card_damage_bonus.md), so a Mod that changed them is shown as
+/// it plays. Each bonus has its own case, found by its shape in Thumb:
+///
+/// ```text
+/// adds r0, r4, #0 ; adds r0, #OFF ; ldrb r0, [r0] ; adds r1, r0, #STEP
+/// ```
+///
+/// `OFF` is the bonus's byte in the player's stats (+0x24 Access Lv,
+/// +0x25 Finalize Turns, +0x26..+0x2c the Attack Stars). The cap follows
+/// as `cmp r0, #CAP ; bls ; movs r0, #CAP` (Access Lv), or in a `bl` to
+/// a helper starting `cmp r1, #CAP` (the others). Anything not found
+/// exactly as expected keeps the game's number, so a cart whose code was
+/// rewritten some other way reads as the game as sold.
+pub fn purpose_limits(code: &[u8]) -> PurposeLimits {
+    let hw: Vec<u16> = code.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let at = |i: usize| hw.get(i).copied().unwrap_or(0);
+    // (offset, step, cap) of every case, in code order.
+    let mut cases: Vec<(u8, u8, Option<u8>)> = Vec::new();
+    for i in 0..hw.len().saturating_sub(4) {
+        if !(hw[i] == 0x1c20 && hw[i + 1] & 0xff00 == 0x3000 && hw[i + 2] == 0x7800 && hw[i + 3] & 0xfe3f == 0x1c01) {
+            continue;
+        }
+        let off = (hw[i + 1] & 0xff) as u8;
+        if !(0x24..=0x2c).contains(&off) {
+            continue;
+        }
+        let step = ((hw[i + 3] >> 6) & 7) as u8;
+        let mut cap = None;
+        for j in i + 4..i + 14 {
+            let h = at(j);
+            if h & 0xf800 == 0xf000 && at(j + 1) & 0xf800 == 0xf800 {
+                let mut o = (((h & 0x7ff) as i32) << 12) | (((at(j + 1) & 0x7ff) as i32) << 1);
+                if o & 0x40_0000 != 0 {
+                    o -= 0x80_0000;
+                }
+                let target = (2 * j as i64 + 4 + o as i64) / 2;
+                let t = usize::try_from(target).ok().map_or(0, at);
+                if t & 0xff00 == 0x2900 && at(usize::try_from(target).unwrap_or(0) + 2) == 0x2000 | (t & 0xff) {
+                    cap = Some((t & 0xff) as u8);
+                }
+                break;
+            }
+            if h & 0xff00 == 0x2800 && at(j + 2) == 0x2000 | (h & 0xff) {
+                cap = Some((h & 0xff) as u8);
+                break;
+            }
+        }
+        cases.push((off, step, cap));
+    }
+    let only = |off: u8| -> Vec<(u8, Option<u8>)> {
+        cases.iter().filter(|c| c.0 == off).map(|c| (c.1, c.2)).collect()
+    };
+    let mut limits = PurposeLimits::default();
+    if let [(s1, Some(c1)), (s2, Some(c2))] = only(0x25)[..] {
+        if c1 == c2 {
+            limits.turn_steps = [s1, s2];
+            limits.turn_cap = c1;
+        }
+    }
+    if let [(s, Some(c))] = only(0x24)[..] {
+        limits.access_step = s;
+        limits.access_cap = c;
+    }
+    // The stats' star bytes: none, Sword, Break, then the elements.
+    const STAR_BYTES: [u8; NUM_STAR_KINDS] = [0x26, 0x29, 0x2a, 0x2b, 0x2c, 0x27, 0x28];
+    for (kind, off) in STAR_BYTES.into_iter().enumerate() {
+        if let [(s, Some(c))] = only(off)[..] {
+            limits.star_steps[kind] = s;
+            limits.star_caps[kind] = c;
+        }
+    }
+    limits
 }

@@ -859,16 +859,47 @@ const PURPOSE_PANELS: std::ops::RangeInclusive<u16> = 0x384e..=0x3852;
 const PURPOSE_STARS: u16 = 0x3887;
 pub const NUM_STAR_KINDS: usize = 7;
 
+/// How much each Purpose bonus adds and where it stops: the game's own
+/// numbers by default, or those a cart's code holds
+/// ([`crate::rom::Assets::purpose_limits`]), which a Mod may have changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PurposeLimits {
+    /// Finalize Turns added by 0x3884 and 0x3885.
+    pub turn_steps: [u8; 2],
+    pub turn_cap: u8,
+    /// Access Lv added by 0x3886.
+    pub access_step: u8,
+    pub access_cap: u8,
+    /// Attack Stars added and their cap, by kind (Normal, Fire, Aqua,
+    /// Elec, Wood, Sword, Break).
+    pub star_steps: [u8; NUM_STAR_KINDS],
+    pub star_caps: [u8; NUM_STAR_KINDS],
+}
+
+impl Default for PurposeLimits {
+    fn default() -> Self {
+        PurposeLimits {
+            turn_steps: [1, 2],
+            turn_cap: 9,
+            access_step: 1,
+            access_cap: 7,
+            star_steps: [3; NUM_STAR_KINDS],
+            star_caps: [6; NUM_STAR_KINDS],
+        }
+    }
+}
+
 /// What the Purpose Card adds when Finalizing, all counting Purposes put
 /// together in the card's order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PurposeBonuses {
-    /// Finalize Turns added, at most 9.
+    /// Finalize Turns added, at most 9 (in the game as sold).
     pub finalize_turns: u8,
     /// Access Lv added, at most 7.
     pub access_lv: u8,
     /// The least Attack Stars by kind (Normal, Fire, Aqua, Elec, Wood,
-    /// Sword, Break), 3 a Purpose, at most 6.
+    /// Sword, Break), 3 a Purpose, at most 6. [`PurposeLimits`] has a
+    /// cart's own numbers.
     pub attack_stars: [u8; NUM_STAR_KINDS],
     /// The one ability of each group left: the last Purpose's.
     pub charge_shot: Option<u16>,
@@ -2709,12 +2740,20 @@ impl Save {
     /// Purposes in the card's order, so of the abilities that share a group
     /// (Charge Shot, barrier, panel) the last one stays.
     pub fn purpose_bonuses(&self) -> PurposeBonuses {
-        self.purpose_bonuses_with(|purpose| PURPOSE_ABILITIES.get(purpose as usize).map(|a| a.to_vec()))
+        self.purpose_bonuses_with(
+            |purpose| PURPOSE_ABILITIES.get(purpose as usize).map(|a| a.to_vec()),
+            &PurposeLimits::default(),
+        )
     }
 
     /// [`Save::purpose_bonuses`] with each Purpose's abilities taken from
-    /// `abilities_of` (the cart's `gPurposeTable`).
-    pub fn purpose_bonuses_with(&self, abilities_of: impl Fn(u8) -> Option<Vec<u16>>) -> PurposeBonuses {
+    /// `abilities_of` (the cart's `gPurposeTable`), adding up and
+    /// stopping as `limits` says (the cart's code).
+    pub fn purpose_bonuses_with(
+        &self,
+        abilities_of: impl Fn(u8) -> Option<Vec<u16>>,
+        limits: &PurposeLimits,
+    ) -> PurposeBonuses {
         let mut out = PurposeBonuses::default();
         for profile in self.purpose_order() {
             let Some(abilities) = abilities_of(self.profile_purpose(profile)) else {
@@ -2725,15 +2764,19 @@ impl Save {
             }
             for &a in abilities.iter() {
                 match a {
-                    0x3884 => out.finalize_turns = (out.finalize_turns + 1).min(9),
-                    0x3885 => out.finalize_turns = (out.finalize_turns + 2).min(9),
-                    0x3886 => out.access_lv = (out.access_lv + 1).min(7),
+                    // As the game: the byte goes up, then is cut to the cap.
+                    0x3884 | 0x3885 => {
+                        let step = limits.turn_steps[(a - 0x3884) as usize];
+                        out.finalize_turns = out.finalize_turns.wrapping_add(step).min(limits.turn_cap);
+                    }
+                    0x3886 => out.access_lv = out.access_lv.wrapping_add(limits.access_step).min(limits.access_cap),
                     _ if PURPOSE_CHARGE_SHOTS.contains(&a) => out.charge_shot = Some(a),
                     _ if PURPOSE_BARRIERS.contains(&a) => out.barrier = Some(a),
                     _ if PURPOSE_PANELS.contains(&a) => out.panel = Some(a),
                     _ => {
-                        if let Some(stars) = out.attack_stars.get_mut(a.wrapping_sub(PURPOSE_STARS) as usize) {
-                            *stars = (*stars + 3).min(6);
+                        let kind = a.wrapping_sub(PURPOSE_STARS) as usize;
+                        if let Some(stars) = out.attack_stars.get_mut(kind) {
+                            *stars = stars.wrapping_add(limits.star_steps[kind]).min(limits.star_caps[kind]);
                         }
                     }
                 }
