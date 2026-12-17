@@ -778,7 +778,7 @@ document.getElementById("make").onclick = async () => {
   /// What a landing draft gets to build with: escaping, the site's
   /// Lucide icons (and `icon(paths)` for another one), the logo, links.
   /// The main page's screenshots, PREFIX-N-WIDTH.webp: each one shrunk
-  /// ahead of time to several widths (Lanczos), so the browser picks one
+  /// ahead of time to several widths (Bicubic), so the browser picks one
   /// instead of shrinking a big one itself. In number order, each as
   /// { src, srcset }; none: an empty list.
   const shots = (prefix) => {
