@@ -348,7 +348,8 @@ message FromServer {
     // Too soon after the last, or too many: nothing was checked.
     bool too_soon = 4;
   }
-  // To the host, whenever the number of joined viewers changes.
+  // To the host and every joined viewer, whenever the joined viewers
+  // change (a viewer gets it once it has joined).
   message Viewers {
     uint32 count = 1;
     // Who they are (their nicknames; anonymous ones left out).

@@ -289,9 +289,12 @@ class Room {
       .filter((n) => n);
   }
 
+  /// Tell the senders and every joined viewer how many are watching
+  /// and who (older Sangos watching ignore it).
   sendViewerCount() {
     const msg = encode({ viewers: { count: this.joined().length, names: this.viewerNames() } });
     for (const ws of this.hostSockets()) send(ws, msg);
+    this.fanOut(msg);
   }
 
   /// This match as the public list shows it.

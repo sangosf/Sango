@@ -182,6 +182,7 @@ class Viewer extends Socket {
     this.catchUps = []; // CatchUp
     this.reconnecting = 0; // HostReconnecting notices
     this.back = 0; // HostBack notices
+    this.viewers = null; // the latest Viewers
   }
   take(m) {
     switch (m.which) {
@@ -199,6 +200,9 @@ class Viewer extends Socket {
         break;
       case "joined":
         this.joined = m.joined;
+        break;
+      case "viewers":
+        this.viewers = m.viewers;
         break;
       case "inputs":
         this.inputs.push(m.inputs);
@@ -1021,6 +1025,10 @@ async function listDetails() {
     if (v.msg?.viewers?.count === 2) break;
   }
   check(names.join(",") === "WatcherOne", `the players are told who watches, anonymous left out (${names.join(",")})`);
+  await named.pump(500);
+  await anonymous.pump(500);
+  check([named, anonymous].every((v) => v.viewers?.count === 2 && (v.viewers.names ?? []).join(",") === "WatcherOne"),
+    "the viewers are told how many watch and who, anonymous left out");
 
   host.send({ score: { roundsWon: [1, 0] } });
   await sleep(300);
