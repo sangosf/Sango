@@ -66,7 +66,7 @@ function heartbeat(fraction, fromLeft, alpha) {
   const amp = H * 0.05;
   // Runs in from the card's edge, under its edge line, as on the site.
   const x = (d) => (fromLeft ? d : W - d);
-  let d = INSET + W * 0.04;
+  let d = W * 0.04;
   let lift = 0;
   const p = [[x(0), y], [x(d), y]];
   for (const rise of [-1, 2.4, -1.9, 0.5]) {
