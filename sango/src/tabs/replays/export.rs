@@ -816,11 +816,6 @@ impl ReplaysState {
             .retain(|p, e| Some(p) == keep.as_ref() || e.job.as_ref().is_some_and(|j| j.result.is_none()));
     }
 
-    /// Whether the Export page is open for `path`.
-    pub fn is_page_open(&self, path: &std::path::Path) -> bool {
-        self.export_page.as_deref() == Some(path)
-    }
-
     /// Job lookup for the sidebar's per-row render badge.
     pub fn job(&self, path: &std::path::Path) -> Option<&ExportJob> {
         self.per.get(path).and_then(|e| e.job.as_ref())
@@ -839,11 +834,6 @@ impl ReplaysState {
         self.per.get(path).map(|e| e.rounds.as_slice()).unwrap_or(&[])
     }
 }
-
-/// The width a setting row's label takes on the Export page, so the
-/// controls of a section line up and fill the rest of its settings
-/// column.
-const LABEL_W: f32 = 104.0;
 
 /// The export's 3D renderer: which one, and while an OpenGL one is
 /// picked, its internal resolution and its one option. The output
@@ -997,13 +987,13 @@ pub(super) fn form_label<'a>(s: String) -> iced::widget::Text<'a> {
     text(s).size(TEXT_CAPTION).style(widgets::muted_text_style)
 }
 
-/// One form row: label, then control, the label at [`LABEL_W`] so a
-/// section's controls start in one line.
+/// One form row: the label, then the control under it across the whole
+/// settings column, as the screen layout editor sets its pickers out.
+/// Side by side, the narrow column left a picker too little room for
+/// its longer choices (a player's number, nickname and "(recorder)", or
+/// most choices in Russian), which then ran under its chevron.
 pub(super) fn form_row<'a>(label: String, control: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    row![form_label(label).width(Length::Fixed(LABEL_W)), control.into()]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .into()
+    column![form_label(label), control.into()].spacing(3).into()
 }
 
 /// A caption-size picker over `options` that sends the layout with the
@@ -1192,14 +1182,9 @@ pub(super) fn size_rows<'a>(
                 .on_input(move |s| Message::Export(ExportMessage::CustomSizeInput(height, s)))
         };
         col = col.push(
-            row![
-                Space::new().width(Length::Fixed(LABEL_W)),
-                field(w, false),
-                form_label("×".into()),
-                field(h, true),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
+            row![field(w, false), form_label("×".into()), field(h, true)]
+                .spacing(8)
+                .align_y(Alignment::Center),
         );
         // A side under the smallest isn't applied: the render keeps the last
         // usable size, so say so instead of leaving the old one silently

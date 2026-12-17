@@ -180,8 +180,8 @@ pub struct ReplaysState {
     /// rounds are not.
     pub loaded_total_ticks: Option<u32>,
     /// Per-replay UI state, keyed by replay path. Entries appear
-    /// on first interaction (Selected, ExportPanelOpen, or
-    /// ExportStart) and are pruned on navigation if they hold
+    /// on first interaction (Selected, the Export page's OpenPage, or
+    /// a render's Start) and are pruned on navigation if they hold
     /// no in-flight render.
     pub per: std::collections::HashMap<std::path::PathBuf, PerReplay>,
     /// Export form defaults — these are *global* user preferences

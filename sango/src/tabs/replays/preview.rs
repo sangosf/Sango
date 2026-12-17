@@ -51,13 +51,14 @@ pub(super) struct Pads {
     pub players: [bool; 2],
 }
 
-/// The preview's drawing: the video's size, its boxes, and each
-/// player's DS firmware colour (by player number) when the replay has
-/// one.
+/// The preview's drawing: the video's size, its boxes, each player's
+/// DS firmware colour (by player number) when the replay has one, and
+/// who recorded it (by player number), whose screens go red without one.
 pub(super) struct Preview {
     pub video: (u32, u32),
     pub boxes: Vec<PreviewBox>,
     pub colors: [Option<u8>; 2],
+    pub recorder: usize,
 }
 
 /// The area a native 256 × 192 screen covers once `m` (a placement's
@@ -157,10 +158,15 @@ pub(super) fn boxes(
 }
 
 /// A player's box colours: the lobby's dark fill for their DS colour and
-/// the swatch itself for the outline, or red and blue by player number
-/// for a recording without one.
-fn player_colors(index: Option<u8>, player: usize) -> (Color, Color) {
-    let fallback = [widgets::FIELD_RED, widgets::FIELD_BLUE][player.min(1)];
+/// the swatch itself for the outline, or, for a recording without one,
+/// red for the recorder and blue for their opponent, as the replay's
+/// detail colours them.
+fn player_colors(index: Option<u8>, recorder: bool) -> (Color, Color) {
+    let fallback = if recorder {
+        widgets::FIELD_RED
+    } else {
+        widgets::FIELD_BLUE
+    };
     let swatch = index
         .and_then(|i| crate::ui::theme::DS_FIRMWARE_PALETTE.get(usize::from(i)))
         .map(|&[r, g, b]| Color::from_rgb8(r, g, b));
@@ -184,7 +190,7 @@ impl<M> canvas::Program<M> for Preview {
         frame.fill_rectangle(video.position(), video.size(), Color::BLACK);
         for b in &self.boxes {
             let r = to_preview(video, self.video.0, b.rect);
-            let (fill, stroke) = player_colors(self.colors[b.player.min(1)], b.player);
+            let (fill, stroke) = player_colors(self.colors[b.player.min(1)], b.player == self.recorder);
             let fill = match b.kind {
                 BoxKind::Screen => fill,
                 // Pads sit over the screens: see-through, so the screen
@@ -229,6 +235,15 @@ impl<M> canvas::Program<M> for Preview {
 mod tests {
     use super::*;
     use crate::config::{OpponentView, ReplayExportLayout};
+
+    /// Without DS colours the recorder's boxes are red and their
+    /// opponent's blue, whichever player number recorded, as the
+    /// replay's detail colours the two sides.
+    #[test]
+    fn without_ds_colours_the_recorder_is_red() {
+        assert_eq!(player_colors(None, true).1, widgets::FIELD_RED);
+        assert_eq!(player_colors(None, false).1, widgets::FIELD_BLUE);
+    }
 
     fn labels() -> Labels {
         Labels {

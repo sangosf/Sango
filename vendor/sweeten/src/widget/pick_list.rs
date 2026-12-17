@@ -553,6 +553,15 @@ where
                         }
                         shell.capture_event();
                     }
+                    // Sango: Esc closes the menu, picking nothing, and
+                    // goes no further: a page that leaves on Esc stays.
+                    keyboard::key::Named::Escape if state.is_open => {
+                        state.is_open = false;
+                        if let Some(on_close) = &self.on_close {
+                            shell.publish(on_close.clone());
+                        }
+                        shell.capture_event();
+                    }
                     _ => {}
                 }
             }

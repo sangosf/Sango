@@ -18,7 +18,9 @@ use iced::advanced::text::{self, Renderer as _, Text};
 use iced::advanced::widget::{tree, Tree, Widget};
 use iced::advanced::{overlay, renderer, Clipboard, Renderer as _, Shell};
 use iced::widget::button;
-use iced::{alignment, mouse, touch, Element, Event, Length, Point, Rectangle, Size, Theme, Transformation, Vector};
+use iced::{
+    alignment, keyboard, mouse, touch, Element, Event, Length, Point, Rectangle, Size, Theme, Transformation, Vector,
+};
 use lucide_icons::Icon;
 use sweeten::widget::overlay::menu;
 
@@ -266,6 +268,18 @@ impl<M: Clone> Widget<M, Theme, iced::Renderer> for MenuButton<'_, M> {
                     crate::ui::anim::kick(crate::ui::anim::TRANSITION);
                     shell.capture_event();
                 }
+            }
+            // Esc closes an open dropdown and goes no further, so a
+            // page or overlay that leaves on Esc stays put.
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                ..
+            }) if state.is_open => {
+                state.is_open = false;
+                if let Some(f) = &self.on_toggle {
+                    shell.publish(f(false));
+                }
+                shell.capture_event();
             }
             _ => {}
         }

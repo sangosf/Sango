@@ -677,6 +677,11 @@ impl App {
             self.scanners.replays.read().iter().map(|r| r.path.clone()).collect();
         self.replays.stats.retain(|p, _| live.contains(p));
         self.replays.hp_charts.retain(|p, _| live.contains(p));
+        // An Export page whose replay left the folder closes, so the
+        // file coming back later doesn't reopen it unasked.
+        if self.replays.export_page.as_ref().is_some_and(|p| !live.contains(p)) {
+            self.replays.export_page = None;
+        }
         self.kick_replay_stats_loader()
     }
 

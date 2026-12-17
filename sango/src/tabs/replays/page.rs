@@ -111,6 +111,7 @@ pub(super) fn export_page<'a>(
                 .and_then(|s| s.firmware_color)
                 .and_then(|c| u8::try_from(c).ok())
         }),
+        recorder,
     };
 
     // The round selection and how long it runs.
@@ -160,12 +161,7 @@ pub(super) fn export_page<'a>(
         .spacing(8)
         .into()
     };
-    let screens = || -> Element<'a, Message> {
-        column![screen_rows(lang, settings.layout, &state.export_viewer_gaps)]
-            .push(uneven_pixels_warning(lang, settings))
-            .spacing(8)
-            .into()
-    };
+    let screens = || screen_rows(lang, settings.layout, &state.export_viewer_gaps);
     let overlays = || {
         input_players_row(
             lang,
@@ -202,54 +198,57 @@ pub(super) fn export_page<'a>(
         .spacing(8)
         .into()
     };
-    let sections = column![
-        section(
+    // The uneven-pixels warning heads the column, outside the folds: the
+    // video size, the scaling and the internal resolution all set it
+    // off, and folding any of their sections away shouldn't hide it.
+    let sections = column![]
+        .push(uneven_pixels_warning(lang, settings))
+        .push(section(
             state,
             ExportSection::Video,
             t!(lang, "replays-export-section-video"),
-            video_rows
-        ),
-        section(
+            video_rows,
+        ))
+        .push(section(
             state,
             ExportSection::Screens,
             t!(lang, "replays-export-section-screens"),
-            screens
-        ),
-        section(
+            screens,
+        ))
+        .push(section(
             state,
             ExportSection::Overlays,
             t!(lang, "replays-export-section-overlays"),
-            overlays
-        ),
-        section(
+            overlays,
+        ))
+        .push(section(
             state,
             ExportSection::Audio,
             t!(lang, "replays-export-section-audio"),
-            audio
-        ),
-    ]
-    // The encoder's choices only mean something for an MP4.
-    .push((settings.scale != 0).then(|| {
-        section(
+            audio,
+        ))
+        // The encoder's choices only mean something for an MP4.
+        .push((settings.scale != 0).then(|| {
+            section(
+                state,
+                ExportSection::Quality,
+                t!(lang, "replays-export-quality"),
+                || encoding_rows(lang, settings.encoding),
+            )
+        }))
+        .push(section(
             state,
-            ExportSection::Quality,
-            t!(lang, "replays-export-quality"),
-            || encoding_rows(lang, settings.encoding),
-        )
-    }))
-    .push(section(
-        state,
-        ExportSection::Rendering,
-        t!(lang, "replays-export-section-rendering"),
-        rendering,
-    ))
-    .spacing(10)
-    .padding(iced::Padding {
-        top: 10.0,
-        right: 18.0,
-        bottom: 10.0,
-        left: 10.0,
-    });
+            ExportSection::Rendering,
+            t!(lang, "replays-export-section-rendering"),
+            rendering,
+        ))
+        .spacing(10)
+        .padding(iced::Padding {
+            top: 10.0,
+            right: 18.0,
+            bottom: 10.0,
+            left: 10.0,
+        });
     let settings_pane = container(scrollable(sections).style(widgets::chunky_scrollable).height(Fill))
         .width(Length::Fixed(SETTINGS_W))
         .height(Fill)
@@ -418,17 +417,14 @@ pub(super) fn job_status<'a>(
                 [4.0, 6.0],
                 widgets::flat,
             );
-            // The file it goes to, by name.
-            let name = job
-                .output
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
+            // The file it goes to, folder and all: the Save As dialog
+            // may have put it anywhere.
+            let name = job.output.display().to_string();
             row![
                 text(job.caption(lang))
                     .size(TEXT_CAPTION)
                     .style(widgets::muted_text_style),
-                text(name).size(TEXT_CAPTION),
+                output_path(name),
                 // Long and thin: the bar takes the room left.
                 iced::widget::progress_bar(0.0..=1.0, job.fraction())
                     .girth(Length::Fixed(4.0))
@@ -443,15 +439,12 @@ pub(super) fn job_status<'a>(
             .into()
         }
         Some(Ok(path)) => {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
+            let name = path.display().to_string();
             let line = row![
                 text(t!(lang, "replays-export-success"))
                     .size(TEXT_CAPTION)
                     .style(widgets::success_text_style),
-                text(name).size(TEXT_CAPTION),
+                output_path(name),
                 horizontal_space(),
                 widgets::labeled_icon_button(
                     Icon::Play,
@@ -492,8 +485,20 @@ pub(super) fn job_status<'a>(
     }
 }
 
+/// A render's output file, folder and all, on as many lines as it takes
+/// past [`PATH_MAX_W`], so a long path leaves the progress bar and the
+/// buttons beside it their room.
+fn output_path<'a>(path: String) -> Element<'a, Message> {
+    container(text(path).size(TEXT_CAPTION)).max_width(PATH_MAX_W).into()
+}
+
+/// The widest a render's output path runs on one line.
+const PATH_MAX_W: f32 = 360.0;
+
 /// The strip under the preview: the rounds to render (the setup section
-/// first when the recording opens on one), and how long they run.
+/// first when the recording opens on one), and how long they run. The
+/// rounds wrap onto more lines when the preview's pane is narrow, so
+/// they never run into the settings beside it.
 fn range_strip<'a>(
     lang: &'a LanguageIdentifier,
     rounds: &[bool],
@@ -502,22 +507,22 @@ fn range_strip<'a>(
     pending: bool,
     length: Option<u32>,
 ) -> Element<'a, Message> {
-    let mut strip = row![].spacing(8).align_y(Alignment::Center);
+    let mut picks = row![].spacing(8).align_y(Alignment::Center);
     if pending {
         // Where the rounds fall is the match analysis's answer, and it
         // hasn't finished. Say so rather than leaving a gap the user
         // reads as "this replay has one round": rendering right now
         // renders the whole match as a single chapter.
-        strip = strip.push(form_label(t!(lang, "replays-export-rounds-analyzing")));
+        picks = picks.push(form_label(t!(lang, "replays-export-rounds-analyzing")));
     } else if rounds.len() > 1 {
-        strip = strip.push(form_label(t!(lang, "replays-export-rounds")));
+        picks = picks.push(form_label(t!(lang, "replays-export-rounds")));
         for (i, picked) in rounds.iter().enumerate() {
             let section_label = if has_setup && i == 0 {
                 t!(lang, "replays-export-setup")
             } else {
                 format!("{}", i + 1 - has_setup as usize)
             };
-            strip = strip.push(
+            picks = picks.push(
                 iced::widget::checkbox(*picked)
                     .label(section_label)
                     .text_size(TEXT_CAPTION)
@@ -526,7 +531,9 @@ fn range_strip<'a>(
             );
         }
     }
-    strip = strip.push(horizontal_space());
+    let mut strip = row![container(picks.wrap().vertical_spacing(6)).width(Fill)]
+        .spacing(8)
+        .align_y(Alignment::Center);
     if let Some(ticks) = length {
         strip = strip
             .push(form_label(t!(lang, "replays-duration")))
@@ -616,9 +623,9 @@ mod tests {
         let mut state = ReplaysState::default();
         let a = std::path::PathBuf::from("a.sangoreplay");
         state.update_export(ExportMessage::OpenPage(a.clone()), &config);
-        assert!(state.is_page_open(&a));
+        assert_eq!(state.export_page.as_ref(), Some(&a));
         state.update_export(ExportMessage::Back, &config);
-        assert!(!state.is_page_open(&a));
+        assert_eq!(state.export_page, None);
         state.update_export(ExportMessage::ToggleSection(ExportSection::Audio), &config);
         assert!(state.export_closed.contains(&ExportSection::Audio));
         state.update_export(ExportMessage::ToggleSection(ExportSection::Audio), &config);
