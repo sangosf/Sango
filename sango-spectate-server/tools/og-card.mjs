@@ -87,15 +87,16 @@ function heartbeat(fraction, fromLeft, alpha) {
 // Background: the match cards' plain pane colour (no glow at the top).
 svg += `<rect width="${W}" height="${H}" fill="${hex(PANE)}"/>`;
 
-// Constellations: three, staggered corner to corner like Sango's own
-// backdrop (chrome.rs) instead of one per side stacked, at its slot sizes
-// (longer side 0.40, 0.34 and 0.22 of the height) and brightness, each in
-// the middle of a free area clear of the words, the heartbeat traces and
-// the card's edge (shrunk only where the area is smaller). Areas: x0, y0,
-// x1, y1 on the 1200x630 card. `PICKS` is the roll (indices into
+// Constellations: five, as Sango's own backdrop (chrome.rs), spread over
+// the card instead of stacked, at its five slot sizes (longer side 0.40,
+// 0.34, 0.26, 0.24 and 0.22 of the height) and brightness, each in the
+// middle of a free area clear of the words, the heartbeat traces and the
+// card's edge (shrunk only where the area is smaller). Areas: x0, y0, x1,
+// y1 on the 1200x630 card. `PICKS` is the roll (indices into
 // constellations.json, one per area): change it to reroll.
-const AREAS = [[70, 60, 480, 295, 0.40, 1], [975, 300, 1140, 560, 0.34, 0.9], [900, 130, 1130, 260, 0.22, 0.7]];
-const PICKS = (process.env.OG_PICKS ?? "8,1,11").split(",").map(Number);
+const AREAS = [[60, 55, 420, 270, 0.40, 1], [985, 330, 1140, 545, 0.34, 0.9], [250, 300, 425, 420, 0.26, 0.8],
+  [60, 360, 210, 525, 0.24, 0.75], [860, 125, 1130, 280, 0.22, 0.7]];
+const PICKS = (process.env.OG_PICKS ?? "8,1,11,6,3").split(",").map(Number);
 AREAS.forEach(([x0, y0, x1, y1, share, boost], n) => {
   const c = constellations[PICKS[n] % constellations.length];
   const xs = c.stars.map((s) => s[0]), ys = c.stars.map((s) => s[1]);
@@ -107,7 +108,7 @@ AREAS.forEach(([x0, y0, x1, y1, share, boost], n) => {
 });
 heartbeat(0.9, true, 0.15);
 heartbeat(0.12, false, 0.11);
-for (const [x, y, r, a] of [[0.27, 0.14, 12, 0.28], [0.31, 0.22, 7, 0.2], [0.74, 0.86, 11, 0.26], [0.69, 0.79, 6, 0.18], [0.07, 0.50, 7, 0.2], [0.13, 0.70, 9, 0.22]]) {
+for (const [x, y, r, a] of [[0.40, 0.10, 12, 0.28], [0.75, 0.34, 7, 0.2], [0.74, 0.86, 11, 0.26], [0.69, 0.79, 6, 0.18], [0.07, 0.50, 7, 0.2], [0.955, 0.40, 7, 0.2]]) {
   sparkle(W * x, H * y, r, a);
 }
 
