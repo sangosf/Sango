@@ -87,12 +87,22 @@ function heartbeat(fraction, fromLeft, alpha) {
 // Background: the match cards' plain pane colour (no glow at the top).
 svg += `<rect width="${W}" height="${H}" fill="${hex(PANE)}"/>`;
 
-// Decoration on both sides of the centred words, all of it kept a margin
-// inside the card's edge (nothing touches the line). Fixed picks, so the
-// picture is the same every time it's made.
-const slots = [[0.15, 0.30, 0.26, 1, 0], [0.86, 0.28, 0.24, 0.9, 3], [0.12, 0.74, 0.18, 0.75, 6],
-  [0.88, 0.74, 0.20, 0.8, 9]];
-for (const [x, y, size, boost, i] of slots) constellation(constellations[i % constellations.length], W * x, H * y, H * size, boost);
+// Constellations: one in each free area around the logo and the words,
+// as big as the area takes, the inside edges reaching in toward the middle.
+// Areas: x0, y0, x1, y1 on the 1200x630 card, kept clear of the words, the
+// heartbeat traces and the card's edge. `PICKS` is the roll (indices into
+// constellations.json, one per area): change it to reroll.
+const AREAS = [[70, 60, 480, 295], [720, 125, 1130, 300], [60, 315, 225, 515], [975, 320, 1140, 560]];
+const PICKS = (process.env.OG_PICKS ?? "8,11,1,4").split(",").map(Number);
+AREAS.forEach(([x0, y0, x1, y1], n) => {
+  const c = constellations[PICKS[n] % constellations.length];
+  const xs = c.stars.map((s) => s[0]), ys = c.stars.map((s) => s[1]);
+  const cw = Math.max(...xs) - Math.min(...xs), ch = Math.max(...ys) - Math.min(...ys);
+  const size = Math.min((x1 - x0) / cw, (y1 - y0) / ch);
+  const cx = (x0 + x1) / 2 - ((Math.max(...xs) + Math.min(...xs)) / 2) * size;
+  const cy = (y0 + y1) / 2 - ((Math.max(...ys) + Math.min(...ys)) / 2) * size;
+  constellation(c, cx, cy, size, [1, 0.9, 0.75, 0.8][n]);
+});
 heartbeat(0.9, true, 0.15);
 heartbeat(0.12, false, 0.11);
 for (const [x, y, r, a] of [[0.27, 0.14, 12, 0.28], [0.31, 0.22, 7, 0.2], [0.74, 0.86, 11, 0.26], [0.69, 0.79, 6, 0.18], [0.07, 0.50, 7, 0.2], [0.94, 0.52, 7, 0.2]]) {
