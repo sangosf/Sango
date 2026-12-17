@@ -64,8 +64,9 @@ function sparkle(x, y, r, a) {
 function heartbeat(fraction, fromLeft, alpha) {
   const y = H * fraction;
   const amp = H * 0.05;
-  const x = (d) => (fromLeft ? INSET + d : W - INSET - d);
-  let d = W * 0.04;
+  // Runs in from the card's edge, under its edge line, as on the site.
+  const x = (d) => (fromLeft ? d : W - d);
+  let d = INSET + W * 0.04;
   let lift = 0;
   const p = [[x(0), y], [x(d), y]];
   for (const rise of [-1, 2.4, -1.9, 0.5]) {
@@ -83,11 +84,8 @@ function heartbeat(fraction, fromLeft, alpha) {
   circle(end, y, 4.5, alpha * 2.2);
 }
 
-// Background: the pane colour with the backdrop's soft accent wash at the top.
-const top = mix(PANE, ACCENT, 0.06);
-const bottom = mix(PANE, [0, 0, 0], 0.2);
-svg += `<defs><linearGradient id="wash" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${hex(top)}"/><stop offset="0.55" stop-color="${hex(PANE)}"/><stop offset="1" stop-color="${hex(bottom)}"/></linearGradient></defs>`;
-svg += `<rect width="${W}" height="${H}" fill="url(#wash)"/>`;
+// Background: the match cards' plain pane colour (no glow at the top).
+svg += `<rect width="${W}" height="${H}" fill="${hex(PANE)}"/>`;
 
 // Decoration on both sides of the centred words, all of it kept a margin
 // inside the card's edge (nothing touches the line). Fixed picks, so the
