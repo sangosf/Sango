@@ -156,16 +156,18 @@ function shrinkLogo(n) {
 const logo = shrinkLogo(logoPx);
 
 // Centre the block (logo ink top to the words' ink bottom) on the card.
-const GAP = 34;
+// The site's hero (2026-12-17 measure): 18.4 px of air between the logo's
+// ink and the 56 px wordmark's ink, a third of its size.
+const GAP = (104 * 18.4) / 56;
 const inkH = (LOGO * (ICON_INK.bottom - ICON_INK.top)) / ICON_INK.size;
-const blockH = inkH + GAP + (wordsBox.y + wordsBox.height);
+const blockH = inkH + GAP + wordsBox.height;
 const blockTop = (H - blockH) / 2;
 // Whole output pixels for the logo's box.
 const logoTop = Math.round((blockTop - (LOGO * ICON_INK.top) / ICON_INK.size) / k) * k;
 const inkMid = (LOGO * (ICON_INK.left + ICON_INK.right)) / 2 / ICON_INK.size;
 const logoLeft = Math.round((mid - inkMid) / k) * k;
 svg += `<image href="data:image/png;base64,${logo}" x="${logoLeft}" y="${logoTop}" width="${logoPx * k}" height="${logoPx * k}" image-rendering="optimizeSpeed"/>`;
-svg += words(blockTop + inkH + GAP);
+svg += words(blockTop + inkH + GAP - wordsBox.y);
 
 const doc = `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="0 0 ${W} ${H}">` +
   (round ? "" : `<rect width="${W}" height="${H}" fill="${hex(PANE)}"/>`) +
