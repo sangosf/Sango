@@ -188,7 +188,7 @@ const ACCENT = parseInt(THEME.slice(1), 16);
 /// (the relay decides what is public). `portraitsDir` holds the game art
 /// (never in the repo: made from the user's own ROM): the Noise portraits
 /// and the banner's parts; `iconPath` Sango's own icon.
-export function makePages({ baseUrl, portraitsDir, shotsDir = null, iconPath, lookup, lookupFinished = () => null, lookupList = () => [] }) {
+export function makePages({ baseUrl, portraitsDir, shotsDir = null, ogCardPath = null, iconPath, lookup, lookupFinished = () => null, lookupList = () => [] }) {
   baseUrl = baseUrl.replace(/\/+$/, "");
   // The page previews' made-up matches (samples.mjs), found by their own
   // codes before the real ones.
@@ -812,12 +812,21 @@ document.getElementById("make").onclick = async () => {
     // Other apps drop line breaks (WhatsApp): one line each there.
     const flat = (s) => s.replace(/\s*\n\s*/g, " ");
     let out = `<meta property="og:title" content="${esc(title)}">\n<meta property="og:description" content="${esc(`${flat(e.bold)} - ${flat(e.line)}`)}">`;
-    if (embedLogoUrl) out += `\n<meta property="og:image" content="${esc(embedLogoUrl)}">`;
+    // The big picture (tools/og-card.mjs, 2026-12-17) under the words, as
+    // Tango's page shows its own; the address carries the file's time so
+    // a new picture is fetched again. None made: the logo.
+    const card = ogCardPath && existsSync(ogCardPath)
+      ? `${baseUrl}/og-card.png?v=${Math.floor(statSync(ogCardPath).mtimeMs).toString(36)}` : null;
+    if (card) out += `\n<meta property="og:image" content="${esc(card)}">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta name="twitter:card" content="summary_large_image">`;
+    else if (embedLogoUrl) out += `\n<meta property="og:image" content="${esc(embedLogoUrl)}">`;
     const lines = (s) => s.split("\n").map(md).join("\n");
     const text = { type: 10, content: `# ${title}\n**${lines(e.bold)}**\n${lines(e.line)}` };
-    const header = embedLogoUrl ? { type: 9, components: [text], accessory: { type: 11, media: { url: embedLogoUrl }, description: "Sango" } } : text;
+    // With the picture the logo is in it: the words alone, then the picture.
+    const parts = card
+      ? [text, { type: 12, items: [{ media: { url: card }, description: "Sango" }] }]
+      : [embedLogoUrl ? { type: 9, components: [text], accessory: { type: 11, media: { url: embedLogoUrl }, description: "Sango" } } : text];
     const button = { type: 2, style: 5, url: e.button.url, label: e.button.label, emoji: { name: e.button.emoji } };
-    const json = JSON.stringify({ component: { type: 17, accent_color: ACCENT, components: [header, { type: 1, components: [button] }] } })
+    const json = JSON.stringify({ component: { type: 17, accent_color: ACCENT, components: [...parts, { type: 1, components: [button] }] } })
       .replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
     if (Buffer.byteLength(json) <= COMPONENT_EMBED_MAX_BYTES) out += `\n<script id="discord:component-embed" type="application/json">${json}</script>`;
     return out;
@@ -1011,6 +1020,10 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
         "X-Content-Type-Options": "nosniff",
       });
       res.end(head ? undefined : png);
+      return;
+    }
+    if (path === "/og-card.png") {
+      if (!ogCardPath || !sendFile(res, head, ogCardPath, "image/png")) notFound(res, head);
       return;
     }
     const shot = /^\/shots\/([a-z]+-\d{1,2}-\d{3,4}\.webp)$/.exec(path);

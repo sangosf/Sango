@@ -1089,6 +1089,9 @@ const pages = makePages({
   // Screenshots of the app for the main page (game art in them: never
   // committed), copied by `deploy.sh --shots`; none there: placeholders.
   shotsDir: process.env.SPECTATE_SHOTS ?? here("./shots"),
+  // The main page's link preview picture (tools/og-card.mjs; deploy.sh
+  // makes it). None: the preview shows the logo instead.
+  ogCardPath: here("./og-card.png"),
   // Deployed next to server.mjs; in the repo, Sango's own.
   iconPath: process.env.SPECTATE_ICON ?? (existsSync(here("./icon.png")) ? here("./icon.png") : here("../sango/src/icon.png")),
   lookup: publicMatch,

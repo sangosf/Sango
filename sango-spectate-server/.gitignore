@@ -4,3 +4,5 @@ portraits/
 # Screenshots of the app (game art in them): never committed,
 # deployed with deploy.sh --shots.
 shots/
+# Made by tools/og-card.mjs (deploy.sh makes it again each time).
+og-card.png
