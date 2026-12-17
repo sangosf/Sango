@@ -11,10 +11,12 @@
 export default (kit) => {
   const { esc, icons, iconUrl, baseUrl } = kit;
   const shots = kit.shots ?? (() => []);
-  // Where Sango is published: the repository, its newest release (the
-  // installer is on that page) and that release's version.
+  // Where Sango is published: the repository, the newest release's
+  // installer (win/build.sh names it the same in every release, so
+  // GitHub's latest/download address always gets the newest one) and
+  // that release's version.
   const SOURCE_URL = "https://github.com/sangosf/sango";
-  const DOWNLOAD_URL = `${SOURCE_URL}/releases/latest`;
+  const DOWNLOAD_URL = `${SOURCE_URL}/releases/latest/download/sango-x86_64-windows.exe`;
   const VERSION = "0.9.7";
   const make = icons.icon ?? ((paths) => `<svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`);
 
