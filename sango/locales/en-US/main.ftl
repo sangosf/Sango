@@ -1027,6 +1027,6 @@ make-patch-readme = README
 make-patch-readme-hint = Shown on the package's page in the Mods and Patches tab. Markdown.
 make-patch-changelog = Changes in this version
 make-patch-changelog-hint = What this version changed. It shows once to a player who picks it after an older version. Markdown.
-package-note-changes = What's new in { $title } { $version }
+package-note-changes = { $title } { $version } Changelog
 package-note-dont-show = Don't show again
 package-note-ok = OK

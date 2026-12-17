@@ -169,7 +169,7 @@ impl App {
         } else {
             note.title.clone()
         };
-        let icon = if note.changes { Icon::Sparkles } else { Icon::BookOpen };
+        let icon = if note.changes { Icon::RefreshCw } else { Icon::BookOpen };
         let header = row![
             icon.widget().size(TEXT_HEADING),
             text(heading).size(TEXT_HEADING).width(Fill),
