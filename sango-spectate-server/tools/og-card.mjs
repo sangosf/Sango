@@ -10,6 +10,7 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { encodePng } from "../banner.mjs";
 
 const here = (p) => fileURLToPath(new URL(`../${p}`, import.meta.url));
 const { Resvg } = createRequire(import.meta.url)("@resvg/resvg-js");
@@ -101,26 +102,77 @@ for (const [x, y, r, a] of [[0.27, 0.14, 12, 0.28], [0.31, 0.22, 7, 0.2], [0.74,
 }
 
 // The site's own hero: the logo above the name and the tagline, centred.
-const LOGO = 190;
-svg += `<image href="data:image/png;base64,${icon}" x="${(W - LOGO) / 2}" y="70" width="${LOGO}" height="${LOGO}"/>`;
-const mid = W / 2;
-svg += `<text x="${mid}" y="368" text-anchor="middle" font-family="Noto Sans" font-size="104" fill="rgb(${ACCENT})">Sango</text>`;
-svg += `<text x="${mid}" y="450" text-anchor="middle" font-family="Noto Sans" font-size="40" fill="${TEXT}">A rollback netcode solution for the</text>`;
-svg += `<text x="${mid}" y="502" text-anchor="middle" font-family="Noto Sans" font-size="40" fill="${TEXT}">Mega Man Star Force series of games.</text>`;
-
 const outW = Number(process.argv[3] ?? W);
 const outH = Math.round((outW * H) / W);
 const round = process.argv[4] === "round";
 const k = W / outW;
 const corner = 8 * k;
 const line = 1.25 * k;
-// Everything inside the card's rounded shape, then its edge line.
+const fontOpts = { font: { fontFiles: [`${fontsDir}NotoSans-Regular.ttf`], loadSystemFonts: false, defaultFontFamily: "Noto Sans" } };
+
+// The words, laid out from y 0; their ink box measured so the block of
+// logo and words can be centred on what shows, not on the boxes.
+const mid = W / 2;
+const words = (dy) =>
+  `<text x="${mid}" y="${dy + 108}" text-anchor="middle" font-family="Noto Sans" font-size="104" fill="rgb(${ACCENT})">Sango</text>` +
+  `<text x="${mid}" y="${dy + 190}" text-anchor="middle" font-family="Noto Sans" font-size="40" fill="${TEXT}">A rollback netcode solution for the</text>` +
+  `<text x="${mid}" y="${dy + 242}" text-anchor="middle" font-family="Noto Sans" font-size="40" fill="${TEXT}">Mega Man Star Force series of games.</text>`;
+const wordsBox = new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${words(0)}</svg>`, fontOpts).getBBox();
+
+// The logo, shrunk here (area average in linear light) to exactly the
+// pixels it covers and put on whole pixels, so nothing resamples it again
+// and its edges stay smooth.
+const ICON_INK = { top: 14, bottom: 498, left: 48, right: 463, size: 512 };
+const LOGO = 190;
+const logoPx = Math.round(LOGO / k);
+const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+const srgb = (l) => Math.round(255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055));
+function shrinkLogo(n) {
+  const src = new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${ICON_INK.size}" height="${ICON_INK.size}"><image href="data:image/png;base64,${icon}" width="${ICON_INK.size}" height="${ICON_INK.size}"/></svg>`).render();
+  const S = src.width;
+  const p = src.pixels;
+  const out = Buffer.alloc(n * n * 4);
+  const f = S / n;
+  const spans = (o) => {
+    const a = o * f, b = a + f, list = [];
+    for (let i = Math.floor(a); i < Math.ceil(b); i++) list.push([i, Math.min(b, i + 1) - Math.max(a, i)]);
+    return list;
+  };
+  for (let oy = 0; oy < n; oy++) {
+    const ys = spans(oy);
+    for (let ox = 0; ox < n; ox++) {
+      let r = 0, g = 0, b = 0, a = 0, wsum = 0;
+      for (const [sy, wy] of ys) for (const [sx, wx] of spans(ox)) {
+        const w = wx * wy, q = (sy * S + sx) * 4, al = p[q + 3] / 255;
+        r += lin(p[q]) * al * w; g += lin(p[q + 1]) * al * w; b += lin(p[q + 2]) * al * w; a += al * w; wsum += w;
+      }
+      const o = (oy * n + ox) * 4;
+      if (a > 0) { out[o] = srgb(r / a); out[o + 1] = srgb(g / a); out[o + 2] = srgb(b / a); }
+      out[o + 3] = Math.round((255 * a) / wsum);
+    }
+  }
+  return encodePng(n, n, out).toString("base64");
+}
+const logo = shrinkLogo(logoPx);
+
+// Centre the block (logo ink top to the words' ink bottom) on the card.
+const GAP = 34;
+const inkH = (LOGO * (ICON_INK.bottom - ICON_INK.top)) / ICON_INK.size;
+const blockH = inkH + GAP + (wordsBox.y + wordsBox.height);
+const blockTop = (H - blockH) / 2;
+// Whole output pixels for the logo's box.
+const logoTop = Math.round((blockTop - (LOGO * ICON_INK.top) / ICON_INK.size) / k) * k;
+const inkMid = (LOGO * (ICON_INK.left + ICON_INK.right)) / 2 / ICON_INK.size;
+const logoLeft = Math.round((mid - inkMid) / k) * k;
+svg += `<image href="data:image/png;base64,${logo}" x="${logoLeft}" y="${logoTop}" width="${logoPx * k}" height="${logoPx * k}" image-rendering="optimizeSpeed"/>`;
+svg += words(blockTop + inkH + GAP);
+
 const doc = `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="0 0 ${W} ${H}">` +
   (round ? "" : `<rect width="${W}" height="${H}" fill="${hex(PANE)}"/>`) +
   `<defs><clipPath id="card"><rect width="${W}" height="${H}" rx="${corner}"/></clipPath></defs>` +
   `<g clip-path="url(#card)">${svg}</g>` +
   `<rect x="${line / 2}" y="${line / 2}" width="${W - line}" height="${H - line}" rx="${corner - line / 2}" fill="none" stroke="rgb(${ACCENT})" stroke-opacity="0.2" stroke-width="${line}"/></svg>`;
-const png = new Resvg(doc, { font: { fontFiles: [`${fontsDir}NotoSans-Regular.ttf`], loadSystemFonts: false, defaultFontFamily: "Noto Sans" } }).render().asPng();
+const png = new Resvg(doc, fontOpts).render().asPng();
 const out = process.argv[2] ?? here("og-card.png");
 writeFileSync(out, png);
 console.log(out, png.length);
