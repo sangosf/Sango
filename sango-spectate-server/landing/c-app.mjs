@@ -84,6 +84,9 @@ export default (kit) => {
     },
     {
       id: "mods", tab: "Mods and Patches", icon: PUZZLE, title: "Mods and Patches",
+      // The owner's mods and patches screenshots (2026-12-17).
+      shots: shots("mods"),
+      shotNames: ["Picking patches", "Patches shown before a match"],
       points: [
         "Pick one Mod plus any Patches for a match.",
         "Both players get them automatically.",
