@@ -116,6 +116,8 @@ pub(super) fn replay_detail<'a>(
     state: &'a ReplaysState,
     scanners: &'a Catalog,
     netplay_active: bool,
+    // Netplay holds renders back (see `export::netplay_blocks_export`).
+    export_blocked: bool,
     streamer_mode: bool,
     downloads: &'a crate::library::download::Downloads,
     // The replay list, handed in while the build view is widened: the
@@ -528,6 +530,7 @@ pub(super) fn replay_detail<'a>(
                 player == r.local_player_index as usize,
             )
         }),
+        export_blocked,
     );
     // Swallow presses on unused parts of the panel so they do not hit
     // the click-away layer. Child controls capture their own presses.

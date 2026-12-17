@@ -149,6 +149,9 @@ impl App {
                 copy_image_to_clipboard(img);
                 iced::Task::none()
             }
+            // The popover's button is already off during netplay; this is
+            // for a click that lands as the lobby opens.
+            E::OpenExportSaveDialog { .. } if self.export_blocked() => iced::Task::none(),
             E::OpenExportSaveDialog {
                 replay: replay_path,
                 raw_output,
@@ -355,6 +358,11 @@ impl App {
                 result: Err(error),
             }))
         };
+
+        // The file dialog was open while netplay started.
+        if self.export_blocked() {
+            return failed(replay_path, ExportError::Netplay);
+        }
 
         // Decode just enough of the replay to get both sides' game
         // registrations + raw ROM bytes. Failures show up as a
@@ -677,6 +685,15 @@ impl App {
         iced::Task::stream(stream)
     }
 
+    /// Netplay holds a new render back: connecting, the lobby, or a
+    /// match running (see [`tabs::replays::netplay_blocks_export`]).
+    fn export_blocked(&self) -> bool {
+        tabs::replays::netplay_blocks_export(
+            &self.netplay.phase,
+            self.session.active_as::<session::pvp::PvpSession>().is_some(),
+        )
+    }
+
     /// Ask where to write a clip the playing session captured, then start
     /// its export. Export jobs are owned by the Replays tab.
     pub(super) fn export_replay_clip(
@@ -685,6 +702,16 @@ impl App {
         clip: crate::replay_render::Clip,
         swap_sides: bool,
     ) -> iced::Task<Message> {
+        // Said through the clip strip's failed-job line, which is where
+        // the player is looking.
+        if self.export_blocked() {
+            return iced::Task::done(Message::Replays(tabs::replays::Message::Export(
+                tabs::replays::ExportMessage::Finished {
+                    replay: path,
+                    result: Err(tabs::replays::ExportError::Netplay),
+                },
+            )));
+        }
         let raw_output = self.replays.export_settings.scale == 0;
         let replay_for_msg = path.clone();
         let clip_label = crate::t!(&self.config.language, "playback-clip-tools");

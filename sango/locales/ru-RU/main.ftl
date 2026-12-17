@@ -506,6 +506,7 @@ replays-export-size-range = Каждая сторона должна быть о
 replays-hp-graph-hide = Скрыть карты и график HP
 replays-hp-graph-show = Показать график HP карт
 replays-export-no-rounds = Нет выбранных раундов для экспорта
+replays-export-netplay = Недоступно во время сетевой игры
 replays-export-size = Размер видео
 replays-export-input-display = Отображение ввода
 replays-export-input-players-both = Оба игрока

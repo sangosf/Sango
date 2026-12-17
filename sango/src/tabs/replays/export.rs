@@ -37,7 +37,8 @@ pub enum ExportMessage {
     },
     /// Export task completed. Carries the output path on success or an
     /// error description on failure. Same replay-scoping as
-    /// [`Progress`](Self::Progress).
+    /// [`Progress`](Self::Progress). Only a success has written the
+    /// picked file; a failure leaves it as it was.
     Finished {
         replay: std::path::PathBuf,
         result: Result<std::path::PathBuf, ExportError>,
@@ -48,8 +49,9 @@ pub enum ExportMessage {
     Dismiss(std::path::PathBuf),
     /// User clicked Cancel while an export is in flight. Calls `kill()`
     /// on the job's canceller; the export thread sees it next tick (or
-    /// via its in-flight ffmpeg pipe failing) and returns, leaving a
-    /// partial WebM on disk.
+    /// via its in-flight ffmpeg pipe failing) and returns, deleting the
+    /// unfinished `.part` file it was writing (see
+    /// [`crate::replay_render`]). The picked file is left as it was.
     Cancel(std::path::PathBuf),
     /// Open the rendered video with the OS's default handler.
     OpenFile(std::path::PathBuf),
@@ -342,6 +344,9 @@ pub enum ExportError {
     Prepare(std::sync::Arc<anyhow::Error>),
     /// A whole-replay export whose round mask selects nothing.
     NoRoundsSelected,
+    /// Netplay started between asking for the file and starting the
+    /// render (see [`netplay_blocks_export`]).
+    Netplay,
     /// The render failed, or was cancelled.
     Render(std::sync::Arc<crate::replay_render::RenderError>),
 }
@@ -354,9 +359,26 @@ impl ExportError {
         match self {
             Self::Prepare(e) => format!("{e}"),
             Self::NoRoundsSelected => t!(lang, "replays-export-no-rounds"),
+            Self::Netplay => t!(lang, "replays-export-netplay"),
             Self::Render(e) => format!("{e}"),
         }
     }
+}
+
+/// Whether netplay holds back starting a render (the Render popover's
+/// Save button and the player's Export clip): from connecting, through
+/// the lobby, to the match itself (`match_running`, a PvP session). A
+/// render is long, heavy work that would compete with the match for the
+/// CPU. A failed attempt isn't netplay any more, so unlike Watch it
+/// doesn't block. A render already running when a match starts is left
+/// to finish, at the lowered priority its thread runs at.
+pub fn netplay_blocks_export(phase: &crate::netplay::Phase, match_running: bool) -> bool {
+    use crate::netplay::Phase;
+    match_running
+        || match phase {
+            Phase::Connecting { .. } | Phase::Negotiating { .. } | Phase::Lobby { .. } => true,
+            Phase::Idle | Phase::Failed { .. } => false,
+        }
 }
 
 /// Export status for a single replay. `result` flips to `Some`
@@ -979,6 +1001,9 @@ pub(super) fn export_popover<'a>(
     // The replay's players by player number, named as the viewer's
     // input display menu names them (see [`player_label`]).
     player_labels: [String; 2],
+    // Netplay is on, so a render can't start (see
+    // [`netplay_blocks_export`]).
+    netplay_blocked: bool,
 ) -> Element<'a, Message> {
     // In-flight + finished states wrap a tighter body — render
     // them first so the rest of the fn deals only with the form.
@@ -994,7 +1019,7 @@ pub(super) fn export_popover<'a>(
                 let cancel_requested = job.canceller.is_cancelled();
                 // Disabled (None on_press) once the user has clicked
                 // cancel — the encoder thread still has to wind down
-                // its current tick + flush the partial WebM, and we
+                // its current tick + delete its unfinished file, and we
                 // don't want a second click queueing anything.
                 let cancel_button = widgets::icon_button_styled(
                     Icon::X,
@@ -1093,9 +1118,10 @@ pub(super) fn export_popover<'a>(
         |scale| Message::Export(ExportMessage::SetScale(scale)),
         None,
     );
-    // Save As… commits the form. Disabled when nothing is selected.
+    // Save As… commits the form. Disabled when nothing is selected, and
+    // during netplay, with a tooltip saying why (the label can't).
     let any_round = selected_rounds.is_empty() || selected_rounds.iter().any(|b| *b);
-    let can_start = any_round;
+    let can_start = any_round && !netplay_blocked;
     let save_as_btn: Element<'a, Message> = if can_start {
         widgets::labeled_icon_button(
             Icon::Upload,
@@ -1112,6 +1138,17 @@ pub(super) fn export_popover<'a>(
             [4.0, 10.0],
             widgets::flat,
         )
+    };
+    let save_as_btn: Element<'a, Message> = if netplay_blocked {
+        iced::widget::tooltip(
+            save_as_btn,
+            widgets::tooltip_bubble(t!(lang, "replays-export-netplay")),
+            iced::widget::tooltip::Position::Top,
+        )
+        .gap(4)
+        .into()
+    } else {
+        save_as_btn
     };
     let speedup_chk = iced::widget::checkbox(settings.custom_screen_speedup)
         .label(t!(lang, "replays-export-custom-screen-speedup"))
@@ -1164,4 +1201,35 @@ pub(super) fn export_popover<'a>(
     body = body.push(row![horizontal_space(), save_as_btn].align_y(Alignment::Center));
 
     popover_shell(lang, replay_path, true, body.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::netplay::{LinkIdent, Phase};
+
+    /// Connecting, the lobby and a running match all hold renders back;
+    /// no netplay, or a failed attempt, doesn't.
+    #[test]
+    fn netplay_blocks_export_from_connecting_to_the_match() {
+        let ident = || LinkIdent::Matchmaking("code".into());
+        assert!(!netplay_blocks_export(&Phase::Idle, false));
+        assert!(!netplay_blocks_export(
+            &Phase::Failed {
+                error: crate::netplay::Error::PeerDisconnected
+            },
+            false
+        ));
+        assert!(netplay_blocks_export(
+            &Phase::Connecting {
+                ident: ident(),
+                waiting_for_opponent: true
+            },
+            false
+        ));
+        assert!(netplay_blocks_export(&Phase::Negotiating { ident: ident() }, false));
+        assert!(netplay_blocks_export(&Phase::Lobby { ident: ident() }, false));
+        // The lobby goes back to Idle once the match is handed over.
+        assert!(netplay_blocks_export(&Phase::Idle, true));
+    }
 }

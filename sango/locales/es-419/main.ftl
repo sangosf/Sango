@@ -503,6 +503,7 @@ replays-export-size-range = Cada lado debe estar entre { $min } y { $max }
 replays-hp-graph-hide = Ocultar cartas y gráfico de HP
 replays-hp-graph-show = Mostrar gráfico de HP de cartas
 replays-export-no-rounds = No se seleccionaron rondas para exportar
+replays-export-netplay = No disponible durante el netplay
 replays-export-size = Tamaño del video
 replays-export-input-display = Visualización de entrada
 replays-export-input-players-both = Ambos jugadores

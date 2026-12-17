@@ -503,6 +503,7 @@ replays-export-size-range = Jede Seite muss zwischen { $min } und { $max } liege
 replays-hp-graph-hide = Karten und HP-Grafik verstecken
 replays-hp-graph-show = Karten und HP-Grafik zeigen
 replays-export-no-rounds = Keine Runden ausgewählt für den Export
+replays-export-netplay = Während Netplay nicht verfügbar
 replays-export-size = Video-Größe
 replays-export-input-display = Eingabeanzeige
 replays-export-input-players-both = Beide Spieler

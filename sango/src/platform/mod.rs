@@ -43,6 +43,25 @@ pub fn raise_priority() {
     }
 }
 
+/// Run the calling thread below the rest of Sango (Windows): for work
+/// that can take as long as it likes, like a replay export, which would
+/// otherwise compete at [`raise_priority`]'s High with a match started
+/// while it runs. Below normal within a High process still sits above
+/// ordinary programs, so a render on an idle machine is no slower. The
+/// ffmpeg encoders the export starts are separate processes, which
+/// Windows starts at Normal, already under Sango's High.
+pub fn lower_current_thread_priority() {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+        // SAFETY: the pseudo-handle for this thread; nothing to close.
+        let ok = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
+        if ok == 0 {
+            log::warn!("thread priority: could not set below normal: {}", std::io::Error::last_os_error());
+        }
+    }
+}
+
 /// The primary monitor's resolution in physical pixels (what fullscreen
 /// covers), where the platform tells.
 pub fn primary_monitor_size() -> Option<(u32, u32)> {

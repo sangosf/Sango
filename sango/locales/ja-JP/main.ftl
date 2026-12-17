@@ -499,6 +499,7 @@ replays-export-size-range = 各プレイヤーは { $min } から { $max } ま�
 replays-hp-graph-hide = カードとHPグラフを非表示
 replays-hp-graph-show = カードとHPグラフを表示
 replays-export-no-rounds = エクスポートするラウンドが選択されていません
+replays-export-netplay = ネットプレイ中は使用できません
 replays-export-size = 動画サイズ
 replays-export-input-display = 入力表示
 replays-export-input-players-both = 両プレイヤー

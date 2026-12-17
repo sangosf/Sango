@@ -491,6 +491,7 @@ replays-export-size-range = Mỗi bên phải nằm trong khoảng { $min } đ�
 replays-hp-graph-hide = Ẩn Thẻ và biểu đồ HP
 replays-hp-graph-show = Hiển thị biểu đồ HP và Thẻ
 replays-export-no-rounds = Không có vòng đấu nào được chọn để xuất
+replays-export-netplay = Không khả dụng khi đang chơi netplay
 replays-export-size = Kích thước video
 replays-export-input-display = Hiển thị màn hình đầu vào
 replays-export-input-players-both = Cả hai người chơi

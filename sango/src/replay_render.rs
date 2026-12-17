@@ -51,6 +51,15 @@ pub enum RenderError {
     Render(#[from] Error),
     #[error("spawn replay-export thread: {0}")]
     Spawn(std::io::Error),
+    /// The video was rendered in full but couldn't be moved over the
+    /// picked file (an old export still open in a player, say). The
+    /// finished video is left at `part` so the render isn't lost.
+    #[error("could not replace {}: {source} (the finished video was left at {})", dest.display(), part.display())]
+    Finish {
+        part: std::path::PathBuf,
+        dest: std::path::PathBuf,
+        source: std::io::Error,
+    },
     /// The render thread went away without reporting (it panicked).
     #[error("export task ended without result")]
     NoResult,
@@ -124,9 +133,10 @@ pub fn spawn(
                 custom_screen_speedup,
                 keep_pitch,
             };
-            let result = render(request, &output_path, &canceller, cb)
-                .map(|()| output_path)
-                .map_err(RenderError::Render);
+            // Below the app's own threads, so a render left running when
+            // a match starts can't make its ticks late.
+            crate::platform::lower_current_thread_priority();
+            let result = render(request, &output_path, &canceller, cb).map(|()| output_path);
             *done_thread.lock().unwrap() = Some(result);
             // Closing the channel here is what tells the stream to read
             // `done` — which is now safely set above.
@@ -145,15 +155,19 @@ pub fn spawn(
 /// Render `request` to `output_path`, reporting `(completed, total)`
 /// ticks through `progress_callback`. Fully synchronous; [`spawn`] runs
 /// it on a thread of its own.
+///
+/// The video is written to [`part_path`] beside the picked file and only
+/// renamed over it once it is complete: a cancelled or failed render
+/// leaves nothing behind, and an older export under the same name stays
+/// intact until the new one is ready to take its place.
 fn render(
     request: Request<'_>,
     output_path: &std::path::Path,
     canceller: &Canceller,
     progress_callback: impl Fn(usize, usize),
-) -> Result<(), Error> {
-    // The finished file comes back at the end; the caller only wanted
-    // it written.
-    sango_replay_renderer::render(
+) -> Result<(), RenderError> {
+    let part = PartFile::new(part_path(output_path));
+    let file = sango_replay_renderer::render(
         request,
         || {
             // Opened for reading as well: a faststart MP4 relocates its
@@ -163,10 +177,116 @@ fn render(
                 .write(true)
                 .create(true)
                 .truncate(true)
-                .open(output_path)?)
+                .open(&part.path)?)
         },
         canceller,
         progress_callback,
-    )
-    .map(|_file| ())
+    )?;
+    // Closed before the rename: Windows won't move a file that is open.
+    drop(file);
+    part.finish(output_path)
+}
+
+/// Where a render writes before it is finished: the picked file's name
+/// with `.part` added ("match.mp4" -> "match.mp4.part"), in the same
+/// folder so the final rename never has to copy across drives. The
+/// container is assembled in Rust rather than by ffmpeg, so nothing
+/// picks the format from this name.
+fn part_path(output_path: &std::path::Path) -> std::path::PathBuf {
+    let mut name = output_path.file_name().unwrap_or_default().to_os_string();
+    name.push(".part");
+    output_path.with_file_name(name)
+}
+
+/// A render's in-progress file. Deleted when dropped — a cancel, a
+/// failure, even a panic on the render thread — unless [`finish`]
+/// moved it into place.
+///
+/// [`finish`]: PartFile::finish
+struct PartFile {
+    path: std::path::PathBuf,
+    keep: bool,
+}
+
+impl PartFile {
+    fn new(path: std::path::PathBuf) -> Self {
+        Self { path, keep: false }
+    }
+
+    /// Move the finished file over `dest`, replacing an older export
+    /// there. When that fails the finished video is kept where it is, and
+    /// the error says where.
+    fn finish(mut self, dest: &std::path::Path) -> Result<(), RenderError> {
+        self.keep = true;
+        std::fs::rename(&self.path, dest).map_err(|source| RenderError::Finish {
+            part: self.path.clone(),
+            dest: dest.to_path_buf(),
+            source,
+        })
+    }
+}
+
+impl Drop for PartFile {
+    fn drop(&mut self) {
+        if self.keep {
+            return;
+        }
+        match std::fs::remove_file(&self.path) {
+            Ok(()) => {}
+            // Never created: the render failed before opening it.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => log::warn!("replay export: could not delete {}: {e}", self.path.display()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn part_path_adds_part_to_the_whole_name() {
+        let dir = std::path::Path::new("videos");
+        assert_eq!(part_path(&dir.join("match.mp4")), dir.join("match.mp4.part"));
+        assert_eq!(part_path(&dir.join("raw.mkv")), dir.join("raw.mkv.part"));
+    }
+
+    fn scratch_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sango-part-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A render that ends early (cancel, failure) deletes its part file
+    /// and leaves an older export under the same name as it was.
+    #[test]
+    fn dropped_part_file_is_deleted_and_old_export_kept() {
+        let dir = scratch_dir("drop");
+        let dest = dir.join("match.mp4");
+        std::fs::write(&dest, b"old").unwrap();
+        let part = PartFile::new(part_path(&dest));
+        std::fs::write(&part.path, b"half").unwrap();
+        let part_file = part.path.clone();
+        drop(part);
+        assert!(!part_file.exists());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"old");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A finished render replaces the older export and leaves no part
+    /// file.
+    #[test]
+    fn finished_part_file_replaces_old_export() {
+        let dir = scratch_dir("finish");
+        let dest = dir.join("match.mp4");
+        std::fs::write(&dest, b"old").unwrap();
+        let part = PartFile::new(part_path(&dest));
+        std::fs::write(&part.path, b"new").unwrap();
+        let part_file = part.path.clone();
+        part.finish(&dest).unwrap();
+        assert!(!part_file.exists());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

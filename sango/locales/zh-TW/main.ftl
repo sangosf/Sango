@@ -498,6 +498,7 @@ replays-export-size-range = 每方必須在 { $min } 到 { $max } 之間
 replays-hp-graph-hide = 隱藏卡片與 HP 圖表
 replays-hp-graph-show = 顯示卡片與 HP 圖表
 replays-export-no-rounds = 未選擇任何回合進行匯出
+replays-export-netplay = 連線對戰期間無法使用
 replays-export-size = 影片尺寸
 replays-export-input-display = 輸入顯示
 replays-export-input-players-both = 雙方玩家

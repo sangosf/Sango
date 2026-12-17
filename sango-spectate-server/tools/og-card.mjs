@@ -15,6 +15,8 @@ const here = (p) => fileURLToPath(new URL(`../${p}`, import.meta.url));
 const { Resvg } = createRequire(import.meta.url)("@resvg/resvg-js");
 
 const W = 1200;
+// How far inside the edge the decoration stays.
+const INSET = 40;
 const H = 630;
 const ACCENT = [230, 180, 34];
 const PANE = [0x1b, 0x1d, 0x1c];
@@ -61,7 +63,7 @@ function sparkle(x, y, r, a) {
 function heartbeat(fraction, fromLeft, alpha) {
   const y = H * fraction;
   const amp = H * 0.05;
-  const x = (d) => (fromLeft ? d : W - d);
+  const x = (d) => (fromLeft ? INSET + d : W - INSET - d);
   let d = W * 0.04;
   let lift = 0;
   const p = [[x(0), y], [x(d), y]];
@@ -86,25 +88,25 @@ const bottom = mix(PANE, [0, 0, 0], 0.2);
 svg += `<defs><linearGradient id="wash" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${hex(top)}"/><stop offset="0.55" stop-color="${hex(PANE)}"/><stop offset="1" stop-color="${hex(bottom)}"/></linearGradient></defs>`;
 svg += `<rect width="${W}" height="${H}" fill="url(#wash)"/>`;
 
-// Five constellations kept clear of the logo and the words (fixed picks,
-// so the picture is the same every time it's made).
-const slots = [[0.84, 0.17, 0.30, 1, 0], [0.62, 0.92, 0.16, 0.8, 3], [0.09, 0.13, 0.20, 0.7, 6],
-  [0.93, 0.87, 0.18, 0.8, 9], [0.47, 0.10, 0.14, 0.6, 11]];
+// Decoration on both sides of the centred words, all of it kept a margin
+// inside the card's edge (nothing touches the line). Fixed picks, so the
+// picture is the same every time it's made.
+const slots = [[0.15, 0.30, 0.26, 1, 0], [0.86, 0.28, 0.24, 0.9, 3], [0.12, 0.74, 0.18, 0.75, 6],
+  [0.88, 0.74, 0.20, 0.8, 9]];
 for (const [x, y, size, boost, i] of slots) constellation(constellations[i % constellations.length], W * x, H * y, H * size, boost);
 heartbeat(0.9, true, 0.15);
-heartbeat(0.1, false, 0.11);
-for (const [x, y, r, a] of [[0.72, 0.10, 14, 0.30], [0.76, 0.19, 8, 0.22], [0.08, 0.80, 12, 0.26], [0.13, 0.88, 6, 0.18], [0.40, 0.88, 6, 0.18], [0.97, 0.52, 7, 0.2]]) {
+heartbeat(0.12, false, 0.11);
+for (const [x, y, r, a] of [[0.27, 0.14, 12, 0.28], [0.31, 0.22, 7, 0.2], [0.74, 0.86, 11, 0.26], [0.69, 0.79, 6, 0.18], [0.07, 0.50, 7, 0.2], [0.94, 0.52, 7, 0.2]]) {
   sparkle(W * x, H * y, r, a);
 }
 
-
-// Logo left, words right (Tango's layout).
-const LOGO = 300;
-svg += `<image href="data:image/png;base64,${icon}" x="${85}" y="${(H - LOGO) / 2}" width="${LOGO}" height="${LOGO}"/>`;
-const tx = 450;
-svg += `<text x="${tx}" y="305" font-family="Noto Sans" font-size="112" fill="rgb(${ACCENT})">Sango</text>`;
-svg += `<text x="${tx}" y="382" font-family="Noto Sans" font-size="36" fill="${TEXT}">A rollback netcode solution for the</text>`;
-svg += `<text x="${tx}" y="430" font-family="Noto Sans" font-size="36" fill="${TEXT}">Mega Man Star Force series of games.</text>`;
+// The site's own hero: the logo above the name and the tagline, centred.
+const LOGO = 190;
+svg += `<image href="data:image/png;base64,${icon}" x="${(W - LOGO) / 2}" y="70" width="${LOGO}" height="${LOGO}"/>`;
+const mid = W / 2;
+svg += `<text x="${mid}" y="368" text-anchor="middle" font-family="Noto Sans" font-size="104" fill="rgb(${ACCENT})">Sango</text>`;
+svg += `<text x="${mid}" y="450" text-anchor="middle" font-family="Noto Sans" font-size="40" fill="${TEXT}">A rollback netcode solution for the</text>`;
+svg += `<text x="${mid}" y="502" text-anchor="middle" font-family="Noto Sans" font-size="40" fill="${TEXT}">Mega Man Star Force series of games.</text>`;
 
 const outW = Number(process.argv[3] ?? W);
 const outH = Math.round((outW * H) / W);

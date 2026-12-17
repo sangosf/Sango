@@ -19,7 +19,7 @@ mod list;
 use crate::library::game::family_display_name_or_raw;
 use detail::replay_detail;
 pub use canvas::{canvas as export_canvas, input_spots as export_input_spots};
-pub use export::{ExportError, ExportMessage, ExportSettings, PerReplay};
+pub use export::{netplay_blocks_export, ExportError, ExportMessage, ExportSettings, PerReplay};
 use format::{format_ts, link_code_display};
 pub use list::DateFilter;
 
@@ -693,6 +693,10 @@ impl ReplaysState {
         // Watch button anywhere the netplay phase isn't Idle —
         // user has to disconnect / dismiss the lobby first.
         let netplay_active = !matches!(netplay_phase, crate::netplay::Phase::Idle);
+        // A match itself takes the window over, so only the lobby side
+        // can show here; the App checks the match again when a render
+        // starts.
+        let export_blocked = export::netplay_blocks_export(netplay_phase, false);
         let replays_path = config.replays_path();
         let replays = scanners.replays.read();
 
@@ -757,6 +761,7 @@ impl ReplaysState {
                     self,
                     scanners,
                     netplay_active,
+                    export_blocked,
                     config.streamer_mode,
                     downloads,
                     Some(left),
@@ -775,6 +780,7 @@ impl ReplaysState {
                 self,
                 scanners,
                 netplay_active,
+                export_blocked,
                 config.streamer_mode,
                 downloads,
                 None,
