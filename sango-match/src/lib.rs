@@ -12,6 +12,8 @@
 //!   of any boot; plus [`Backend`], what a `Game` registration holds.
 //! - [`audio`]: the ring a simulation pushes its consoles' sound into
 //!   and a host's device callback plays out of.
+//! - [`resample`]: the windowed-sinc kernel the live player and a
+//!   replay export both convert a console's sound rate with.
 //! - [`engine`]: [`Match`], the rollback loop over any [`Link`] and the
 //!   unified session surface a host drives.
 //! - [`solo`]: [`Solo`], the single-console ride over any [`Console`].
@@ -53,6 +55,7 @@ pub mod hosting;
 pub mod input;
 pub mod link;
 pub mod replay;
+pub mod resample;
 pub mod screens;
 pub mod seek;
 pub mod solo;

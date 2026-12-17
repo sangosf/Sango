@@ -301,6 +301,8 @@ pub enum Effect {
     PersistExportNoBattleMusic(bool),
     /// The export's output scale (or raw-or-MP4 format) changed: likewise.
     PersistExportScale(u8),
+    /// The export's MP4 quality, encode speed or colour changed: likewise.
+    PersistExportEncoding(crate::replay_render::Encoding),
     /// Reveal in the OS file manager with the file selected.
     RevealPath(std::path::PathBuf),
     /// User clicked Watch on a replay; App spawns the playback

@@ -554,26 +554,67 @@ fn video_encode_args(settings: &VideoSettings) -> Vec<String> {
             // RGB in, RGB out: no color conversion, nothing to lose. An
             // RGB H.264 stream can't carry color tags at all, which is
             // why this path sets none.
-            args.extend(["-c:v", "libx264rgb", "-preset", "ultrafast", "-qp", "0"].map(String::from));
+            let preset = settings.h264.preset.unwrap_or(crate::H264Preset::Ultrafast);
+            args.extend(["-c:v", "libx264rgb", "-preset", preset.x264_name(), "-qp", "0"].map(String::from));
             if scale > 1 {
                 args.extend(["-vf".into(), format!("scale=iw*{scale}:ih*{scale}:flags=neighbor")]);
             }
         }
         H264Quality::Crf(crf) => {
             args.extend(["-c:v", "libx264"].map(String::from));
+            args.extend(preset_args(settings));
             args.extend(["-vf".into(), yuv_filter_chain(scale, settings)]);
             args.extend(["-crf".into(), crf.to_string()]);
         }
         H264Quality::Bitrate(bits) => {
             args.extend(["-c:v", "libx264"].map(String::from));
+            args.extend(preset_args(settings));
             args.extend(["-vf".into(), yuv_filter_chain(scale, settings)]);
             args.extend(["-b:v".into(), bits.to_string()]);
         }
     }
+    if settings.h264.animation {
+        args.extend(["-tune".into(), "animation".into()]);
+    }
     // Frame reordering has nowhere to go downstream; see the module docs.
+    // The animation tune asks for more B-frames, but ffmpeg applies
+    // `-bf` over the preset and tune, so this still turns them off.
     args.extend(["-bf".into(), "0".into()]);
     args.extend(["-g".into(), settings.keyframe_interval.max(1).to_string()]);
     args
+}
+
+/// `-preset` when one was picked; without one x264 uses its own default.
+fn preset_args(settings: &VideoSettings) -> Vec<String> {
+    match settings.h264.preset {
+        Some(preset) => vec!["-preset".into(), preset.x264_name().into()],
+        None => Vec::new(),
+    }
+}
+
+/// ffmpeg's names for the ISO/IEC 23091-2 code points [`ColorInfo`]
+/// carries, as `setparams` takes them. Only the ones an export tags
+/// with; anything else is left for ffmpeg to leave unspecified.
+fn primaries_name(code: u8) -> Option<&'static str> {
+    match code {
+        1 => Some("bt709"),
+        _ => None,
+    }
+}
+
+fn transfer_name(code: u8) -> Option<&'static str> {
+    match code {
+        1 => Some("bt709"),
+        13 => Some("iec61966-2-1"),
+        _ => None,
+    }
+}
+
+fn matrix_name(code: u8) -> Option<&'static str> {
+    match code {
+        1 => Some("bt709"),
+        _ => None,
+    }
 }
 
 /// Scale (nearest-neighbor, to keep pixel art crisp) and convert to
@@ -598,23 +639,31 @@ fn yuv_filter_chain(scale: u32, settings: &VideoSettings) -> String {
     };
     // sango: an unscaled export needs the scale filter too. Without it
     // ffmpeg converts to YCbCr with its defaults (video range, BT.601),
-    // and the full-range BT.709 tags below then describe a picture that
-    // isn't: it plays washed out.
+    // and the tags below then describe a picture that isn't: it plays
+    // washed out or off in hue.
     if chain.is_empty() {
         chain.push_str("scale=iw:ih:flags=neighbor");
     }
-    {
-        chain.push(':');
-        chain.push_str(if color.full_range {
-            "out_range=pc:out_color_matrix=bt709"
-        } else {
-            "out_range=tv:out_color_matrix=bt709"
-        });
-        chain.push(',');
+    let range = if color.full_range { "pc" } else { "tv" };
+    // The conversion uses the matrix that gets tagged, and lands in the
+    // range that gets tagged.
+    chain.push_str(":out_range=");
+    chain.push_str(range);
+    if let Some(matrix) = matrix_name(color.matrix) {
+        chain.push_str(":out_color_matrix=");
+        chain.push_str(matrix);
     }
-    chain.push_str("format=yuv420p,setparams=");
-    chain.push_str(if color.full_range { "range=pc" } else { "range=tv" });
-    chain.push_str(":colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1");
+    chain.push_str(",format=yuv420p,setparams=range=");
+    chain.push_str(range);
+    for (key, name) in [
+        ("colorspace", matrix_name(color.matrix)),
+        ("color_primaries", primaries_name(color.primaries)),
+        ("color_trc", transfer_name(color.transfer)),
+    ] {
+        if let Some(name) = name {
+            chain.push_str(&format!(":{key}={name}"));
+        }
+    }
     chain
 }
 
@@ -655,6 +704,7 @@ mod tests {
             timescale: 16_777_216,
             frame_duration: 280_896,
             color: Some(ColorInfo::SRGB_FULL),
+            h264: Default::default(),
         }
     }
 
@@ -680,6 +730,47 @@ mod tests {
         let args = video_encode_args(&video_settings(H264Quality::Crf(18), 1)).join(" ");
         assert!(args.contains("scale=iw:ih:flags=neighbor:out_range=pc:out_color_matrix=bt709"), "{args}");
         assert!(args.contains("format=yuv420p,setparams=range=pc"), "{args}");
+    }
+
+    /// The share-safe tags: converted into and tagged as the video
+    /// range, BT.709 throughout, transfer included.
+    #[test]
+    fn limited_range_bt709_converts_and_tags_as_video_range() {
+        let mut settings = video_settings(H264Quality::Crf(18), 1);
+        settings.color = Some(ColorInfo::BT709_LIMITED);
+        let args = video_encode_args(&settings).join(" ");
+        assert!(args.contains("scale=iw:ih:flags=neighbor:out_range=tv:out_color_matrix=bt709"), "{args}");
+        assert!(
+            args.contains("setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"),
+            "{args}"
+        );
+        assert!(!args.contains("=pc"), "{args}");
+    }
+
+    /// No preset picked keeps what each mode always used; a picked one
+    /// and the animation tune reach x264, and B-frames stay off under
+    /// the tune.
+    #[test]
+    fn preset_and_tune_reach_x264() {
+        let plain = video_encode_args(&video_settings(H264Quality::Crf(18), 2)).join(" ");
+        assert!(!plain.contains("-preset") && !plain.contains("-tune"), "{plain}");
+        let lossless = video_encode_args(&video_settings(H264Quality::Lossless, 1)).join(" ");
+        assert!(lossless.contains("-preset ultrafast"), "{lossless}");
+
+        let mut settings = video_settings(H264Quality::Crf(23), 2);
+        settings.h264 = crate::H264Tuning {
+            preset: Some(crate::H264Preset::Slow),
+            animation: true,
+        };
+        let args = video_encode_args(&settings).join(" ");
+        assert!(args.contains("-preset slow"), "{args}");
+        assert!(args.contains("-tune animation"), "{args}");
+        assert!(args.contains("-bf 0"), "{args}");
+        settings.codec = VideoCodec::H264 {
+            quality: H264Quality::Lossless,
+        };
+        let args = video_encode_args(&settings).join(" ");
+        assert!(args.contains("libx264rgb -preset slow -qp 0"), "{args}");
     }
 
     /// Nothing downstream carries a decode order distinct from the

@@ -18,6 +18,8 @@ num-rational.workspace = true
 num-traits.workspace = true
 encoder-facade.workspace = true
 sango-match = { path = "../sango-match" }
+# The encoding choices are kept in the app's config as they are.
+serde.workspace = true
 thiserror.workspace = true
 
 [lints]

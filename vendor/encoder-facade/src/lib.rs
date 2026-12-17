@@ -52,7 +52,10 @@ pub use mux::{Chapter, Container};
 pub use output::Output;
 pub use packet::{AudioTrackInfo, Packet, VideoTrackInfo};
 pub use session::Session;
-pub use settings::{AudioCodec, AudioSettings, ColorInfo, H264Quality, SampleRate, Settings, VideoCodec, VideoSettings};
+pub use settings::{
+    AudioCodec, AudioSettings, ColorInfo, H264Preset, H264Quality, H264Tuning, SampleRate, Settings, VideoCodec,
+    VideoSettings,
+};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use backend::FfmpegBackend;

@@ -1047,6 +1047,10 @@ pub struct Config {
     /// a set video size, only the raw-or-MP4 half of it counts.
     #[serde(default = "default_replay_export_scale")]
     pub replay_export_scale: u8,
+    /// The MP4 encoder's quality, speed and colour choices (a raw render
+    /// ignores them).
+    #[serde(default)]
+    pub replay_export_encoding: sango_replay_renderer::Encoding,
     /// Draw the input display into exported videos.
     #[serde(default)]
     pub replay_export_inputs: bool,
@@ -1353,6 +1357,7 @@ impl Default for Config {
             replay_export_rendering: DsRendering::default(),
             replay_export_layout: ReplayExportLayout::default(),
             replay_export_scale: default_replay_export_scale(),
+            replay_export_encoding: Default::default(),
             replay_export_inputs: false,
             replay_export_input_players: [true; 2],
             replay_export_custom_speedup: false,
@@ -1774,6 +1779,7 @@ mod tests {
                 "opponent": "PictureInPicture",
             },
             "replay_export_scale": 2,
+            "replay_export_encoding": { "quality": "Lossless", "speed": "SmallerFile", "color": "Editing" },
             "replay_export_inputs": true,
             "replay_export_input_players": [false, true],
             "replay_export_custom_speedup": true,
@@ -2256,6 +2262,33 @@ mod tests {
         assert_eq!(Config::default().replay_export_scale, 4);
         let config: Config = serde_json::from_value(serde_json::json!({ "replay_export_scale": 0 })).unwrap();
         assert_eq!(config.replay_export_scale, 0);
+    }
+
+    /// The encoder choices are remembered; a config from before them,
+    /// or one missing a part, gets what renders always used (Standard,
+    /// Balanced) with share-safe colour.
+    #[test]
+    fn replay_export_encoding_is_kept_and_defaults_to_standard() {
+        use sango_replay_renderer::{ColorMode, Encoding, Quality, Speed};
+        let config: Config = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(config.replay_export_encoding, Encoding::default());
+        assert_eq!(
+            Encoding::default(),
+            Encoding {
+                quality: Quality::Standard,
+                speed: Speed::Balanced,
+                color: ColorMode::ShareSafe
+            }
+        );
+        let config: Config =
+            serde_json::from_value(serde_json::json!({ "replay_export_encoding": { "quality": "High" } })).unwrap();
+        assert_eq!(
+            config.replay_export_encoding,
+            Encoding {
+                quality: Quality::High,
+                ..Encoding::default()
+            }
+        );
     }
 
     #[test]

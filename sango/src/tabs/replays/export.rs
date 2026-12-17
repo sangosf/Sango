@@ -60,6 +60,8 @@ pub enum ExportMessage {
     OpenFile(std::path::PathBuf),
     /// Export settings widgets. `scale = 0` is the raw-output stop.
     SetScale(u8),
+    /// The MP4's quality, encode speed and colour.
+    SetEncoding(crate::replay_render::Encoding),
     /// The video's size and screen arrangement.
     SetLayout(crate::config::ReplayExportLayout),
     /// Take the screen arrangement from Settings → Graphics.
@@ -252,6 +254,10 @@ impl ReplaysState {
             ExportMessage::SetScale(s) => {
                 self.export_settings.scale = s.clamp(0, 10);
                 Some(Effect::PersistExportScale(self.export_settings.scale))
+            }
+            ExportMessage::SetEncoding(e) => {
+                self.export_settings.encoding = e;
+                Some(Effect::PersistExportEncoding(e))
             }
             ExportMessage::SetLayout(l) => {
                 self.export_settings.layout = l;
@@ -468,6 +474,9 @@ pub struct ExportSettings {
     /// set video size, as the Format picker. Kept in the config
     /// ([`crate::config::Config::replay_export_scale`]).
     pub scale: u8,
+    /// The MP4's quality, encode speed and colour; a raw render ignores
+    /// them ([`crate::config::Config::replay_export_encoding`]).
+    pub encoding: crate::replay_render::Encoding,
     /// The video's size, how the screens are arranged in it and whether
     /// the other player's are there too, kept in the config
     /// ([`crate::config::Config::replay_export_layout`]).
@@ -493,6 +502,7 @@ impl Default for ExportSettings {
     fn default() -> Self {
         Self {
             scale: crate::config::default_replay_export_scale(),
+            encoding: Default::default(),
             layout: Default::default(),
             input_display: false,
             input_players: [true; 2],
@@ -521,6 +531,7 @@ impl ReplaysState {
         let mut state = Self::default();
         let s = &mut state.export_settings;
         s.scale = config.replay_export_scale.min(10);
+        s.encoding = config.replay_export_encoding;
         s.rendering = config.replay_export_rendering;
         s.layout = config.replay_export_layout;
         s.input_display = config.replay_export_inputs;
@@ -683,6 +694,72 @@ fn rendering_rows<'a>(lang: &'a LanguageIdentifier, r: crate::config::DsRenderin
                     .align_y(Alignment::Center),
             )
             .push(option);
+    }
+    col.into()
+}
+
+/// The MP4 encoder's choices: quality, encode speed, and colour (which a
+/// lossless render, kept as RGB, has no use for).
+fn encoding_rows<'a>(lang: &'a LanguageIdentifier, e: crate::replay_render::Encoding) -> Element<'a, Message> {
+    use crate::replay_render::{ColorMode as C, Quality as Q, Speed as S};
+    /// A caption-size picker over `options` that sends the encoding with
+    /// the pick applied.
+    fn pick<'a, T: Copy + PartialEq + std::fmt::Debug + 'static>(
+        e: crate::replay_render::Encoding,
+        current: T,
+        options: Vec<(T, String)>,
+        set: fn(&mut crate::replay_render::Encoding, T),
+    ) -> Element<'a, Message> {
+        let options: Vec<widgets::Choice<T>> = options
+            .into_iter()
+            .map(|(v, label)| widgets::Choice::new(v, label))
+            .collect();
+        let selected = options.iter().find(|c| c.value == current).cloned();
+        widgets::picker(options, selected, move |c: widgets::Choice<T>| {
+            let mut e = e;
+            set(&mut e, c.value);
+            Message::Export(ExportMessage::SetEncoding(e))
+        })
+        .text_size(TEXT_CAPTION)
+        .into()
+    }
+    let quality = pick(
+        e,
+        e.quality,
+        vec![
+            (Q::Small, t!(lang, "replays-export-quality-small")),
+            (Q::Standard, t!(lang, "replays-export-quality-standard")),
+            (Q::High, t!(lang, "replays-export-quality-high")),
+            (Q::Lossless, t!(lang, "replays-export-quality-lossless")),
+        ],
+        |e, v| e.quality = v,
+    );
+    let speed = pick(
+        e,
+        e.speed,
+        vec![
+            (S::Faster, t!(lang, "replays-export-speed-faster")),
+            (S::Balanced, t!(lang, "replays-export-speed-balanced")),
+            (S::SmallerFile, t!(lang, "replays-export-speed-smaller")),
+        ],
+        |e, v| e.speed = v,
+    );
+    let mut col = column![
+        form_row(t!(lang, "replays-export-quality"), quality),
+        form_row(t!(lang, "replays-export-speed"), speed),
+    ]
+    .spacing(8);
+    if e.quality != Q::Lossless {
+        let color = pick(
+            e,
+            e.color,
+            vec![
+                (C::ShareSafe, t!(lang, "replays-export-color-share")),
+                (C::Editing, t!(lang, "replays-export-color-editing")),
+            ],
+            |e, v| e.color = v,
+        );
+        col = col.push(form_row(t!(lang, "replays-export-color"), color));
     }
     col.into()
 }
@@ -1187,7 +1264,12 @@ pub(super) fn export_popover<'a>(
         .style(widgets::chunky_checkbox)
         .on_toggle(|b| Message::Export(ExportMessage::SetNoBattleMusic(b)));
     let controls_row = row![scale_picker].spacing(14).align_y(Alignment::Center);
-    let mut body = column![controls_row, speedup_chk, music_chk].spacing(8);
+    let mut body = column![controls_row].spacing(8);
+    // The encoder's choices only mean something for an MP4.
+    if settings.scale != 0 {
+        body = body.push(encoding_rows(lang, settings.encoding));
+    }
+    body = body.push(speedup_chk).push(music_chk);
     body = body.push(input_players_row(
         lang,
         settings.input_display,
@@ -1283,6 +1365,47 @@ mod tests {
             panic!("Start starts the render");
         };
         assert_eq!(used.scale, 0);
+    }
+
+    /// The encoder choices are remembered, persisted when picked, and the
+    /// form Save As was clicked with carries them to the render.
+    #[test]
+    fn the_encoding_is_kept_and_save_as_carries_it() {
+        use crate::replay_render::{ColorMode, Encoding, Quality, Speed};
+        let mut config = crate::config::Config::default();
+        let picked = Encoding {
+            quality: Quality::High,
+            speed: Speed::Faster,
+            color: ColorMode::Editing,
+        };
+        config.replay_export_encoding = picked;
+        let mut state = ReplaysState::with_export_settings(&config);
+        assert_eq!(state.export_settings.encoding, picked);
+        let replay = std::path::PathBuf::from("a.sangoreplay");
+        let Some(Effect::OpenExportSaveDialog { settings, .. }) =
+            state.update_export(ExportMessage::SaveAs(replay.clone()), &config)
+        else {
+            panic!("Save As opens the dialog");
+        };
+        let changed = Encoding {
+            quality: Quality::Small,
+            ..picked
+        };
+        assert!(matches!(
+            state.update_export(ExportMessage::SetEncoding(changed), &config),
+            Some(Effect::PersistExportEncoding(e)) if e == changed
+        ));
+        let Some(Effect::StartExport { settings: used, .. }) = state.update_export(
+            ExportMessage::Start {
+                replay,
+                output: "a.mp4".into(),
+                settings,
+            },
+            &config,
+        ) else {
+            panic!("Start starts the render");
+        };
+        assert_eq!(used.encoding, picked);
     }
 
     /// The Format picker's MP4 keeps the scale in use, or starts from the

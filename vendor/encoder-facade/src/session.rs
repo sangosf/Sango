@@ -309,6 +309,7 @@ mod tests {
                 timescale: 16_777_216,
                 frame_duration: 280_896,
                 color: None,
+                h264: Default::default(),
             },
             audio: AudioSettings {
                 codec: AudioCodec::Aac { bitrate: 384_000 },

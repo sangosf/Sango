@@ -79,6 +79,7 @@ fn settings(container: Container, video: VideoCodec, audio: AudioCodec) -> Setti
             timescale: TIMESCALE,
             frame_duration: FRAME_DURATION,
             color: (!lossless).then_some(encoder_facade::ColorInfo::SRGB_FULL),
+            h264: Default::default(),
         },
         audio: AudioSettings {
             codec: audio,

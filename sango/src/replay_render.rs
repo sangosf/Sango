@@ -13,7 +13,8 @@
 //! so before it starts.
 
 pub use sango_replay_renderer::{
-    container, Canceller, Canvas, Clip, Error, Overlay, Placement, Request, SeatPlacement,
+    container, Canceller, Canvas, Clip, ColorMode, Encoding, Error, Overlay, Placement, Quality, Request,
+    SeatPlacement, Speed,
 };
 
 /// Everything one render needs, owned so it can move onto the render
@@ -28,6 +29,8 @@ pub struct Job {
     /// `None` for raw output (RGB24 + PCM, no upscale); otherwise a
     /// lossy render at that nearest-neighbor upscale.
     pub scale: Option<usize>,
+    /// The MP4 encoder's quality, speed and colour choices.
+    pub encoding: Encoding,
     pub twosided: bool,
     pub swap_sides: bool,
     /// The 3D renderer the picture is drawn with (presentation only).
@@ -110,6 +113,7 @@ pub fn spawn(
                 round_titles,
                 clip,
                 scale,
+                encoding,
                 twosided,
                 swap_sides,
                 renderer,
@@ -125,6 +129,7 @@ pub fn spawn(
                 round_titles: &round_titles,
                 clip: &clip,
                 scale,
+                encoding,
                 twosided,
                 swap_sides,
                 renderer,

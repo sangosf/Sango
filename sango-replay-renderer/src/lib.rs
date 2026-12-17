@@ -76,12 +76,101 @@ pub fn container(raw_output: bool) -> encoder_facade::Container {
     }
 }
 
+/// How hard the encoder works on an MP4 render: the quality target. A
+/// raw render ignores it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Quality {
+    /// Noticeably smaller files, for sharing where size matters.
+    Small,
+    /// What every render used before there was a choice.
+    #[default]
+    Standard,
+    /// Closer to the emulator's picture, at a larger file.
+    High,
+    /// The picture exactly, as RGB H.264: very large, and only some
+    /// players and editors open it.
+    Lossless,
+}
+
+impl Quality {
+    /// The encoder's target: x264's constant rate factor (lower is
+    /// better), or its lossless mode.
+    pub fn h264(self) -> encoder_facade::H264Quality {
+        use encoder_facade::H264Quality as Q;
+        match self {
+            Quality::Small => Q::Crf(23),
+            Quality::Standard => Q::Crf(18),
+            Quality::High => Q::Crf(14),
+            Quality::Lossless => Q::Lossless,
+        }
+    }
+}
+
+/// The encoder's speed/size trade for an MP4 render, at the same
+/// quality. A raw render ignores it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Speed {
+    /// Done sooner, a larger file.
+    Faster,
+    /// x264's own default, what every render used before there was a
+    /// choice.
+    #[default]
+    Balanced,
+    /// Takes longer, a smaller file.
+    SmallerFile,
+}
+
+impl Speed {
+    pub fn preset(self) -> encoder_facade::H264Preset {
+        use encoder_facade::H264Preset as P;
+        match self {
+            Speed::Faster => P::Veryfast,
+            Speed::Balanced => P::Medium,
+            Speed::SmallerFile => P::Slow,
+        }
+    }
+}
+
+/// How an MP4 render's colour is stored and tagged. A lossless or raw
+/// render stays RGB, which needs neither.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ColorMode {
+    /// The video range with BT.709 tags, what video sites and phone
+    /// players expect: some ignore or drop a full-range tag, and a
+    /// full-range file played as the video range comes out with its
+    /// darks crushed and its lights clipped.
+    #[default]
+    ShareSafe,
+    /// Every level the emulator drew (full range), tagged as such: for
+    /// an editor that reads the tags, before an upload re-encodes it.
+    Editing,
+}
+
+impl ColorMode {
+    pub fn color_info(self) -> encoder_facade::ColorInfo {
+        match self {
+            ColorMode::ShareSafe => encoder_facade::ColorInfo::BT709_LIMITED,
+            ColorMode::Editing => encoder_facade::ColorInfo::SRGB_FULL,
+        }
+    }
+}
+
+/// An MP4 render's encoder choices, kept by the host as they are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Encoding {
+    pub quality: Quality,
+    pub speed: Speed,
+    pub color: ColorMode,
+}
+
 /// Translate a render's choices into encoder settings. `width` and
 /// `height` are the composed frame's native size; `tps` is the
 /// console's exact frame clock
 /// ([`sango_match::Backend::tps`]).
 fn encoder_settings(
     scale: Option<usize>,
+    encoding: Encoding,
     width: u32,
     height: u32,
     tps: Ratio<u32>,
@@ -89,6 +178,8 @@ fn encoder_settings(
     audio_tracks: usize,
 ) -> encoder_facade::Settings {
     let raw_output = scale.is_none();
+    let quality = encoding.quality.h264();
+    let lossless = quality == encoder_facade::H264Quality::Lossless;
     encoder_facade::Settings {
         video: encoder_facade::VideoSettings {
             // The archival path copies RGB channels into Matroska
@@ -98,21 +189,32 @@ fn encoder_settings(
             codec: if raw_output {
                 encoder_facade::VideoCodec::RawRgb24
             } else {
-                encoder_facade::VideoCodec::H264 {
-                    quality: encoder_facade::H264Quality::Crf(18),
-                }
+                encoder_facade::VideoCodec::H264 { quality }
             },
             width,
             height,
             scale: scale.unwrap_or(1) as u32,
-            keyframe_interval: KEYFRAME_INTERVAL,
+            keyframe_interval: if raw_output {
+                RAW_KEYFRAME_INTERVAL
+            } else {
+                keyframe_interval(tps)
+            },
             timescale: *tps.numer(),
             frame_duration: u64::from(*tps.denom()),
-            color: Some(if raw_output {
-                encoder_facade::ColorInfo::SRGB_RGB_FULL
+            // Lossless H.264 stays RGB, which carries no colour tags
+            // (see the facade's lossless path).
+            color: if raw_output {
+                Some(encoder_facade::ColorInfo::SRGB_RGB_FULL)
+            } else if lossless {
+                None
             } else {
-                encoder_facade::ColorInfo::SRGB_FULL
-            }),
+                Some(encoding.color.color_info())
+            },
+            // Sprites and flat colour, not camera footage.
+            h264: encoder_facade::H264Tuning {
+                preset: Some(encoding.speed.preset()),
+                animation: true,
+            },
         },
         audio: encoder_facade::AudioSettings {
             codec: if raw_output {
@@ -133,15 +235,27 @@ fn encoder_settings(
     }
 }
 
+/// Frames between an MP4's keyframes: two seconds at the console's
+/// exact frame clock (120 at the DS's ~59.83 fps). Keyframes are the
+/// costliest frames, and half a second apart they spent bits a replay
+/// is better off keeping in the picture; two seconds is still fine
+/// granularity for scrubbing.
+fn keyframe_interval(tps: Ratio<u32>) -> u32 {
+    (tps.to_f64().unwrap_or(60.0) * KEYFRAME_SECONDS).round().max(1.0) as u32
+}
+
+const KEYFRAME_SECONDS: f64 = 2.0;
+
 /// AAC exports stay at the broadly-supported 48 kHz rate. Raw exports
 /// use the rate reported by the emulator instead.
 const LOSSY_SAMPLE_RATE: f64 = 48_000.0;
 
 const AUDIO_CHANNELS: usize = 2;
 
-/// Frames between keyframes — about half a second, which is what the
-/// old flag string forced and fine granularity for scrubbing a replay.
-const KEYFRAME_INTERVAL: u32 = 30;
+/// Frames between a raw render's keyframes, which are every frame in
+/// all but name: the flag only spaces out Matroska's clusters and seek
+/// points, half a second apart as always.
+const RAW_KEYFRAME_INTERVAL: u32 = 30;
 
 /// How far ahead of its encoders a render may get before a pump slice
 /// gives up its turn — half a second of frames. Only bites on a backend
@@ -293,12 +407,15 @@ pub struct Request<'a> {
     /// Presentation only — the re-sim still boots from `config` as
     /// recorded.
     pub swap_sides: bool,
-    /// The scale doubles as the quality choice, which is how the form
+    /// The scale doubles as the format choice, which is how the form
     /// presents it: one slider whose leftmost stop is raw output.
     /// `None` renders raw media at native size; `Some(n)` renders an
     /// `n`-times upscale of the native frame: the video's output
     /// resolution, whatever the display renderer drew at.
     pub scale: Option<usize>,
+    /// The encoder's quality, speed and colour choices for an MP4
+    /// render; a raw one ignores them.
+    pub encoding: Encoding,
     /// The 3D renderer the exported picture is drawn with, presentation
     /// only (see [`sango_match::Side::set_display_renderer`]): the re-sim
     /// is the same either way. A renderer drawing at an internal
@@ -448,15 +565,20 @@ impl AudioConverter for Passthrough {
 }
 
 /// One audio track's offline rate conversion: samples staged at the
-/// console's own rate, read out at the output's by linear
-/// interpolation. An export isn't paced, so the ratio is fixed and the
-/// whole stage converts every take.
+/// console's own rate, read out at the output's through the same
+/// windowed-sinc kernel the live player resamples with
+/// ([`sango_match::resample`]), so a video's highs sound as bright as
+/// the match did; the plain lerp this replaced rolled them off. An
+/// export isn't paced, so the ratio is fixed and the whole stage
+/// converts every take.
 #[derive(Default)]
 struct Resampler {
-    /// Interleaved stereo at the console's rate.
+    /// Interleaved stereo at the console's rate, from `RADIUS - 1`
+    /// frames of history behind the cursor on.
     source: Vec<i16>,
     /// Fractional read position into `source`, in frames.
     cursor: f64,
+    kernel: sango_match::resample::Kernel,
 }
 
 impl Resampler {
@@ -465,32 +587,26 @@ impl Resampler {
     }
 
     /// Convert everything staged into `out` at `step` source frames per
-    /// output frame, keeping the tail frame the cursor still
-    /// interpolates from. Returns output frames written.
+    /// output frame, keeping the frames the kernel still reads: the
+    /// `RADIUS` ahead of the cursor wait for the next take, the
+    /// `RADIUS - 1` behind it stay as history. Returns output frames
+    /// written.
     fn take(&mut self, step: f64, out: &mut Vec<i16>) -> usize {
+        use sango_match::resample::RADIUS;
         out.clear();
         if !step.is_finite() || step <= 0.0 {
             return 0;
         }
-        let available = self.source.len() / 2;
+        let available = self.source.len() / AUDIO_CHANNELS;
         let mut written = 0;
-        loop {
-            let i = self.cursor as usize;
-            if i + 1 >= available {
-                break;
-            }
-            let frac = self.cursor - i as f64;
-            for channel in 0..2 {
-                let a = self.source[i * 2 + channel] as f64;
-                let b = self.source[(i + 1) * 2 + channel] as f64;
-                out.push((a + (b - a) * frac) as i16);
-            }
+        while (self.cursor as usize) + RADIUS < available {
+            self.kernel.interpolate(&self.source, AUDIO_CHANNELS, self.cursor, out);
             written += 1;
             self.cursor += step;
         }
-        let consumed = (self.cursor as usize).min(available);
+        let consumed = (self.cursor as usize).saturating_sub(RADIUS - 1).min(available);
         if consumed > 0 {
-            self.source.drain(..consumed * 2);
+            self.source.drain(..consumed * AUDIO_CHANNELS);
             self.cursor -= consumed as f64;
         }
         written
@@ -621,6 +737,7 @@ impl<W: Writer> Render<W> {
             round_titles,
             clip,
             scale,
+            encoding,
             twosided,
             swap_sides,
             renderer,
@@ -724,6 +841,7 @@ impl<W: Writer> Render<W> {
         let session = encoder_facade::Session::new(
             encoder_settings(
                 scale.map(|_| encoder_scale as usize),
+                encoding,
                 width,
                 height,
                 backend.tps(),
@@ -1198,7 +1316,8 @@ mod tests {
 
     /// The offline resampler holds the ratio: 32768 Hz in, 48 kHz out,
     /// and the output length tracks input × ratio with only the
-    /// interpolation tail withheld.
+    /// kernel's lookahead (`RADIUS` source frames, about 6 output
+    /// frames) withheld.
     #[test]
     fn the_resampler_holds_its_ratio() {
         let mut resampler = Resampler::default();
@@ -1209,7 +1328,166 @@ mod tests {
             total += resampler.convert(32_768.0, &input, &mut out).len() / AUDIO_CHANNELS;
         }
         let want = (548.0 * 100.0 * 48000.0 / 32768.0) as usize;
-        assert!(total.abs_diff(want) < 4, "{total} output frames for {want} expected");
+        assert!(total.abs_diff(want) < 8, "{total} output frames for {want} expected");
+    }
+
+    /// The DS's sound clock, in Hz.
+    const DS_RATE: f64 = 33_513_982.0 / 1_024.0;
+
+    /// A stereo sine at `hz`, `frames` long, sampled at `rate`.
+    fn tone(hz: f64, rate: f64, frames: usize, amplitude: f64) -> Vec<i16> {
+        (0..frames)
+            .flat_map(|f| {
+                let v = (amplitude * (2.0 * std::f64::consts::PI * hz * f as f64 / rate).sin()) as i16;
+                [v, v]
+            })
+            .collect()
+    }
+
+    /// One channel's RMS level, leaving out both ends' edge effects.
+    fn rms(samples: &[i16]) -> f64 {
+        let left: Vec<f64> = samples.iter().step_by(AUDIO_CHANNELS).map(|&s| s as f64).collect();
+        let middle = &left[left.len() / 10..left.len() * 9 / 10];
+        (middle.iter().map(|s| s * s).sum::<f64>() / middle.len() as f64).sqrt()
+    }
+
+    /// The linear interpolation exports used before, kept to compare
+    /// against.
+    fn lerp(source: &[i16], step: f64) -> Vec<i16> {
+        let frames = source.len() / AUDIO_CHANNELS;
+        let mut out = Vec::new();
+        let mut cursor = 0.0f64;
+        while (cursor as usize) + 1 < frames {
+            let i = cursor as usize;
+            let frac = cursor - i as f64;
+            for c in 0..AUDIO_CHANNELS {
+                let a = source[i * AUDIO_CHANNELS + c] as f64;
+                let b = source[(i + 1) * AUDIO_CHANNELS + c] as f64;
+                out.push((a + (b - a) * frac) as i16);
+            }
+            cursor += step;
+        }
+        out
+    }
+
+    /// A high tone keeps its level through the export's resampler,
+    /// where the linear interpolation it replaced dulled it: the sinc
+    /// kernel's passband is flat far further up.
+    #[test]
+    fn a_high_tone_keeps_its_level() {
+        let amplitude = 10_000.0;
+        let full = amplitude / std::f64::consts::SQRT_2;
+        // At 6 kHz the lerp loses about a tenth of the level and the
+        // kernel next to none; at 10 kHz a quarter against a few percent.
+        for (hz, floor) in [(6_000.0, 0.99), (10_000.0, 0.94)] {
+            let input = tone(hz, DS_RATE, 8_192, amplitude);
+            let mut resampler = Resampler::default();
+            let mut out = Vec::new();
+            let sinc = rms(resampler.convert(DS_RATE, &input, &mut out)) / full;
+            let linear = rms(&lerp(&input, DS_RATE / LOSSY_SAMPLE_RATE)) / full;
+            assert!(sinc > floor, "{hz} Hz kept at {sinc:.3} of its level");
+            assert!(sinc > linear + 0.08, "{hz} Hz: sinc {sinc:.3}, linear {linear:.3}");
+        }
+    }
+
+    /// Sound arrives a tick at a time in uneven pieces; the output must
+    /// be the same as converting it in one go — no seams, nothing lost
+    /// or repeated at the piece boundaries.
+    #[test]
+    fn piecewise_feeding_matches_one_take() {
+        let input = tone(3_000.0, DS_RATE, 6_000, 8_000.0);
+        let mut whole = Resampler::default();
+        let mut out = Vec::new();
+        let expected = whole.convert(DS_RATE, &input, &mut out).to_vec();
+
+        let mut pieces = Resampler::default();
+        let mut got = Vec::new();
+        let mut at = 0;
+        for (n, size) in [1usize, 7, 547, 548, 3, 1_000, 2_000].iter().cycle().enumerate() {
+            if at >= input.len() || n > 1_000 {
+                break;
+            }
+            let end = (at + size * AUDIO_CHANNELS).min(input.len());
+            got.extend_from_slice(pieces.convert(DS_RATE, &input[at..end], &mut out));
+            at = end;
+        }
+        // Same length; the same samples, give or take the rounding of a
+        // cursor that the pieces rebase as they drain.
+        assert_eq!(got.len(), expected.len());
+        for (i, (a, b)) in got.iter().zip(&expected).enumerate() {
+            assert!((a - b).abs() <= 1, "sample {i}: {a} piecewise, {b} in one take");
+        }
+    }
+
+    /// Two-second keyframes at the console's exact clock; raw keeps its
+    /// half-second clusters.
+    #[test]
+    fn keyframes_are_two_seconds_apart() {
+        let ds = Ratio::new(33_513_982, 560_190);
+        assert_eq!(keyframe_interval(ds), 120);
+        let gba = Ratio::new(16_777_216, 280_896);
+        assert_eq!(keyframe_interval(gba), 119);
+        let mp4 = encoder_settings(
+            Some(4),
+            Encoding::default(),
+            256,
+            384,
+            ds,
+            Ratio::from_integer(48_000),
+            1,
+        );
+        assert_eq!(mp4.video.keyframe_interval, 120);
+        let raw = encoder_settings(None, Encoding::default(), 256, 384, ds, ds, 1);
+        assert_eq!(raw.video.keyframe_interval, RAW_KEYFRAME_INTERVAL);
+    }
+
+    /// The default encoding is what every render used before there was
+    /// a choice — CRF 18 at x264's default preset — tuned for animation
+    /// and tagged share-safe; lossless stays RGB with no colour tags.
+    #[test]
+    fn encoding_choices_reach_the_encoder() {
+        let tps = Ratio::new(33_513_982, 560_190);
+        let rate = Ratio::from_integer(48_000);
+        let settings = |encoding| encoder_settings(Some(4), encoding, 256, 384, tps, rate, 1).video;
+
+        let standard = settings(Encoding::default());
+        assert_eq!(
+            standard.codec,
+            encoder_facade::VideoCodec::H264 {
+                quality: encoder_facade::H264Quality::Crf(18)
+            }
+        );
+        assert_eq!(standard.h264.preset, Some(encoder_facade::H264Preset::Medium));
+        assert!(standard.h264.animation);
+        assert_eq!(standard.color, Some(encoder_facade::ColorInfo::BT709_LIMITED));
+
+        let editing = settings(Encoding {
+            quality: Quality::High,
+            speed: Speed::SmallerFile,
+            color: ColorMode::Editing,
+        });
+        assert_eq!(
+            editing.codec,
+            encoder_facade::VideoCodec::H264 {
+                quality: encoder_facade::H264Quality::Crf(14)
+            }
+        );
+        assert_eq!(editing.h264.preset, Some(encoder_facade::H264Preset::Slow));
+        assert_eq!(editing.color, Some(encoder_facade::ColorInfo::SRGB_FULL));
+
+        let lossless = settings(Encoding {
+            quality: Quality::Lossless,
+            ..Encoding::default()
+        });
+        assert_eq!(
+            lossless.codec,
+            encoder_facade::VideoCodec::H264 {
+                quality: encoder_facade::H264Quality::Lossless
+            }
+        );
+        assert_eq!(lossless.color, None);
+        assert_eq!(Quality::Small.h264(), encoder_facade::H264Quality::Crf(23));
+        assert_eq!(Speed::Faster.preset(), encoder_facade::H264Preset::Veryfast);
     }
 
     #[test]
@@ -1230,7 +1508,15 @@ mod tests {
                 Ratio::new_raw(clock, ticks_per_frame),
                 Ratio::new(clock, ticks_per_frame),
             ] {
-                let settings = encoder_settings(Some(1), 240, 160, tps, Ratio::from_integer(48_000), 1);
+                let settings = encoder_settings(
+                    Some(1),
+                    Encoding::default(),
+                    240,
+                    160,
+                    tps,
+                    Ratio::from_integer(48_000),
+                    1,
+                );
                 assert_eq!(
                     u64::from(settings.video.timescale) * u64::from(ticks_per_frame),
                     u64::from(clock) * settings.video.frame_duration
@@ -1247,7 +1533,15 @@ mod tests {
         let ds = Ratio::new(33_513_982, 1_024);
         assert_eq!(ds.to_f64().unwrap(), 33_513_982.0 / 1_024.0);
 
-        let settings = encoder_settings(None, 240, 160, Ratio::new(16_777_216, 280_896), ds, 1);
+        let settings = encoder_settings(
+            None,
+            Encoding::default(),
+            240,
+            160,
+            Ratio::new(16_777_216, 280_896),
+            ds,
+            1,
+        );
         assert_eq!(settings.video.codec, encoder_facade::VideoCodec::RawRgb24);
         assert_eq!(settings.audio.codec, encoder_facade::AudioCodec::PcmS16Le);
         assert_eq!(

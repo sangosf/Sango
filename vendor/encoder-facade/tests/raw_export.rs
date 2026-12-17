@@ -23,6 +23,7 @@ fn settings(sample_rate: SampleRate) -> Settings {
             timescale: 16_777_216,
             frame_duration: 280_896,
             color: Some(ColorInfo::SRGB_RGB_FULL),
+            h264: Default::default(),
         },
         audio: AudioSettings {
             codec: AudioCodec::PcmS16Le,

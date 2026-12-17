@@ -41,6 +41,43 @@ pub enum H264Quality {
     Bitrate(u32),
 }
 
+/// How long x264 looks for a smaller way to store the same picture:
+/// the speed/size trade, separate from the quality target. Named after
+/// x264's own presets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum H264Preset {
+    Ultrafast,
+    Veryfast,
+    Medium,
+    Slow,
+}
+
+impl H264Preset {
+    /// x264's name for it, as `-preset` takes it.
+    pub fn x264_name(self) -> &'static str {
+        match self {
+            H264Preset::Ultrafast => "ultrafast",
+            H264Preset::Veryfast => "veryfast",
+            H264Preset::Medium => "medium",
+            H264Preset::Slow => "slow",
+        }
+    }
+}
+
+/// Encoder tuning beyond the quality target. Only the native backend
+/// has the knobs; WebCodecs and the raw path ignore it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct H264Tuning {
+    /// `None` keeps what each quality mode used before there was a
+    /// choice: x264's own default (medium) for a CRF or bitrate target,
+    /// ultrafast for lossless.
+    pub preset: Option<H264Preset>,
+    /// x264's `animation` tune: more reference frames and gentler
+    /// deblocking and psychovisual settings, suited to flat-coloured
+    /// sprites and hard edges rather than camera footage.
+    pub animation: bool,
+}
+
 /// Audio codecs a backend can produce and a muxer can carry: one lossy,
 /// one lossless.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +159,19 @@ impl ColorInfo {
         full_range: true,
     };
 
+    /// The video (16–235) range with BT.709 primaries, matrix and
+    /// transfer: what video sites and phone players assume of any H.264
+    /// file, so the safe choice for a file that will be uploaded or
+    /// shared. The picture's values are sRGB's either way — BT.709's
+    /// transfer is the tag every player handles, where sRGB's is one
+    /// some ignore or misread.
+    pub const BT709_LIMITED: ColorInfo = ColorInfo {
+        primaries: 1,
+        transfer: 1,
+        matrix: 1,
+        full_range: false,
+    };
+
     /// Full-range sRGB stored as RGB rather than converted to YCbCr.
     pub const SRGB_RGB_FULL: ColorInfo = ColorInfo {
         primaries: 1,
@@ -164,6 +214,8 @@ pub struct VideoSettings {
     /// them into the bitstream's VUI, which is what decoders actually
     /// read; this is for players that trust the container.
     pub color: Option<ColorInfo>,
+    /// Speed and tuning for an H.264 encode.
+    pub h264: H264Tuning,
 }
 
 impl VideoSettings {

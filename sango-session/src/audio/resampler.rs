@@ -19,64 +19,12 @@
 //! can take back anything the ring still holds — it keeps the revocable
 //! window as deep as the queue itself rather than one fill.
 
+// The shared windowed-sinc kernel's reach: `RADIUS` frames ahead of
+// the cursor, `RADIUS - 1` behind.
+use sango_match::resample::RADIUS;
 use sango_match::AudioOut;
 
 use super::NUM_CHANNELS;
-
-/// Source frames on each side of the cursor the kernel reads: `RADIUS`
-/// ahead of the frame the cursor stands on and `RADIUS - 1` behind it.
-const RADIUS: usize = 4;
-
-/// The kernel's width in taps.
-const TAPS: usize = 2 * RADIUS;
-
-/// Tabulated fractional positions per source frame. The kernel for a
-/// cursor between two of them is lerped from both rows, which is what
-/// lets the table stay this small.
-const PHASES: usize = 256;
-
-/// The normalized sinc, sin(πx)/(πx): the ideal interpolation kernel,
-/// which is infinitely wide.
-fn sinc(x: f64) -> f64 {
-    if x == 0.0 {
-        return 1.0;
-    }
-    let px = std::f64::consts::PI * x;
-    px.sin() / px
-}
-
-/// The Blackman window, which tapers the ideal kernel's infinite tails
-/// down to the `TAPS` frames actually summed, reaching zero at ±`RADIUS`.
-fn blackman(x: f64) -> f64 {
-    let t = std::f64::consts::PI * x / RADIUS as f64;
-    0.42 + 0.5 * t.cos() + 0.08 * (2.0 * t).cos()
-}
-
-/// Windowed-sinc coefficients for every tabulated phase: `PHASES + 1`
-/// rows of `TAPS`, the extra row being phase 1.0 so the last real phase
-/// still has a next row to lerp toward.
-fn kernel_table() -> Vec<f64> {
-    let mut table = Vec::with_capacity((PHASES + 1) * TAPS);
-    for phase in 0..=PHASES {
-        let frac = phase as f64 / PHASES as f64;
-        let row_at = table.len();
-        let mut sum = 0.0;
-        for tap in 0..TAPS {
-            let x = (tap as isize - (RADIUS as isize - 1)) as f64 - frac;
-            let coeff = sinc(x) * blackman(x);
-            sum += coeff;
-            table.push(coeff);
-        }
-        // Truncating the ideal kernel's tails leaves each row summing
-        // slightly off 1, by an amount that varies with the phase;
-        // dividing it back out pins the gain at exactly 1 so a
-        // sustained tone doesn't tremolo at the beat between the rates.
-        for coeff in &mut table[row_at..] {
-            *coeff /= sum;
-        }
-    }
-    table
-}
 
 /// A console's audio on its way to a device: staged, resampled, and
 /// accounted for.
@@ -86,13 +34,14 @@ fn kernel_table() -> Vec<f64> {
 /// so this is the one implementation rather than something each backend
 /// re-answers.
 ///
-/// Windowed-sinc interpolation over a fractional cursor. The cursor
-/// still advances by `claimed / destination` per output frame — so the
-/// queue drifts exactly the way a servo intends — but each output
-/// sample is a `TAPS`-wide kernel over the source rather than a lerp of
-/// two frames, which keeps the passband flat and pushes imaging noise
-/// down where linear interpolation rolled off highs and let images
-/// through.
+/// Windowed-sinc interpolation over a fractional cursor
+/// ([`sango_match::resample::Kernel`], the same kernel a replay export
+/// converts with). The cursor still advances by `claimed / destination`
+/// per output frame — so the queue drifts exactly the way a servo
+/// intends — but each output sample is a kernel over the source rather
+/// than a lerp of two frames, which keeps the passband flat and pushes
+/// imaging noise down where linear interpolation rolled off highs and
+/// let images through.
 pub struct Resampler {
     out: AudioOut,
     /// Pulled out of the ring for this fill's conversion, not yet
@@ -104,7 +53,7 @@ pub struct Resampler {
     cursor: f64,
     /// The tabulated kernel, built once at construction so a fill —
     /// which runs in the sound callback — never touches trigonometry.
-    kernel: Vec<f64>,
+    kernel: sango_match::resample::Kernel,
     /// Resampled, waiting for the device — a hand-off buffer, never
     /// more than the last [`process`](Resampler::process) was asked for.
     dest: Vec<i16>,
@@ -121,7 +70,7 @@ impl Resampler {
             out,
             source: Vec::new(),
             cursor: 0.0,
-            kernel: kernel_table(),
+            kernel: sango_match::resample::Kernel::new(),
             dest: Vec::new(),
         }
     }
@@ -180,35 +129,8 @@ impl Resampler {
             if i + RADIUS >= available {
                 break;
             }
-            // The kernel for this exact fraction sits between two
-            // tabulated rows; lerp them tap by tap, once for both
-            // channels.
-            let phase = (self.cursor - i as f64) * PHASES as f64;
-            let row = phase as usize;
-            let between = phase - row as f64;
-            let mut taps = [0.0f64; TAPS];
-            for (tap, coeff) in taps.iter_mut().enumerate() {
-                let a = self.kernel[row * TAPS + tap];
-                let b = self.kernel[(row + 1) * TAPS + tap];
-                *coeff = a + (b - a) * between;
-            }
-            // Taps run from `RADIUS - 1` frames behind the frame the
-            // cursor stands on to `RADIUS` ahead; until any history
-            // exists — at stream start and after a discard — the
-            // leading ones clamp onto the head, repeating the edge
-            // frame.
-            let first = i as isize - (RADIUS as isize - 1);
-            for channel in 0..NUM_CHANNELS {
-                let mut acc = 0.0;
-                for (tap, coeff) in taps.iter().enumerate() {
-                    let frame = (first + tap as isize).max(0) as usize;
-                    acc += self.source[frame * NUM_CHANNELS + channel] as f64 * coeff;
-                }
-                // The saturating cast absorbs the kernel's ringing on
-                // hard edges, which can carry a near-full-scale step
-                // past i16's range.
-                self.dest.push(acc as i16);
-            }
+            self.kernel
+                .interpolate(&self.source, NUM_CHANNELS, self.cursor, &mut self.dest);
             self.cursor += step;
         }
         // Drop what the cursor has passed, keeping the `RADIUS - 1`

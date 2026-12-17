@@ -134,6 +134,11 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            E::PersistExportEncoding(encoding) => {
+                self.config.replay_export_encoding = encoding;
+                self.persist_config();
+                iced::Task::none()
+            }
             E::PersistExportLayout(l) => {
                 self.config.replay_export_layout = l;
                 self.persist_config();
@@ -518,6 +523,7 @@ impl App {
             // nearest-neighbor upscale. The exporter picks the codecs and
             // container to match.
             scale: (user_settings.scale != 0).then_some(user_settings.scale as usize),
+            encoding: user_settings.encoding,
             twosided: user_settings.layout.opponent != crate::config::OpponentView::Off,
             swap_sides,
             renderer: user_settings.rendering.display_renderer(),
