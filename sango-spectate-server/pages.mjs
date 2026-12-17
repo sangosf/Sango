@@ -21,7 +21,7 @@ import { inflateRawSync } from "node:zlib";
 import { PICTURE_H, PICTURE_STYLE, PICTURE_W, croppedLogo, endKey, endOf, makeBanners, paddedLogo, parseEndKey } from "./banner.mjs";
 import { makeLiveCard } from "./live-card.mjs";
 import { SAMPLE_PLAY, SAMPLE_UNKNOWN, sampleMatches } from "./samples.mjs";
-import { CLOCK_FADING_ICON, GAMEPAD_ICON, LINK_ICON, LUCIDE_NOTICE, MONITOR_PLAY_ICON, PLAY_ICON, RADIO_TOWER_ICON, REFRESH_ICON } from "./lucide.mjs";
+import { CLOCK_FADING_ICON, GAMEPAD_ICON, HOUSE_ICON, LINK_ICON, LUCIDE_NOTICE, MONITOR_PLAY_ICON, PLAY_ICON, RADIO_TOWER_ICON, REFRESH_ICON } from "./lucide.mjs";
 
 /// Match codes (as server.mjs): 26 characters of lowercase base32.
 const MATCH_ID_RE = /^[a-z2-7]{26}$/;
@@ -558,9 +558,10 @@ export function makePages({ baseUrl, portraitsDir, shotsDir = null, iconPath, lo
     // The large picture under the text, as the Mastodon embed shows it.
     if (v.images[0]) meta += `\n<meta name="twitter:card" content="summary_large_image">`;
     const component = isMissing ? null : componentEmbed(v, v.deco);
-    const tab = isPlay
+    // Home (the main page) first, as on the main page itself.
+    const tab = `<a class="spectate-tab" href="/">${HOUSE_ICON}Home</a>` + (isPlay
       ? `<a class="spectate-tab" href="${esc(v.pageUrl)}" aria-current="page">${GAMEPAD_ICON}Play</a>`
-      : `<a class="spectate-tab" href="/spectate/"${isList ? ' aria-current="page"' : ""}>${MONITOR_PLAY_ICON}Spectate</a>`;
+      : `<a class="spectate-tab" href="/spectate/"${isList ? ' aria-current="page"' : ""}>${MONITOR_PLAY_ICON}Spectate</a>`);
     const header = `<header class="top-bar">${iconUrl ? `<img src="${esc(iconUrl)}" width="35" height="35" alt="Sango">` : ""}${tab}<canvas id="brother-band" aria-hidden="true"></canvas></header>
 <canvas id="backdrop" aria-hidden="true"></canvas>`;
     // The cacheable HTML can show stable match information. The browser
@@ -804,7 +805,8 @@ document.getElementById("make").onclick = async () => {
 
   async function sendLanding(res, head, variant) {
     const names = existsSync(LANDING_DIR) ? readdirSync(LANDING_DIR).filter((f) => /^[a-z0-9-]+\.mjs$/.test(f)).sort() : [];
-    const file = names.find((f) => f === `${variant}.mjs`) ?? names[0];
+    // The owner's pick (direction C) unless a draft is asked for by name.
+    const file = names.find((f) => f === `${variant}.mjs`) ?? names.find((f) => f === "c-app.mjs") ?? names[0];
     if (!file) {
       res.writeHead(302, { Location: GET_SANGO_URL, "Cache-Control": "public, max-age=300" }).end();
       return;

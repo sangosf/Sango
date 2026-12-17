@@ -198,6 +198,21 @@ a.spectate-tab {
   text-decoration: none;
 }
 
+/* Tabs not showing: plain text, a soft plate on hover (as in the app). */
+.spectate-tab + .spectate-tab {
+  margin-inline-start: -10px;
+}
+
+a.spectate-tab:not([aria-current]) {
+  background: none;
+  color: color-mix(in srgb, var(--text) 82%, var(--surface));
+}
+
+a.spectate-tab:not([aria-current]):hover {
+  background: #e6b4222e;
+  color: color-mix(in srgb, var(--text) 55%, var(--accent));
+}
+
 .match-list-heading {
   display: flex;
   align-items: center;
