@@ -63,6 +63,9 @@ export default (kit) => {
     },
     {
       id: "spectate", tab: "Spectate", icon: MONITOR_PLAY, title: "Watch matches live",
+      // The owner's spectating screenshots (2026-12-17).
+      shots: shots("spectate"),
+      shotNames: ["Watching both players", "Spectator settings", "Unlocking details with a password"],
       points: [
         "Every match gets a spectate link. Public matches are listed live on the Spectate page.",
         "Each player chooses what spectators see: Hand, Custom Screen, Noise Gauge and more (or less).",
