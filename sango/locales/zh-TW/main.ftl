@@ -183,6 +183,7 @@ replays-export-open = 開啟算繪檔案
 replays-export-reset = 重設
 replays-export-scale = 縮放
 replays-export-scale-raw = 原始
+replays-export-format = 格式
 replays-export-twosided = 雙方視角
 replays-export-rounds = 回合：
 replays-export-setup = 準備

@@ -20,12 +20,15 @@ pub enum ExportMessage {
     /// User clicked Save As. App opens an async file dialog and, on
     /// result, dispatches [`Start`](Self::Start).
     SaveAs(std::path::PathBuf),
-    /// Internal: file dialog returned. Carries the source replay path +
-    /// the user-picked output path. App spawns the actual export task
-    /// in this handler.
+    /// Internal: file dialog returned. Carries the source replay path,
+    /// the user-picked output path, and the form as it was when Save As
+    /// was clicked: the dialog's file type was picked from it, so a
+    /// change made while the dialog is open can't write an MP4 into a
+    /// `.mkv`. App spawns the actual export task in this handler.
     Start {
         replay: std::path::PathBuf,
         output: std::path::PathBuf,
+        settings: ExportSettings,
     },
     /// Progress tick from the running export task: (completed, total)
     /// frame pairs. Includes the source replay path so the detail view
@@ -71,6 +74,9 @@ pub enum ExportMessage {
     SetNoBattleMusic(bool),
     /// "Custom" picked (or left) as the video size.
     SetCustomSize(bool),
+    /// "Fit the screens" (`None`) or a preset picked as the video size,
+    /// which also leaves Custom.
+    SetSize(Option<(u32, u32)>),
     /// The custom video size's width (`false`) or height (`true`) field.
     CustomSizeInput(bool, String),
     /// The export's 3D renderer and its options.
@@ -90,6 +96,9 @@ pub enum ExportMessage {
     StartClip {
         replay: std::path::PathBuf,
         output: std::path::PathBuf,
+        /// The form as it was when the save dialog opened, as for
+        /// [`Start`](Self::Start).
+        settings: ExportSettings,
         clip: crate::replay_render::Clip,
         /// The player's perspective-swap toggle at capture time — a
         /// swapped viewer exports the perspective it was showing.
@@ -106,14 +115,17 @@ impl ReplaysState {
         match msg {
             ExportMessage::SaveAs(replay_path) => Some(Effect::OpenExportSaveDialog {
                 replay: replay_path,
-                raw_output: self.export_settings.scale == 0,
+                settings: self.export_settings,
             }),
-            ExportMessage::Start { replay, output } => {
-                // Snapshot the form + round mask exactly as the
-                // user has it right now. With the panel forced
-                // open mid-render, the form widgets are out of
-                // reach until the render finishes anyway.
-                let settings = self.export_settings;
+            ExportMessage::Start {
+                replay,
+                output,
+                settings,
+            } => {
+                // The form comes from when Save As was clicked; the
+                // round mask is taken as the user has it right now. With
+                // the panel forced open mid-render, the form widgets are
+                // out of reach until the render finishes anyway.
                 // Where the chapters get cut. Empty until this replay's
                 // analysis has finished, in which case the render is one
                 // chapter covering the match — the same answer the mask
@@ -151,6 +163,7 @@ impl ReplaysState {
             ExportMessage::StartClip {
                 replay,
                 output,
+                settings,
                 clip,
                 swap_sides,
             } => {
@@ -161,7 +174,6 @@ impl ReplaysState {
                 // next visits the tab. The round mask doesn't apply
                 // (the span is the gate), so the form's checkboxes
                 // are left untouched.
-                let settings = self.export_settings;
                 // The clip's marks were captured from the live session,
                 // which can't say whether the first interval is a setup
                 // section — the chart's analysis can.
@@ -239,7 +251,7 @@ impl ReplaysState {
             ExportMessage::OpenFile(p) => Some(Effect::OpenPath(p)),
             ExportMessage::SetScale(s) => {
                 self.export_settings.scale = s.clamp(0, 10);
-                None
+                Some(Effect::PersistExportScale(self.export_settings.scale))
             }
             ExportMessage::SetLayout(l) => {
                 self.export_settings.layout = l;
@@ -287,6 +299,11 @@ impl ReplaysState {
                 let (w, h) = self.export_settings.layout.size.unwrap_or((1920, 1080));
                 self.export_custom_size = Some((w.to_string(), h.to_string()));
                 self.export_settings.layout.size = Some((w, h));
+                Some(Effect::PersistExportLayout(self.export_settings.layout))
+            }
+            ExportMessage::SetSize(size) => {
+                self.export_custom_size = None;
+                self.export_settings.layout.size = size;
                 Some(Effect::PersistExportLayout(self.export_settings.layout))
             }
             ExportMessage::CustomSizeInput(height, s) => {
@@ -447,7 +464,9 @@ pub struct PerReplay {
 pub struct ExportSettings {
     /// 0 = raw output (RGB24 + PCM, no upscale). 1..=10 = lossy
     /// `scale`× nearest-neighbor upscale. The form surfaces this as a
-    /// single 0..=10 slider with "raw" as the leftmost stop.
+    /// single 0..=10 picker with "raw" as the first stop, or, with a
+    /// set video size, as the Format picker. Kept in the config
+    /// ([`crate::config::Config::replay_export_scale`]).
     pub scale: u8,
     /// The video's size, how the screens are arranged in it and whether
     /// the other player's are there too, kept in the config
@@ -473,7 +492,7 @@ pub struct ExportSettings {
 impl Default for ExportSettings {
     fn default() -> Self {
         Self {
-            scale: 5,
+            scale: crate::config::default_replay_export_scale(),
             layout: Default::default(),
             input_display: false,
             input_players: [true; 2],
@@ -484,25 +503,32 @@ impl Default for ExportSettings {
     }
 }
 
+impl ExportSettings {
+    /// What the scale picker shows. With a set video size the scale
+    /// sizes nothing (the screens are laid out in the size picked), so
+    /// the picker only offers raw or MP4 then.
+    pub fn scale_pick(&self) -> widgets::ExportScale {
+        widgets::ExportScale {
+            scale: self.scale,
+            format_only: self.layout.size.is_some(),
+        }
+    }
+}
+
 impl ReplaysState {
     /// The tab's starting state, with the export's remembered settings.
-    pub fn with_export_settings(
-        rendering: crate::config::DsRendering,
-        layout: crate::config::ReplayExportLayout,
-        input_display: bool,
-        input_players: [bool; 2],
-        custom_screen_speedup: bool,
-        no_battle_music: bool,
-    ) -> Self {
+    pub fn with_export_settings(config: &crate::config::Config) -> Self {
         let mut state = Self::default();
-        state.export_settings.rendering = rendering;
-        state.export_settings.layout = layout;
-        state.export_settings.input_display = input_display;
-        state.export_settings.input_players = input_players;
-        state.export_settings.custom_screen_speedup = custom_screen_speedup;
-        state.export_settings.no_battle_music = no_battle_music;
+        let s = &mut state.export_settings;
+        s.scale = config.replay_export_scale.min(10);
+        s.rendering = config.replay_export_rendering;
+        s.layout = config.replay_export_layout;
+        s.input_display = config.replay_export_inputs;
+        s.input_players = config.replay_export_input_players;
+        s.custom_screen_speedup = config.replay_export_custom_speedup;
+        s.no_battle_music = config.replay_export_no_battle_music;
         // A remembered size that isn't one of the presets is a custom one.
-        if let Some((w, h)) = layout.size.filter(|s| !VIDEO_SIZES.contains(s)) {
+        if let Some((w, h)) = config.replay_export_layout.size.filter(|s| !VIDEO_SIZES.contains(s)) {
             state.export_custom_size = Some((w.to_string(), h.to_string()));
         }
         state
@@ -662,8 +688,16 @@ fn rendering_rows<'a>(lang: &'a LanguageIdentifier, r: crate::config::DsRenderin
 }
 
 /// The fixed video sizes on offer besides "Fit the screens" and a
-/// custom one.
-const VIDEO_SIZES: [(u32, u32); 4] = [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)];
+/// custom one: the usual landscape ones, then a vertical one for
+/// phone-shaped clips and a square one.
+const VIDEO_SIZES: [(u32, u32); 6] = [
+    (1280, 720),
+    (1920, 1080),
+    (2560, 1440),
+    (3840, 2160),
+    (1080, 1920),
+    (1080, 1080),
+];
 
 /// A muted caption-size form label.
 fn form_label<'a>(s: String) -> iced::widget::Text<'a> {
@@ -797,14 +831,8 @@ fn size_rows<'a>(
     let selected = sizes.iter().find(|c| c.value == current).cloned();
     let size_pick = widgets::picker(sizes, selected, move |c: widgets::Choice<Size>| match c.value {
         Size::Custom => Message::Export(ExportMessage::SetCustomSize(true)),
-        Size::Fit | Size::Fixed(..) => {
-            let mut l = l;
-            l.size = match c.value {
-                Size::Fixed(w, h) => Some((w, h)),
-                _ => None,
-            };
-            Message::Export(ExportMessage::SetLayout(l))
-        }
+        Size::Fit => Message::Export(ExportMessage::SetSize(None)),
+        Size::Fixed(w, h) => Message::Export(ExportMessage::SetSize(Some((w, h)))),
     })
     .text_size(TEXT_CAPTION);
     let mut size_row = row![form_label(t!(lang, "replays-export-size")), size_pick]
@@ -1114,7 +1142,7 @@ pub(super) fn export_popover<'a>(
     // either surface immediately updates the other.
     let scale_picker = widgets::replay_export_scale_picker(
         lang,
-        settings.scale,
+        settings.scale_pick(),
         |scale| Message::Export(ExportMessage::SetScale(scale)),
         None,
     );
@@ -1207,6 +1235,67 @@ pub(super) fn export_popover<'a>(
 mod tests {
     use super::*;
     use crate::netplay::{LinkIdent, Phase};
+
+    /// Picking a preset or "Fit the screens" after Custom leaves Custom,
+    /// so the form shows the size the render will use.
+    #[test]
+    fn a_preset_size_leaves_custom() {
+        let config = crate::config::Config::default();
+        let mut state = ReplaysState::default();
+        state.update_export(ExportMessage::SetCustomSize(true), &config);
+        assert!(state.export_custom_size.is_some());
+        state.update_export(ExportMessage::SetSize(Some((1080, 1920))), &config);
+        assert_eq!(state.export_custom_size, None);
+        assert_eq!(state.export_settings.layout.size, Some((1080, 1920)));
+        state.update_export(ExportMessage::SetCustomSize(true), &config);
+        state.update_export(ExportMessage::SetSize(None), &config);
+        assert_eq!(state.export_custom_size, None);
+        assert_eq!(state.export_settings.layout.size, None);
+    }
+
+    /// The scale is remembered, and the form Save As was clicked with is
+    /// the one the dialog's file type and the render both use.
+    #[test]
+    fn the_scale_is_kept_and_save_as_carries_the_form() {
+        let mut config = crate::config::Config::default();
+        assert_eq!(ReplaysState::with_export_settings(&config).export_settings.scale, 4);
+        config.replay_export_scale = 0;
+        let mut state = ReplaysState::with_export_settings(&config);
+        assert_eq!(state.export_settings.scale, 0);
+        let replay = std::path::PathBuf::from("a.sangoreplay");
+        let Some(Effect::OpenExportSaveDialog { settings, .. }) =
+            state.update_export(ExportMessage::SaveAs(replay.clone()), &config)
+        else {
+            panic!("Save As opens the dialog");
+        };
+        assert!(matches!(
+            state.update_export(ExportMessage::SetScale(3), &config),
+            Some(Effect::PersistExportScale(3))
+        ));
+        let Some(Effect::StartExport { settings: used, .. }) = state.update_export(
+            ExportMessage::Start {
+                replay,
+                output: "a.mkv".into(),
+                settings,
+            },
+            &config,
+        ) else {
+            panic!("Start starts the render");
+        };
+        assert_eq!(used.scale, 0);
+    }
+
+    /// The Format picker's MP4 keeps the scale in use, or starts from the
+    /// default one coming from raw.
+    #[test]
+    fn format_mp4_keeps_or_defaults_the_scale() {
+        let pick = |scale| widgets::ExportScale {
+            scale,
+            format_only: true,
+        };
+        assert_eq!(pick(0).mp4(), 4);
+        assert_eq!(pick(3).mp4(), 3);
+    }
 
     /// Connecting, the lobby and a running match all hold renders back;
     /// no netplay, or a failed attempt, doesn't.

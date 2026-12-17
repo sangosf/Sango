@@ -102,6 +102,13 @@ fn both_players() -> [bool; 2] {
     [true; 2]
 }
 
+/// A new install's replay export scale: 4x, an even upscale, since the
+/// encoder's 4:2:0 colour is stored per 2x2 block of pixels, and an odd
+/// scale lets each DS pixel's colour bleed into its neighbour's block.
+pub fn default_replay_export_scale() -> u8 {
+    4
+}
+
 fn default_ui_scale() -> f32 {
     1.0
 }
@@ -1035,6 +1042,11 @@ pub struct Config {
     /// The exported video's size and screen arrangement.
     #[serde(default)]
     pub replay_export_layout: ReplayExportLayout,
+    /// The export's output scale: 0 writes raw video (RGB24 + PCM),
+    /// 1 to 10 an MP4 at that whole multiple of the screens' size. With
+    /// a set video size, only the raw-or-MP4 half of it counts.
+    #[serde(default = "default_replay_export_scale")]
+    pub replay_export_scale: u8,
     /// Draw the input display into exported videos.
     #[serde(default)]
     pub replay_export_inputs: bool,
@@ -1340,6 +1352,7 @@ impl Default for Config {
             replay_view_rendering: DsRendering::default(),
             replay_export_rendering: DsRendering::default(),
             replay_export_layout: ReplayExportLayout::default(),
+            replay_export_scale: default_replay_export_scale(),
             replay_export_inputs: false,
             replay_export_input_players: [true; 2],
             replay_export_custom_speedup: false,
@@ -1760,6 +1773,7 @@ mod tests {
                 "integer": false,
                 "opponent": "PictureInPicture",
             },
+            "replay_export_scale": 2,
             "replay_export_inputs": true,
             "replay_export_input_players": [false, true],
             "replay_export_custom_speedup": true,
@@ -2231,6 +2245,17 @@ mod tests {
         let name = "星".repeat(24);
         let config: Config = serde_json::from_value(serde_json::json!({ "nickname": format!("{name}光") })).unwrap();
         assert_eq!(config.nickname.as_deref(), Some(name.as_str()));
+    }
+
+    /// The export scale is remembered, and a config from before it was
+    /// starts at the even 4x.
+    #[test]
+    fn replay_export_scale_is_kept_and_defaults_to_4() {
+        let config: Config = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(config.replay_export_scale, 4);
+        assert_eq!(Config::default().replay_export_scale, 4);
+        let config: Config = serde_json::from_value(serde_json::json!({ "replay_export_scale": 0 })).unwrap();
+        assert_eq!(config.replay_export_scale, 0);
     }
 
     #[test]

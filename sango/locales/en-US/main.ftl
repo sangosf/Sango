@@ -249,6 +249,7 @@ replays-export-open = Open render
 replays-export-reset = Reset
 replays-export-scale = Output resolution
 replays-export-scale-raw = raw
+replays-export-format = Format
 replays-export-size = Video size
 replays-export-input-display = Input display
 replays-export-input-players-both = Both players

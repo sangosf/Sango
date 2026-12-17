@@ -264,6 +264,7 @@ replays-export-cancelling = Wird abgebrochen…
 replays-export-reset = Zurücksetzen
 replays-export-scale = Skalierung
 replays-export-scale-raw = roh
+replays-export-format = Format
 replays-export-rounds = Runden:
 replays-export-setup = Vorbereitung
 replays-export-rounds-analyzing = Runden: Match wird analysiert…

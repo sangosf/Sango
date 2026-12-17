@@ -264,6 +264,7 @@ replays-export-cancelling = Cancelando…
 replays-export-reset = Redefinir
 replays-export-scale = Escala
 replays-export-scale-raw = bruto
+replays-export-format = Formato
 replays-export-rounds = Rodadas:
 replays-export-setup = Preparação
 replays-export-rounds-analyzing = Rounds: analisando a partida…

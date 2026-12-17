@@ -261,6 +261,7 @@ replays-export-cancelling = Đang hủy…
 replays-export-reset = Đặt lại
 replays-export-scale = Tỷ lệ
 replays-export-scale-raw = thô
+replays-export-format = Định dạng
 replays-export-rounds = Vòng:
 replays-export-setup = Chuẩn bị
 replays-export-rounds-analyzing = Vòng: đang phân tích trận đấu…

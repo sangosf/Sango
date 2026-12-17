@@ -299,6 +299,8 @@ pub enum Effect {
     PersistExportCustomSpeedup(bool),
     /// The export's "Remove battle music" was turned on or off: likewise.
     PersistExportNoBattleMusic(bool),
+    /// The export's output scale (or raw-or-MP4 format) changed: likewise.
+    PersistExportScale(u8),
     /// Reveal in the OS file manager with the file selected.
     RevealPath(std::path::PathBuf),
     /// User clicked Watch on a replay; App spawns the playback
@@ -323,12 +325,13 @@ pub enum Effect {
     CopyImage(image::RgbaImage),
     /// Open the native Save-File dialog for the given replay's
     /// rendered video. App picks a path async and dispatches
-    /// `Message::ExportStart`. `raw_output` selects the default
-    /// extension/filter: .mkv for raw RGB24 + PCM, .mp4 for
+    /// `Message::ExportStart`, carrying `settings` (the form as it was
+    /// when Save As was clicked) on to it. Their scale selects the
+    /// default extension/filter: .mkv for raw RGB24 + PCM, .mp4 for
     /// scaled exports.
     OpenExportSaveDialog {
         replay: std::path::PathBuf,
-        raw_output: bool,
+        settings: ExportSettings,
     },
     /// User confirmed an export. App decodes the replay, resolves
     /// hooks + ROMs, spawns the [`crate::replay_render`] job,

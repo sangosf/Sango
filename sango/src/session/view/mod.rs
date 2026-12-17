@@ -96,9 +96,10 @@ pub struct Ctx<'a> {
     /// The input display pads' colors, from the active theme.
     pub pad_colors: crate::replay_inputs::Colors,
     /// Quality mode used by replay exports: `0` is raw output at native
-    /// resolution; `1..=10` is lossy at that integer upscale. Owned by
-    /// the replays tab, but surfaced in the replay clip strip too.
-    pub clip_export_scale: u8,
+    /// resolution; `1..=10` is lossy at that integer upscale (only raw
+    /// or MP4 with a set video size). Owned by the replays tab, but
+    /// surfaced in the replay clip strip too.
+    pub clip_export_scale: crate::ui::widgets::ExportScale,
     pub clip_job: Option<ClipJob<'a>>,
     /// How many replays are waiting behind this one. The queue itself lives
     /// in the replays tab; the transport bar only needs the count, to say so

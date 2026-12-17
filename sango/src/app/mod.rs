@@ -305,14 +305,7 @@ impl App {
 
         sango_session::audio::KEEP_PITCH.store(config.keep_audio_pitch, std::sync::atomic::Ordering::Relaxed);
         sango_session::audio::LOW_LATENCY_SOLO.store(config.low_latency_audio, std::sync::atomic::Ordering::Relaxed);
-        let replays = ReplaysState::with_export_settings(
-            config.replay_export_rendering,
-            config.replay_export_layout,
-            config.replay_export_inputs,
-            config.replay_export_input_players,
-            config.replay_export_custom_speedup,
-            config.replay_export_no_battle_music,
-        );
+        let replays = ReplaysState::with_export_settings(&config);
         let mut app = Self {
             config,
             config_writer: config::Writer::new(),

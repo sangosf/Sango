@@ -183,6 +183,7 @@ replays-export-open = 打开渲染文件
 replays-export-reset = 重置
 replays-export-scale = 缩放
 replays-export-scale-raw = 原始
+replays-export-format = 格式
 replays-export-twosided = 双方视角
 replays-export-rounds = 回合：
 replays-export-setup = 准备

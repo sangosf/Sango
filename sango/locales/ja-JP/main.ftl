@@ -187,6 +187,7 @@ replays-export-open = 動画を開く
 replays-export-reset = リセット
 replays-export-scale = 拡大率
 replays-export-scale-raw = RAW
+replays-export-format = 形式
 replays-export-twosided = 両面表示
 replays-export-rounds = ラウンド:
 replays-export-setup = 準備

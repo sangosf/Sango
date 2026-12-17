@@ -471,7 +471,7 @@ impl App {
             replay_input_pads: self.config.replay_input_pads,
             replay_input_players: self.config.replay_input_players,
             pad_colors: crate::replay_inputs::Colors::of(&self.theme(self.main_window)),
-            clip_export_scale: self.replays.export_settings.scale,
+            clip_export_scale: self.replays.export_settings.scale_pick(),
             clip_job,
             queued: self.replays.queue.len(),
             autoplay_queue: self.config.replay_autoplay_queue,

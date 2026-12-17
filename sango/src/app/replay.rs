@@ -129,6 +129,11 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            E::PersistExportScale(scale) => {
+                self.config.replay_export_scale = scale;
+                self.persist_config();
+                iced::Task::none()
+            }
             E::PersistExportLayout(l) => {
                 self.config.replay_export_layout = l;
                 self.persist_config();
@@ -154,13 +159,14 @@ impl App {
             E::OpenExportSaveDialog { .. } if self.export_blocked() => iced::Task::none(),
             E::OpenExportSaveDialog {
                 replay: replay_path,
-                raw_output,
+                settings,
             } => {
                 let replay_for_msg = replay_path.clone();
-                self.export_save_dialog(replay_path, raw_output, "", move |output| {
+                self.export_save_dialog(replay_path, settings.scale == 0, "", move |output| {
                     tabs::replays::Message::Export(tabs::replays::ExportMessage::Start {
                         replay: replay_for_msg.clone(),
                         output,
+                        settings,
                     })
                 })
             }
@@ -712,14 +718,18 @@ impl App {
                 },
             )));
         }
-        let raw_output = self.replays.export_settings.scale == 0;
+        // The form as it is now, for both the dialog's file type and the
+        // render, so a change made while the dialog is open can't give
+        // the file the wrong extension.
+        let settings = self.replays.export_settings;
         let replay_for_msg = path.clone();
         let clip_label = crate::t!(&self.config.language, "playback-clip-tools");
         let clip_suffix = crate::library::save::sanitize_filename(&clip_label.to_lowercase());
-        self.export_save_dialog(path, raw_output, &format!("-{clip_suffix}"), move |output| {
+        self.export_save_dialog(path, settings.scale == 0, &format!("-{clip_suffix}"), move |output| {
             tabs::replays::Message::Export(tabs::replays::ExportMessage::StartClip {
                 replay: replay_for_msg.clone(),
                 output,
+                settings,
                 clip: clip.clone(),
                 swap_sides,
             })

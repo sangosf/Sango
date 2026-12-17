@@ -265,6 +265,7 @@ replays-export-cancelling = Отмена…
 replays-export-reset = Сбросить
 replays-export-scale = Масштаб
 replays-export-scale-raw = без обработки
+replays-export-format = Формат
 replays-export-rounds = Раунды:
 replays-export-setup = Подготовка
 replays-export-rounds-analyzing = Раунды: анализ матча…

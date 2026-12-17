@@ -28,7 +28,7 @@ pub(super) fn clip_lift(state: &State) -> f32 {
 pub(super) fn clip_strip<'a>(
     lang: &'a LanguageIdentifier,
     state: &'a State,
-    export_scale: u8,
+    export_scale: crate::ui::widgets::ExportScale,
     job: Option<ClipJob<'a>>,
 ) -> Element<'a, Message> {
     let chip = |icon: Icon, lit: bool, tip: String, msg: Option<Message>| -> Element<'a, Message> {
