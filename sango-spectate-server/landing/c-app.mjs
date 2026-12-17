@@ -591,6 +591,7 @@ body.landing .landing-slide-view {
   position: relative;
   overflow: hidden;
   aspect-ratio: 16 / 9;
+  max-width: 100%;
   border-radius: 5px;
   background: var(--surface);
 }
@@ -853,6 +854,37 @@ body.landing .landing-footer a:hover {
     tourEdges();
     selectTourTab(0, false);
   }
+
+  // Screenshots drawn pixel for pixel: the slider's box starts on a whole
+  // screen pixel and is a whole number of them wide and high, or the
+  // browser resamples the picture to a fractional spot and softens it.
+  const snapViews = () => {
+    const dpr = window.devicePixelRatio || 1;
+    for (const view of document.querySelectorAll(".landing-slide-view")) {
+      view.style.margin = view.style.width = view.style.height = "";
+      const r = view.getBoundingClientRect();
+      if (r.width === 0) continue;
+      const left = r.left + scrollX, top = r.top + scrollY;
+      const dx = (Math.ceil(left * dpr - 0.001) - left * dpr) / dpr;
+      const dy = (Math.ceil(top * dpr - 0.001) - top * dpr) / dpr;
+      const w = Math.round(r.width * dpr);
+      view.style.margin = dy + "px 0 0 " + dx + "px";
+      view.style.width = w / dpr + "px";
+      view.style.height = Math.round((w * 9) / 16) / dpr + "px";
+    }
+  };
+  let snapQueued = false;
+  const queueSnap = () => {
+    if (snapQueued) return;
+    snapQueued = true;
+    requestAnimationFrame(() => { snapQueued = false; snapViews(); });
+  };
+  new ResizeObserver(queueSnap).observe(document.body);
+  for (const panel of document.querySelectorAll(".landing-panel")) {
+    new MutationObserver(queueSnap).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+  }
+  addEventListener("load", queueSnap);
+  queueSnap();
 
   // Screenshot sliders: on to the next every few seconds while the panel
   // shows and the pointer or focus isn't on it; a dot picks one.
