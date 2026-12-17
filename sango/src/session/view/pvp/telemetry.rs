@@ -734,12 +734,19 @@ pub(super) fn telemetry_panel<'a>(
         .width(Fill);
     let panel = container(bar).padding([6.0, 8.0]).width(Fill).style(hud_chip_plate);
 
-    let bar = container(panel).width(Fill).padding(iced::Padding {
-        top: 0.0,
-        right: 12.0,
-        bottom: 8.0,
-        left: 12.0,
-    });
+    // Around the pane, the game's black backdrop, not the page's gray.
+    let bar = container(panel)
+        .width(Fill)
+        .padding(iced::Padding {
+            top: 0.0,
+            right: 12.0,
+            bottom: 8.0,
+            left: 12.0,
+        })
+        .style(|_: &iced::Theme| container::Style {
+            background: Some(iced::Background::Color(iced::Color::BLACK)),
+            ..Default::default()
+        });
     // Its height goes to the game region (see `view`).
     iced::widget::sensor(bar)
         .on_show(|size| Message::TelemetryResized(size.height))
