@@ -171,12 +171,18 @@ pub(super) fn export_page<'a>(
         t!(lang, "layout-editor-large-screen", screen = bottom_label),
     ];
     let video_size = (video.width, video.height);
+    // The outlines and handles in each player's DS colour (the preview's
+    // own outline colour), not the theme's: console 1 is the shown one.
+    let ds_colors: [Option<u8>; 2] =
+        [0u8, 1].map(|p| md.side(p).and_then(|s| s.firmware_color).and_then(|c| u8::try_from(c).ok()));
+    let accents = [shown, 1 - shown].map(|p| preview::player_colors(ds_colors[p], p == recorder).1);
     let preview_view = iced::widget::responsive(move |size| {
         let frame = preview::letterbox(video_size, size);
         let editor = crate::ui::layout_editor::Editor {
             scene,
             stand_in: false,
             labels: editor_labels.clone(),
+            accents: Some(accents),
             on_change: Box::new(move |d| Message::Export(ExportMessage::SetLayout(edited(layout, &scene, d, area)))),
         };
         iced::widget::stack![

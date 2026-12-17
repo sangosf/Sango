@@ -1182,6 +1182,7 @@ impl App {
                     scene,
                     stand_in,
                     labels: labels.clone(),
+                    accents: None,
                     on_change: Box::new(|d| Message::LayoutEditor(layout_editor::Message::Display(d))),
                 })
                 .width(iced::Length::Fixed(lw))

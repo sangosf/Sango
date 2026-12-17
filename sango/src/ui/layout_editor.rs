@@ -1068,6 +1068,9 @@ pub struct Editor<M> {
     /// "Top screen", "Bottom screen", the consoles' names, and Hybrid
     /// mode's large copies of the top and bottom screens.
     pub labels: [String; 6],
+    /// Each console's colour for its outlines, handles and lines (the
+    /// Export page's: the players' DS colours), else the theme's accent.
+    pub accents: Option<[Color; 2]>,
     pub on_change: Box<dyn Fn(DsDisplay) -> M>,
 }
 
@@ -1311,7 +1314,8 @@ impl<M> canvas::Program<M> for Editor<M> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         let scale = self.scale(bounds);
         let to_widget = |(x, y): (f32, f32)| Point::new(x / scale, y / scale);
-        let accent = theme.extended_palette().primary.base.color;
+        let theme_accent = theme.extended_palette().primary.base.color;
+        let accent_of = |console: usize| self.accents.map_or(theme_accent, |a| a[console.min(1)]);
         let text_color = theme.palette().text;
         let screens = self.scene.screens();
         let active = state.drag.as_ref().map(|d| d.grab).or(state.hover);
@@ -1337,7 +1341,7 @@ impl<M> canvas::Program<M> for Editor<M> {
                 self.stand_in.then_some(label),
                 matches!(active, Some(Grab::Move(c, sc) | Grab::Resize(c, sc)) if (c, sc) == (s.console, s.spot)),
                 matches!(active, Some(Grab::Resize(c, sc)) if (c, sc) == (s.console, s.spot)),
-                accent,
+                accent_of(s.console),
                 text_color,
             );
         }
@@ -1351,7 +1355,8 @@ impl<M> canvas::Program<M> for Editor<M> {
                 self.stand_in.then(|| pip_label(&self.labels)),
                 matches!(active, Some(Grab::PipMove | Grab::PipResize)),
                 matches!(active, Some(Grab::PipResize)),
-                accent,
+                // The other console's screen.
+                accent_of(1),
                 text_color,
             );
         }
@@ -1361,6 +1366,7 @@ impl<M> canvas::Program<M> for Editor<M> {
                     continue;
                 };
                 let lit = matches!(active, Some(Grab::Line(c, _)) if c == console);
+                let accent = accent_of(console);
                 let (a, b) = if l.vertical {
                     (to_widget((l.span.0, l.at)), to_widget((l.span.1, l.at)))
                 } else {
@@ -2402,6 +2408,7 @@ mod tests {
             scene: *s,
             stand_in: true,
             labels: Default::default(),
+            accents: None,
             on_change: Box::new(|d: DsDisplay| d),
         };
         let screens = s.screens();

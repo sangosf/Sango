@@ -162,7 +162,7 @@ pub(super) fn boxes(
 /// the swatch itself for the outline, or, for a recording without one,
 /// red for the recorder and blue for their opponent, as the replay's
 /// detail colours them.
-fn player_colors(index: Option<u8>, recorder: bool) -> (Color, Color) {
+pub(super) fn player_colors(index: Option<u8>, recorder: bool) -> (Color, Color) {
     let fallback = if recorder {
         widgets::FIELD_RED
     } else {
