@@ -526,6 +526,13 @@ replays-export-uneven-pixels-sized = { $fractional ->
     [yes] Điểm ảnh sẽ không đều: hãy tắt Tỉ lệ phân số, hoặc chọn kích thước video hay kích thước nội bộ khác.
    *[no] Điểm ảnh sẽ không đều: ở kích thước video này, các màn hình không phải là bội số nguyên của kích thước nội bộ. Hãy chọn kích thước video hay kích thước nội bộ khác.
 }
+replays-export-finalizing = Đang hoàn tất…
+replays-export-rate = { $speed }× thời gian thực
+replays-export-time-left = còn { $time }
+replays-export-software-fallback = Không thể khởi động OpenGL, nên video này được vẽ bằng trình kết xuất Phần mềm.
+replays-export-summary-one-console = Một máy
+replays-export-summary-both-consoles = Cả hai máy
+replays-export-summary-inputs = Đầu vào
 playback-speed-custom-screen = Tăng tốc 2× trong màn hình tùy chỉnh
 playback-input-display-show = Hiển thị màn hình đầu vào
 playback-input-display-player = Người chơi { $number }

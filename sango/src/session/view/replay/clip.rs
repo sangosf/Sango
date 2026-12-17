@@ -21,14 +21,15 @@ pub(super) fn clip_lift(state: &State) -> f32 {
 }
 
 /// The clip strip: mark-in/mark-out stamps, the marked span's
-/// wallclock readout, export quality, clear, and the export CTA —
-/// swapped wholesale for a progress line while an export job is
-/// running. Lives between the scrubber and the transport row, only
-/// while the bar's scissors toggle is on.
+/// wallclock readout, a one-line summary of the export settings the
+/// clip takes from the Render popover, export quality, clear, and the
+/// export CTA — swapped wholesale for a progress line while an export
+/// job is running. Lives between the scrubber and the transport row,
+/// only while the bar's scissors toggle is on.
 pub(super) fn clip_strip<'a>(
     lang: &'a LanguageIdentifier,
     state: &'a State,
-    export_scale: crate::ui::widgets::ExportScale,
+    export: ClipExport,
     job: Option<ClipJob<'a>>,
 ) -> Element<'a, Message> {
     let chip = |icon: Icon, lit: bool, tip: String, msg: Option<Message>| -> Element<'a, Message> {
@@ -56,20 +57,14 @@ pub(super) fn clip_strip<'a>(
     // strip is the player-side face of the same per-replay job the
     // replays tab shows, so there's exactly one of these at a time.
     if let Some(job) = job.filter(|j| j.result.is_none()) {
-        let pct = if job.total > 0 {
-            (job.completed as f32 / job.total as f32).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let caption = if job.cancelling {
-            t!(lang, "replays-export-cancelling")
-        } else {
-            format!(
-                "{} {}%",
-                t!(lang, "replays-export-progress"),
-                (pct * 100.0).round() as u32
-            )
-        };
+        let pct = job.fraction;
+        let mut caption = crate::tabs::replays::progress_caption(lang, job.cancelling, job.finalizing);
+        if !job.cancelling && !job.finalizing {
+            caption = format!(
+                "{caption} {}",
+                crate::tabs::replays::progress_text(lang, pct, false, job.rate)
+            );
+        }
         let cancel = chip(
             Icon::X,
             false,
@@ -166,10 +161,17 @@ pub(super) fn clip_strip<'a>(
             None => {}
         }
     }
+    // Everything else the clip's video takes from the Render popover,
+    // so none of it comes as a surprise.
+    strip = strip.push(
+        text(export.summary.text(lang))
+            .size(12)
+            .style(widgets::muted_text_style),
+    );
     // Full replay exports use this exact picker and state too.
     let quality_menu = widgets::replay_export_scale_picker(
         lang,
-        export_scale,
+        export.scale,
         Message::SetClipExportScale,
         Some(Message::BarMenuToggled),
     );

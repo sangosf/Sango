@@ -373,6 +373,22 @@ pub enum SeatPlacement {
 }
 
 impl SeatPlacement {
+    /// The most canvas pixels per native pixel any of the seat's screens
+    /// is drawn at, either way and in any of Auto's variants: how big
+    /// the seat's picture is worth reading back.
+    fn largest_scale(&self) -> f32 {
+        let all: Vec<&Placement> = match self {
+            SeatPlacement::Fixed(p) => p.iter().collect(),
+            SeatPlacement::Auto { even, upper, lower } => even.iter().chain(upper).chain(lower).collect(),
+        };
+        all.iter()
+            .map(|p| {
+                let m = p.transform;
+                m[0].hypot(m[1]).max(m[2].hypot(m[3]))
+            })
+            .fold(0.0f32, f32::max)
+    }
+
     /// The placement for `history`, the last three frames' main-engine
     /// screen, newest first (`true` = upper).
     fn pick(&self, history: [bool; 3]) -> (u8, &[Placement]) {
@@ -755,6 +771,9 @@ pub struct Render<W: Writer> {
 
     progress_base: usize,
     progress_total: usize,
+    /// See [`Self::software_fallback`].
+    software_fallback: bool,
+    tps: f64,
 }
 
 impl<W: Writer> Render<W> {
@@ -823,32 +842,32 @@ impl<W: Writer> Render<W> {
         // restore replaces everything it would have reached.
         // Observed when the custom screens are sped up: that's what says
         // when one is open.
-        let mut playback = backend
-            .open_replay(config)?
-            .linear_observed(land_on, custom_screen_speedup)?;
+        let set = backend.open_replay(config)?;
+        canceller.check()?;
+        let booted = boot_cancellable(&set, land_on, custom_screen_speedup, canceller);
+        // A cancel during the walk fails the boot; say it as a cancel.
+        canceller.check()?;
+        let mut playback = booted?;
         // Drop the audio the boot piled up (nothing drained during it).
         playback.discard_audio();
 
-        // The display renderer, on every seat the video shows. A seat
-        // the engine can't give it to stays native, and so does the
-        // composition if none took it.
-        let mut display = [false; 2];
-        if renderer.kind != sango_match::DisplayRendererKind::Native {
-            for (slot, seat) in [first_seat, 1 - first_seat].into_iter().enumerate() {
-                if slot == 0 || twosided {
-                    display[seat] = playback.set_display_renderer(seat, renderer, layout.composite_size());
-                }
-            }
+        // A console the video doesn't show is still emulated (both
+        // consoles run the match), but nothing it draws is ever read:
+        // it skips drawing its picture, as a live match's remote seat
+        // does. Its sound is made only where the video has it.
+        let other = 1 - first_seat;
+        if !twosided {
+            playback.set_seat_render(other, false);
         }
-        let internal = if display.iter().any(|&d| d) {
-            renderer.scale.clamp(1, 16) as u32
-        } else {
-            1
-        };
-        // Compose at the internal resolution and let the encoder's
+        if !twosided || audio == ExportAudio::ShownPlayer {
+            playback.set_seat_host_audio(other, false);
+        }
+
+        // What the frame is composed at, times native, for the internal
+        // resolution `internal`: that resolution, letting the encoder's
         // nearest-neighbor upscale reach the output when it divides
-        // evenly; otherwise compose at the output resolution itself.
-        let (compose_scale, encoder_scale) = match scale {
+        // evenly; otherwise the output resolution itself.
+        let compose = |internal: u32| match scale {
             None => (internal, 1),
             Some(n) => {
                 let n = n.max(1) as u32;
@@ -859,6 +878,39 @@ impl<W: Writer> Render<W> {
                 }
             }
         };
+
+        // The display renderer, on every seat the video shows. A seat
+        // the engine can't give it to stays native, and so does the
+        // composition if none took it. Each is read back no bigger than
+        // the video shows its screens (see `readback_scale`).
+        let mut display = [false; 2];
+        let mut software_fallback = false;
+        if renderer.kind != sango_match::DisplayRendererKind::Native {
+            let internal = renderer.scale.clamp(1, 16) as u32;
+            for (slot, seat) in [first_seat, other].into_iter().enumerate() {
+                if slot == 0 || twosided {
+                    let shown = match &canvas {
+                        Some(c) => c.seats.get(slot).map_or(0.0, SeatPlacement::largest_scale),
+                        None => compose(internal).0 as f32,
+                    };
+                    let seat_renderer = sango_match::DisplayRenderer {
+                        output_scale: readback_scale(internal, shown),
+                        ..renderer
+                    };
+                    display[seat] = playback.set_display_renderer(seat, seat_renderer, layout.composite_size());
+                    // OpenGL couldn't start: this seat is drawn by the
+                    // console's own (software) renderer instead.
+                    software_fallback |= !display[seat];
+                    canceller.check()?;
+                }
+            }
+        }
+        let internal = if display.iter().any(|&d| d) {
+            renderer.scale.clamp(1, 16) as u32
+        } else {
+            1
+        };
+        let (compose_scale, encoder_scale) = compose(internal);
         let side_size = (native_side.0 * compose_scale, native_side.1 * compose_scale);
         let (width, height) = if twosided {
             (side_size.0 * 2, side_size.1)
@@ -892,7 +944,9 @@ impl<W: Writer> Render<W> {
         if audio == ExportAudio::SeparateTracks {
             settings.audio_track_names = vec![seat_names[first_seat].clone(), seat_names[1 - first_seat].clone()];
         }
+        canceller.check()?;
         let session = encoder_facade::Session::new(settings, canceller)?;
+        canceller.check()?;
         let output = encoder_facade::Output::new(open_output()?);
 
         let progress_base = playback.cursor() as usize;
@@ -967,8 +1021,23 @@ impl<W: Writer> Render<W> {
             open_chapter: None,
             progress_base,
             progress_total,
+            software_fallback,
+            tps: backend.tps().to_f64().unwrap_or(60.0),
             playback,
         })
+    }
+
+    /// An OpenGL renderer was asked for and a console the video shows
+    /// couldn't have it, so its picture is the console's own (software)
+    /// one: worth telling the person who picked OpenGL.
+    pub fn software_fallback(&self) -> bool {
+        self.software_fallback
+    }
+
+    /// The console's frame clock, ticks per second: what a host turns
+    /// [`Progress::Rendering`]'s ticks into real time with.
+    pub fn tps(&self) -> f64 {
+        self.tps
     }
 
     /// Advance the render by at most `max_ticks` re-simulated ticks, or
@@ -1266,6 +1335,70 @@ impl<W: Writer> Render<W> {
     }
 }
 
+/// The scale a display renderer drawing at `internal` times native
+/// reads its frames back at, for screens the video shows at `shown`
+/// times native at most ([`sango_match::DisplayRenderer::output_scale`],
+/// `0` for `internal` itself). The GPU halves the picture on the way
+/// out (each pixel the average of a 2×2 block, as the render's own
+/// shrinking does on the CPU), so only what the video shows crosses to
+/// the CPU and gets copied. Halving only, and never below what is shown:
+/// a picture shown at or above its internal resolution, or between two
+/// halvings, is read back whole or at the halving above it, and the
+/// render scales the rest as before.
+fn readback_scale(internal: u32, shown: f32) -> u8 {
+    let internal = internal.clamp(1, 16);
+    if shown <= 0.0 {
+        return 0;
+    }
+    // One pixel past a whole scale is the next one, as the viewer rounds.
+    let shown = (shown - 0.001).ceil().max(1.0) as u32;
+    let mut out = internal;
+    while out % 2 == 0 && out / 2 >= shown {
+        out /= 2;
+    }
+    if out == internal {
+        0
+    } else {
+        out as u8
+    }
+}
+
+/// Boot `set`'s pair for a render ([`sango_match::ReplaySet::linear_observed`]),
+/// stopping the priming walk when `canceller` is killed: the walk is
+/// seconds long, and before this a Cancel clicked during it only took
+/// once the walk was over. The walk checks the set's own cancel flag,
+/// so a watcher passes the canceller's on to it.
+fn boot_cancellable(
+    set: &sango_match::ReplaySet,
+    land_on: Option<&sango_match::Capture>,
+    observe: bool,
+    canceller: &Canceller,
+) -> std::result::Result<sango_match::Playback, sango_match::Error> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = canceller;
+        set.linear_observed(land_on, observe)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let booted = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !booted.load(std::sync::atomic::Ordering::Relaxed) {
+                    if canceller.is_cancelled() {
+                        set.cancel();
+                        return;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+            });
+            let result = set.linear_observed(land_on, observe);
+            booted.store(true, std::sync::atomic::Ordering::Relaxed);
+            result
+        })
+    }
+}
+
 /// How many audio tracks a render with this sound writes.
 fn audio_track_count(audio: ExportAudio) -> usize {
     match audio {
@@ -1297,21 +1430,45 @@ fn mix_pending(pending: &mut [Vec<i16>; 2], slack: usize, out: &mut Vec<i16>) {
     }
 }
 
-/// Run a render to completion on the calling thread, reporting
-/// `(done, total)` ticks as it goes — the shape a host with a thread to
-/// spare wants. A browser host drives [`Render`] from its event loop
-/// instead; see the module docs.
+/// What [`render`] tells its host as it goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Report {
+    /// The pair is booted and the encoders are open: the frames start
+    /// now. Whether an OpenGL renderer that was asked for couldn't start
+    /// ([`Render::software_fallback`]), and the console's frame clock in
+    /// ticks per second ([`Render::tps`]).
+    Started { software_fallback: bool, tps: f64 },
+    /// `done` of `total` ticks re-simulated (see [`Progress::Rendering`]).
+    Rendering { done: usize, total: usize },
+    /// Every frame is in; the encoders are finishing and the container
+    /// is being closed. Said once.
+    Finalizing,
+}
+
+/// Run a render to completion on the calling thread, reporting how far
+/// along it is as it goes — the shape a host with a thread to spare
+/// wants. A browser host drives [`Render`] from its event loop instead;
+/// see the module docs.
 pub fn render<W: Writer>(
     request: Request<'_>,
     open_output: impl FnOnce() -> encoder_facade::Result<W>,
     canceller: &Canceller,
-    progress_callback: impl Fn(usize, usize),
+    mut report: impl FnMut(Report),
 ) -> Result<W> {
     let mut render = Render::new(request, open_output, canceller)?;
+    report(Report::Started {
+        software_fallback: render.software_fallback(),
+        tps: render.tps(),
+    });
+    let mut finalizing = false;
     loop {
         match render.pump(BLOCKING_SLICE_TICKS)? {
-            Progress::Rendering { done, total } => progress_callback(done, total),
-            Progress::Flushing => {}
+            Progress::Rendering { done, total } => report(Report::Rendering { done, total }),
+            Progress::Flushing => {
+                if !std::mem::replace(&mut finalizing, true) {
+                    report(Report::Finalizing);
+                }
+            }
             Progress::Done(done) => return Ok(done),
         }
     }
@@ -1620,6 +1777,61 @@ mod tests {
         mix_pending(&mut pending, 4, &mut out);
         assert_eq!(out, vec![5; 8]);
         assert_eq!(pending[0].len(), 4);
+    }
+
+    /// A picture is read back halved as far as the video still shows it
+    /// at or above that size, never smaller than shown, and whole when
+    /// it is shown at its internal resolution or bigger.
+    #[test]
+    fn the_readback_is_halved_down_to_the_size_shown() {
+        // Shown at or above the internal resolution: read back whole.
+        assert_eq!(readback_scale(4, 4.0), 0);
+        assert_eq!(readback_scale(4, 8.0), 0);
+        assert_eq!(readback_scale(1, 1.0), 0);
+        // Whole halvings.
+        assert_eq!(readback_scale(4, 2.0), 2);
+        assert_eq!(readback_scale(4, 1.0), 1);
+        assert_eq!(readback_scale(8, 2.0), 2);
+        assert_eq!(readback_scale(6, 3.0), 3);
+        // Between two halvings: the one above it, the CPU does the rest.
+        assert_eq!(readback_scale(4, 3.0), 0);
+        assert_eq!(readback_scale(8, 2.5), 4);
+        assert_eq!(readback_scale(6, 2.0), 3);
+        // An odd resolution can't be halved.
+        assert_eq!(readback_scale(5, 1.0), 0);
+        // A hair over a whole size is that size, as the viewer rounds.
+        assert_eq!(readback_scale(4, 2.0004), 2);
+        assert_eq!(readback_scale(4, 0.5), 1);
+        // A seat with nothing on the canvas keeps the default.
+        assert_eq!(readback_scale(4, 0.0), 0);
+    }
+
+    /// A seat's size is its biggest screen either way (an aspect can
+    /// stretch one axis), over every Auto variant.
+    #[test]
+    fn a_seats_largest_scale_covers_every_screen_and_variant() {
+        let at = |sx: f32, sy: f32| Placement {
+            screen: 0,
+            transform: [sx, 0.0, 0.0, sy, 0.0, 0.0],
+        };
+        assert_eq!(
+            SeatPlacement::Fixed(vec![at(2.0, 2.0), at(1.0, 1.0)]).largest_scale(),
+            2.0
+        );
+        assert_eq!(SeatPlacement::Fixed(vec![at(3.0, 2.0)]).largest_scale(), 3.0);
+        // A quarter turn swaps the axes into the other entries.
+        let turned = Placement {
+            screen: 1,
+            transform: [0.0, 2.5, -2.5, 0.0, 0.0, 0.0],
+        };
+        assert_eq!(SeatPlacement::Fixed(vec![turned]).largest_scale(), 2.5);
+        let auto = SeatPlacement::Auto {
+            even: vec![at(1.0, 1.0)],
+            upper: vec![at(3.0, 3.0)],
+            lower: vec![at(2.0, 2.0)],
+        };
+        assert_eq!(auto.largest_scale(), 3.0);
+        assert_eq!(SeatPlacement::Fixed(vec![]).largest_scale(), 0.0);
     }
 
     /// Separate tracks are the only two-track sound; a mix is one.

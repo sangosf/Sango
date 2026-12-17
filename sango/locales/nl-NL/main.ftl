@@ -538,6 +538,13 @@ replays-export-uneven-pixels-sized = { $fractional ->
     [yes] De pixels worden ongelijk: zet Fractionele schaling uit, of kies een andere videogrootte of interne resolutie.
    *[no] De pixels worden ongelijk: in deze videogrootte zijn de schermen geen heel veelvoud van de interne resolutie. Kies een andere videogrootte of interne resolutie.
 }
+replays-export-finalizing = Afronden…
+replays-export-rate = { $speed }× realtime
+replays-export-time-left = nog { $time }
+replays-export-software-fallback = OpenGL kon niet starten, dus deze video is getekend met de Software-renderer.
+replays-export-summary-one-console = Eén console
+replays-export-summary-both-consoles = Beide consoles
+replays-export-summary-inputs = Invoer
 playback-speed-custom-screen = 2× snelheid tijdens aangepaste schermweergave
 playback-input-display-show = Toon invoerweergave
 playback-input-display-player = Speler { $number }

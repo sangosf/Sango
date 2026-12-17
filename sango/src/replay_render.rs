@@ -74,8 +74,17 @@ pub enum RenderError {
 
 /// What a running render reports.
 pub enum Event {
+    /// The render is past its startup (booting the consoles, opening
+    /// the encoders) and its frames start now: whether an OpenGL
+    /// renderer that was asked for couldn't start, so the video is drawn
+    /// in Software instead, and the console's frame clock (ticks per
+    /// second), for turning progress into real time.
+    Started { software_fallback: bool, tps: f64 },
     /// `(completed, total)` ticks rendered.
     Progress { completed: usize, total: usize },
+    /// Every frame is in; the encoders are finishing and the file is
+    /// being closed.
+    Finalizing,
     /// The render ended: the written file, or why it didn't get written
     /// (including a cancel through the [`Canceller`]). Always the last
     /// event.
@@ -92,7 +101,7 @@ pub fn spawn(
 ) -> impl futures::Stream<Item = Event> + Send + 'static {
     use futures::StreamExt;
 
-    let (progress_tx, progress_rx) = futures::channel::mpsc::unbounded::<(usize, usize)>();
+    let (progress_tx, progress_rx) = futures::channel::mpsc::unbounded::<Event>();
     let done: std::sync::Arc<std::sync::Mutex<Option<Result<std::path::PathBuf, RenderError>>>> = Default::default();
     let done_thread = done.clone();
     // The export is fully synchronous (std::process ffmpeg subprocesses,
@@ -108,8 +117,13 @@ pub fn spawn(
             // moment the callback (and thus the moved sender) is dropped,
             // and the stream below reads `done` while it's still unset.
             let cb_tx = progress_tx.clone();
-            let cb = move |current: usize, total: usize| {
-                let _ = cb_tx.unbounded_send((current, total));
+            let cb = move |report: sango_replay_renderer::Report| {
+                use sango_replay_renderer::Report as R;
+                let _ = cb_tx.unbounded_send(match report {
+                    R::Started { software_fallback, tps } => Event::Started { software_fallback, tps },
+                    R::Rendering { done, total } => Event::Progress { completed: done, total },
+                    R::Finalizing => Event::Finalizing,
+                });
             };
             let Job {
                 engine,
@@ -158,16 +172,13 @@ pub fn spawn(
     if let Err(e) = spawned {
         *done.lock().unwrap() = Some(Err(RenderError::Spawn(e)));
     }
-    progress_rx
-        .map(|(completed, total)| Event::Progress { completed, total })
-        .chain(futures::stream::once(async move {
-            Event::Finished(done.lock().unwrap().take().unwrap_or(Err(RenderError::NoResult)))
-        }))
+    progress_rx.chain(futures::stream::once(async move {
+        Event::Finished(done.lock().unwrap().take().unwrap_or(Err(RenderError::NoResult)))
+    }))
 }
 
-/// Render `request` to `output_path`, reporting `(completed, total)`
-/// ticks through `progress_callback`. Fully synchronous; [`spawn`] runs
-/// it on a thread of its own.
+/// Render `request` to `output_path`, telling `report` how far along it
+/// is. Fully synchronous; [`spawn`] runs it on a thread of its own.
 ///
 /// The video is written to [`part_path`] beside the picked file and only
 /// renamed over it once it is complete: a cancelled or failed render
@@ -177,7 +188,7 @@ fn render(
     request: Request<'_>,
     output_path: &std::path::Path,
     canceller: &Canceller,
-    progress_callback: impl Fn(usize, usize),
+    report: impl FnMut(sango_replay_renderer::Report),
 ) -> Result<(), RenderError> {
     let part = PartFile::new(part_path(output_path));
     let file = sango_replay_renderer::render(
@@ -193,7 +204,7 @@ fn render(
                 .open(&part.path)?)
         },
         canceller,
-        progress_callback,
+        report,
     )?;
     // Closed before the rename: Windows won't move a file that is open.
     drop(file);

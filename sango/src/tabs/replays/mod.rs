@@ -19,7 +19,10 @@ mod list;
 use crate::library::game::family_display_name_or_raw;
 use detail::replay_detail;
 pub use canvas::{canvas as export_canvas, input_spots as export_input_spots};
-pub use export::{netplay_blocks_export, ExportError, ExportMessage, ExportSettings, PerReplay};
+pub use export::{
+    clip_span_label, netplay_blocks_export, progress_caption, progress_text, ExportError, ExportMessage, ExportRate,
+    ExportSettings, ExportSummary, PerReplay,
+};
 use format::{format_ts, link_code_display};
 pub use list::DateFilter;
 

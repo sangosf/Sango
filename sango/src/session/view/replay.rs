@@ -107,7 +107,7 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
             ctx.opponent_view,
             pov,
             ctx.replay_rendering,
-            ctx.clip_export_scale,
+            ctx.clip_export,
             ctx.clip_job,
             ctx.queued,
             ctx.autoplay_queue,
@@ -486,7 +486,7 @@ fn replay_controls<'a>(
     opponent_view: crate::config::OpponentView,
     pov: (crate::config::OpponentView, bool),
     rendering: crate::config::DsRendering,
-    clip_export_scale: crate::ui::widgets::ExportScale,
+    clip_export: ClipExport,
     clip_job: Option<ClipJob<'a>>,
     queued: usize,
     autoplay_queue: bool,
@@ -503,7 +503,7 @@ fn replay_controls<'a>(
         opponent_view,
         pov,
         rendering,
-        clip_export_scale,
+        clip_export,
         clip_job,
         queued,
         autoplay_queue,
@@ -574,7 +574,7 @@ fn replay_bar<'a>(
     opponent_view: crate::config::OpponentView,
     pov: (crate::config::OpponentView, bool),
     rendering: crate::config::DsRendering,
-    clip_export_scale: crate::ui::widgets::ExportScale,
+    clip_export: ClipExport,
     clip_job: Option<ClipJob<'a>>,
     queued: usize,
     autoplay_queue: bool,
@@ -917,7 +917,7 @@ fn replay_bar<'a>(
     // subtree and reset its widget state mid-interaction — the speed
     // menu's open dropdown died exactly that way.
     let clip_row: Element<'a, Message> = if tools_open {
-        clip_strip(lang, state, clip_export_scale, clip_job)
+        clip_strip(lang, state, clip_export, clip_job)
     } else {
         iced::widget::Space::new().height(0.001).into()
     };

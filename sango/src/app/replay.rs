@@ -555,11 +555,17 @@ impl App {
         iced::Task::stream(crate::replay_render::spawn(job, output_path, canceller)).map(move |event| {
             let replay = replay_path.clone();
             M::Export(match event {
+                crate::replay_render::Event::Started { software_fallback, tps } => ExportMessage::Started {
+                    replay,
+                    software_fallback,
+                    tps,
+                },
                 crate::replay_render::Event::Progress { completed, total } => ExportMessage::Progress {
                     replay,
                     completed,
                     total,
                 },
+                crate::replay_render::Event::Finalizing => ExportMessage::Finalizing(replay),
                 crate::replay_render::Event::Finished(result) => ExportMessage::Finished {
                     replay,
                     result: result.map_err(|e| ExportError::Render(std::sync::Arc::new(e))),
@@ -749,9 +755,10 @@ impl App {
         // the file the wrong extension.
         let settings = self.replays.export_settings;
         let replay_for_msg = path.clone();
-        let clip_label = crate::t!(&self.config.language, "playback-clip-tools");
-        let clip_suffix = crate::library::save::sanitize_filename(&clip_label.to_lowercase());
-        self.export_save_dialog(path, settings.scale == 0, &format!("-{clip_suffix}"), move |output| {
+        // Named by the span it covers, so each clip of a replay suggests
+        // a name of its own ("match 1m02-1m40.mp4").
+        let span = tabs::replays::clip_span_label(clip.start, clip.end);
+        self.export_save_dialog(path, settings.scale == 0, &format!(" {span}"), move |output| {
             tabs::replays::Message::Export(tabs::replays::ExportMessage::StartClip {
                 replay: replay_for_msg.clone(),
                 output,

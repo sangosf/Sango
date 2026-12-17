@@ -538,6 +538,13 @@ replays-export-uneven-pixels-sized = { $fractional ->
     [yes] Os pixels vão sair desiguais: desative a Escala fracionária ou escolha outro tamanho do vídeo ou outra resolução interna.
    *[no] Os pixels vão sair desiguais: neste tamanho do vídeo as telas não são um múltiplo inteiro da resolução interna. Escolha outro tamanho do vídeo ou outra resolução interna.
 }
+replays-export-finalizing = Finalizando…
+replays-export-rate = { $speed }× o tempo real
+replays-export-time-left = faltam { $time }
+replays-export-software-fallback = O OpenGL não pôde iniciar, então este vídeo foi desenhado com o renderizador Software.
+replays-export-summary-one-console = Um console
+replays-export-summary-both-consoles = Os dois consoles
+replays-export-summary-inputs = Entradas
 playback-speed-custom-screen = 2× velocidade durante qualquer tela personalizada
 playback-input-display-show = Mostrar exibição de entrada
 playback-input-display-player = Jogador { $number }

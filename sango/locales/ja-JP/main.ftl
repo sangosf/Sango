@@ -534,6 +534,13 @@ replays-export-uneven-pixels-sized = { $fractional ->
     [yes] ピクセルが不揃いになります：フラクショナルスケーリングをオフにするか、別の動画サイズか内部解像度を選んでください。
    *[no] ピクセルが不揃いになります：この動画サイズでは画面が内部解像度の整数倍になりません。別の動画サイズか内部解像度を選んでください。
 }
+replays-export-finalizing = 仕上げ中…
+replays-export-rate = 実時間の{ $speed }×
+replays-export-time-left = 残り{ $time }
+replays-export-software-fallback = OpenGLを開始できなかったため、この動画はソフトウェアレンダラーで描画されました。
+replays-export-summary-one-console = 本体1台
+replays-export-summary-both-consoles = 本体2台
+replays-export-summary-inputs = 入力表示
 playback-speed-custom-screen = カスタム画面中は2×速度
 playback-input-display-show = 入力表示を表示
 playback-input-display-player = プレイヤー { $number }

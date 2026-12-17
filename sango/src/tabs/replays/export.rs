@@ -30,6 +30,15 @@ pub enum ExportMessage {
         output: std::path::PathBuf,
         settings: ExportSettings,
     },
+    /// The running export got past its startup and its frames start
+    /// now: whether it fell back from OpenGL to Software, and the
+    /// console's frame clock (ticks per second) its progress is
+    /// measured against.
+    Started {
+        replay: std::path::PathBuf,
+        software_fallback: bool,
+        tps: f64,
+    },
     /// Progress tick from the running export task: (completed, total)
     /// frame pairs. Includes the source replay path so the detail view
     /// can decide whether to render its status line.
@@ -46,6 +55,9 @@ pub enum ExportMessage {
         replay: std::path::PathBuf,
         result: Result<std::path::PathBuf, ExportError>,
     },
+    /// Every frame of the running export is in; the encoders are
+    /// finishing and the file is being closed.
+    Finalizing(std::path::PathBuf),
     /// Dismiss a finished (or failed) export job from the per-replay
     /// job map. Path identifies which job to drop so the detail panel
     /// can offer a per-replay close button.
@@ -206,6 +218,20 @@ impl ReplaysState {
                     canceller,
                 })
             }
+            ExportMessage::Started {
+                replay,
+                software_fallback,
+                tps,
+            } => {
+                if let Some(job) = self.per.get_mut(&replay).and_then(|e| e.job.as_mut()) {
+                    if job.result.is_none() {
+                        job.started = Some(std::time::Instant::now());
+                        job.tps = tps;
+                        job.software_fallback = software_fallback;
+                    }
+                }
+                None
+            }
             ExportMessage::Progress {
                 replay,
                 completed,
@@ -215,6 +241,17 @@ impl ReplaysState {
                     if job.result.is_none() {
                         job.completed = completed;
                         job.total = total;
+                        job.rate = job
+                            .started
+                            .and_then(|t| ExportRate::measure(t.elapsed(), completed, total, job.tps));
+                    }
+                }
+                None
+            }
+            ExportMessage::Finalizing(replay) => {
+                if let Some(job) = self.per.get_mut(&replay).and_then(|e| e.job.as_mut()) {
+                    if job.result.is_none() {
+                        job.finalizing = true;
                     }
                 }
                 None
@@ -445,6 +482,18 @@ pub struct ExportJob {
     /// lets `Message::ExportFinished` distinguish a user-cancelled
     /// run from a real failure.
     pub canceller: crate::replay_render::Canceller,
+    /// When the render's frames started ([`ExportMessage::Started`]):
+    /// its speed is measured from there, leaving out the startup.
+    pub started: Option<std::time::Instant>,
+    /// The console's frame clock, ticks per second.
+    pub tps: f64,
+    /// How fast it's going and how long is left, once that can be told.
+    pub rate: Option<ExportRate>,
+    /// Every frame is in and the encoders are finishing.
+    pub finalizing: bool,
+    /// OpenGL was picked but couldn't start, so the video is drawn in
+    /// Software: the finished popover says so.
+    pub software_fallback: bool,
 }
 
 impl ExportJob {
@@ -455,7 +504,157 @@ impl ExportJob {
             result: None,
             output,
             canceller: crate::replay_render::Canceller::new(),
+            started: None,
+            tps: 60.0,
+            rate: None,
+            finalizing: false,
+            software_fallback: false,
         }
+    }
+
+    /// The bar's fill, 0 to 1.
+    pub fn fraction(&self) -> f32 {
+        if self.finalizing {
+            1.0
+        } else if self.total > 0 {
+            (self.completed as f32 / self.total as f32).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// See [`progress_caption`].
+    pub fn caption(&self, lang: &LanguageIdentifier) -> String {
+        progress_caption(lang, self.canceller.is_cancelled(), self.finalizing)
+    }
+
+    /// See [`progress_text`].
+    pub fn progress_text(&self, lang: &LanguageIdentifier) -> String {
+        progress_text(lang, self.fraction(), self.finalizing, self.rate)
+    }
+}
+
+/// What a running export says about itself: "Rendering…", or
+/// "Finalizing…" once every frame is in, or "Cancelling…". The Render
+/// popover and the clip strip both say it.
+pub fn progress_caption(lang: &LanguageIdentifier, cancelling: bool, finalizing: bool) -> String {
+    if cancelling {
+        t!(lang, "replays-export-cancelling")
+    } else if finalizing {
+        t!(lang, "replays-export-finalizing")
+    } else {
+        t!(lang, "replays-export-progress")
+    }
+}
+
+/// A running export's percentage (`fraction` of 1), then its speed and
+/// time left once they can be told: "45% · 2.3× real time · 1:05 left".
+/// Empty while finalizing, which has no measure of its own.
+pub fn progress_text(lang: &LanguageIdentifier, fraction: f32, finalizing: bool, rate: Option<ExportRate>) -> String {
+    if finalizing {
+        return String::new();
+    }
+    let pct = format!("{}%", (fraction * 100.0).round() as u32);
+    match rate {
+        Some(rate) => format!("{pct} · {}", rate.text(lang)),
+        None => pct,
+    }
+}
+
+/// How fast a running export goes against the replay's own time, and
+/// how long it has left at that pace.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExportRate {
+    /// Seconds of the replay rendered per second (2.3 = 2.3× real time).
+    pub speed: f64,
+    /// Seconds left.
+    pub left: f64,
+}
+
+impl ExportRate {
+    /// The rate after `elapsed` of rendering `done` of `total` ticks at
+    /// `tps` ticks per second. `None` in the first second (too little to
+    /// go on: the first frames include the display renderer warming up)
+    /// and before any tick.
+    pub fn measure(elapsed: std::time::Duration, done: usize, total: usize, tps: f64) -> Option<Self> {
+        let secs = elapsed.as_secs_f64();
+        if secs < 1.0 || done == 0 || tps <= 0.0 {
+            return None;
+        }
+        let per_sec = done as f64 / secs;
+        Some(Self {
+            speed: per_sec / tps,
+            left: total.saturating_sub(done) as f64 / per_sec,
+        })
+    }
+
+    /// "2.3× real time · 1:05 left".
+    pub fn text(&self, lang: &LanguageIdentifier) -> String {
+        format!(
+            "{} · {}",
+            t!(lang, "replays-export-rate", speed = format!("{:.1}", self.speed)),
+            t!(lang, "replays-export-time-left", time = format_secs(self.left)),
+        )
+    }
+}
+
+/// Seconds as "m:ss", or "h:mm:ss" past the hour, rounded up so the
+/// last second reads 0:01 rather than 0:00.
+fn format_secs(secs: f64) -> String {
+    let s = secs.max(0.0).ceil() as u64;
+    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+/// A clip's span as its suggested file name carries it, `start` to
+/// `end` in playhead ticks, read the way the clip strip's stamps read
+/// them: "1m02-1m40" (and "1h02m03" past the hour), with nothing a
+/// file name can't hold.
+pub fn clip_span_label(start: u32, end: u32) -> String {
+    let at = |tick: u32| {
+        let s = tick / 60;
+        let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+        if h > 0 {
+            format!("{h}h{m:02}m{s:02}")
+        } else {
+            format!("{m}m{s:02}")
+        }
+    };
+    format!("{}-{}", at(start), at(end))
+}
+
+/// The export settings a clip takes from the Render popover, as the
+/// clip strip sums them up in one line: the video's size, whether both
+/// consoles are in it, the input display, and the file type.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExportSummary {
+    pub size: (u32, u32),
+    pub both_consoles: bool,
+    pub inputs: bool,
+    pub raw: bool,
+}
+
+impl ExportSummary {
+    /// "1920×1080 · Both consoles · Inputs · MP4".
+    pub fn text(&self, lang: &LanguageIdentifier) -> String {
+        let (w, h) = self.size;
+        let mut parts = vec![
+            format!("{w}×{h}"),
+            if self.both_consoles {
+                t!(lang, "replays-export-summary-both-consoles")
+            } else {
+                t!(lang, "replays-export-summary-one-console")
+            },
+        ];
+        if self.inputs {
+            parts.push(t!(lang, "replays-export-summary-inputs"));
+        }
+        parts.push(crate::replay_render::container(self.raw).extension().to_uppercase());
+        parts.join(" · ")
     }
 }
 
@@ -566,6 +765,19 @@ impl ExportSettings {
         widgets::ExportScale {
             scale: self.scale,
             format_only: self.layout.size.is_some(),
+        }
+    }
+
+    /// What a video rendered with these settings comes out as, for the
+    /// clip strip's one-line summary: the size is the canvas the render
+    /// draws (see `spawn_replay_render`).
+    pub fn summary(&self) -> ExportSummary {
+        let canvas = super::canvas::canvas(&self.layout, self.fit_scale());
+        ExportSummary {
+            size: (canvas.width, canvas.height),
+            both_consoles: self.layout.opponent != crate::config::OpponentView::Off,
+            inputs: self.input_display,
+            raw: self.scale == 0,
         }
     }
 }
@@ -1233,12 +1445,8 @@ pub(super) fn export_popover<'a>(
     if let Some(job) = job {
         let body: Element<'a, Message> = match &job.result {
             None => {
-                let pct = if job.total > 0 {
-                    (job.completed as f32 / job.total as f32).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                let pct_label = format!("{}%", (pct * 100.0).round() as u32);
+                let pct = job.fraction();
+                let pct_label = job.progress_text(lang);
                 let cancel_requested = job.canceller.is_cancelled();
                 // Disabled (None on_press) once the user has clicked
                 // cancel — the encoder thread still has to wind down
@@ -1255,11 +1463,7 @@ pub(super) fn export_popover<'a>(
                     [4.0, 6.0],
                     widgets::flat,
                 );
-                let caption = if cancel_requested {
-                    t!(lang, "replays-export-cancelling")
-                } else {
-                    t!(lang, "replays-export-progress")
-                };
+                let caption = job.caption(lang);
                 column![
                     text(caption).size(TEXT_CAPTION).style(widgets::muted_text_style),
                     text(job.output.display().to_string()).size(TEXT_CAPTION),
@@ -1287,11 +1491,26 @@ pub(super) fn export_popover<'a>(
             }
             Some(Ok(path)) => {
                 let path_for_open = path.clone();
-                column![
+                let mut col = column![
                     text(t!(lang, "replays-export-success"))
                         .size(TEXT_CAPTION)
                         .style(widgets::success_text_style),
                     text(path.display().to_string()).size(TEXT_CAPTION),
+                ]
+                .spacing(6);
+                if job.software_fallback {
+                    col = col.push(
+                        row![
+                            Icon::TriangleAlert.widget().size(14.0).style(warning_text_style),
+                            text(t!(lang, "replays-export-software-fallback"))
+                                .size(TEXT_CAPTION)
+                                .style(warning_text_style),
+                        ]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                    );
+                }
+                col.push(
                     row![
                         widgets::labeled_icon_button(
                             Icon::Play,
@@ -1309,8 +1528,7 @@ pub(super) fn export_popover<'a>(
                         ),
                     ]
                     .spacing(8),
-                ]
-                .spacing(6)
+                )
                 .into()
             }
             Some(Err(e)) => column![
@@ -1598,6 +1816,116 @@ mod tests {
             Some(Effect::PersistExportAudio(ExportAudio::SeparateTracks))
         ));
         assert_eq!(state.export_settings.audio, ExportAudio::SeparateTracks);
+    }
+
+    /// The speed is the replay's time rendered per second of rendering,
+    /// and the time left is the rest at that pace; nothing is told in
+    /// the first second or before a tick.
+    #[test]
+    fn the_export_rate_is_measured_against_real_time() {
+        use std::time::Duration;
+        // 10 s of a 60 tps replay (600 ticks) in 4 s: 2.5× real time,
+        // and 1200 more ticks take 8 s.
+        let rate = ExportRate::measure(Duration::from_secs(4), 600, 1800, 60.0).unwrap();
+        assert!((rate.speed - 2.5).abs() < 1e-9);
+        assert!((rate.left - 8.0).abs() < 1e-9);
+        assert_eq!(ExportRate::measure(Duration::from_millis(500), 600, 1800, 60.0), None);
+        assert_eq!(ExportRate::measure(Duration::from_secs(4), 0, 1800, 60.0), None);
+        // Past the total (the last slice can overshoot): nothing left.
+        let past = ExportRate::measure(Duration::from_secs(4), 2000, 1800, 60.0).unwrap();
+        assert_eq!(past.left, 0.0);
+        assert_eq!(format_secs(0.2), "0:01");
+        assert_eq!(format_secs(65.0), "1:05");
+        assert_eq!(format_secs(3_725.0), "1:02:05");
+    }
+
+    /// A running job takes its start, its fallback note and then
+    /// "Finalizing" from the render, and its bar fills when finalizing.
+    #[test]
+    fn a_running_job_takes_its_start_rate_and_finalizing() {
+        let config = crate::config::Config::default();
+        let mut state = ReplaysState::default();
+        let replay = std::path::PathBuf::from("a.sangoreplay");
+        state.update_export(
+            ExportMessage::Start {
+                replay: replay.clone(),
+                output: "a.mp4".into(),
+                settings: ExportSettings::default(),
+            },
+            &config,
+        );
+        state.update_export(
+            ExportMessage::Started {
+                replay: replay.clone(),
+                software_fallback: true,
+                tps: 60.0,
+            },
+            &config,
+        );
+        let job = state.job(&replay).unwrap();
+        assert!(job.started.is_some() && job.software_fallback && !job.finalizing);
+        state.update_export(
+            ExportMessage::Progress {
+                replay: replay.clone(),
+                completed: 50,
+                total: 100,
+            },
+            &config,
+        );
+        // Under a second in: the percentage alone.
+        let job = state.job(&replay).unwrap();
+        assert_eq!(job.fraction(), 0.5);
+        assert_eq!(job.rate, None);
+        state.update_export(ExportMessage::Finalizing(replay.clone()), &config);
+        let job = state.job(&replay).unwrap();
+        assert!(job.finalizing);
+        assert_eq!(job.fraction(), 1.0);
+        let lang: LanguageIdentifier = "en-US".parse().unwrap();
+        assert_eq!(job.progress_text(&lang), "");
+    }
+
+    /// A clip's suggested name carries its span the way the stamps read
+    /// it, with nothing a file name can't hold.
+    #[test]
+    fn a_clips_name_carries_its_span() {
+        assert_eq!(clip_span_label(62 * 60, 100 * 60), "1m02-1m40");
+        assert_eq!(clip_span_label(0, 5 * 60 + 59), "0m00-0m05");
+        assert_eq!(clip_span_label(3_723 * 60, 3_800 * 60), "1h02m03-1h03m20");
+        assert!(!clip_span_label(3_723 * 60, 3_800 * 60).contains([':', '/', '\\']));
+    }
+
+    /// The clip strip's summary says the video's size as the render
+    /// draws it, whose consoles are in it, the input display and the
+    /// file type.
+    #[test]
+    fn the_export_summary_follows_the_settings() {
+        let mut settings = ExportSettings::default();
+        settings.layout.size = Some((1920, 1080));
+        settings.layout.opponent = crate::config::OpponentView::StackHorizontally;
+        settings.input_display = true;
+        settings.scale = 4;
+        let summary = settings.summary();
+        assert_eq!(
+            summary,
+            ExportSummary {
+                size: (1920, 1080),
+                both_consoles: true,
+                inputs: true,
+                raw: false,
+            }
+        );
+        let lang: LanguageIdentifier = "en-US".parse().unwrap();
+        assert_eq!(summary.text(&lang), "1920×1080 · Both consoles · Inputs · MP4");
+        // A video that fits its screens is sized from them.
+        settings.layout.size = None;
+        settings.layout.opponent = crate::config::OpponentView::Off;
+        settings.input_display = false;
+        settings.scale = 0;
+        let fit = settings.summary();
+        let canvas = super::super::canvas::canvas(&settings.layout, settings.fit_scale());
+        assert_eq!(fit.size, (canvas.width, canvas.height));
+        let (w, h) = (canvas.width, canvas.height);
+        assert_eq!(fit.text(&lang), format!("{w}×{h} · One console · MKV"));
     }
 
     /// The Format picker's MP4 keeps the scale in use, or starts from the

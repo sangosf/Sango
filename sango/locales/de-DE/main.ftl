@@ -538,6 +538,13 @@ replays-export-uneven-pixels-sized = { $fractional ->
     [yes] Die Pixel werden ungleichmäßig: Schalte Fraktionale Skalierung aus oder wähle eine andere Video-Größe oder innere Auflösung.
    *[no] Die Pixel werden ungleichmäßig: In dieser Video-Größe sind die Bildschirme kein ganzes Vielfaches der inneren Auflösung. Wähle eine andere Video-Größe oder innere Auflösung.
 }
+replays-export-finalizing = Wird abgeschlossen…
+replays-export-rate = { $speed }× Echtzeit
+replays-export-time-left = noch { $time }
+replays-export-software-fallback = OpenGL konnte nicht starten, daher wurde dieses Video mit dem Software-Renderer gezeichnet.
+replays-export-summary-one-console = Eine Konsole
+replays-export-summary-both-consoles = Beide Konsolen
+replays-export-summary-inputs = Eingaben
 playback-speed-custom-screen = 2× Geschwindigkeit während eines benutzerdefinierten Bildschirms
 playback-input-display-show = Eingabeanzeige zeigen
 playback-input-display-player = Spieler { $number }

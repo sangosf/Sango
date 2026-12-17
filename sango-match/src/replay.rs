@@ -428,6 +428,13 @@ impl Playback {
         self.link.side(seat).set_render(on);
     }
 
+    /// Make `seat`'s sound for the host or not ([`Side::set_host_audio`](crate::Side::set_host_audio)):
+    /// off for a seat whose sound nobody will use, which saves its
+    /// synthesis. Host-side only, the console runs the same either way.
+    pub fn set_seat_host_audio(&mut self, seat: usize, on: bool) {
+        self.link.side(seat).set_host_audio(on);
+    }
+
     /// Both consoles' [`Side::set_display_paced`](crate::Side::set_display_paced).
     fn set_paced(&mut self, paced: bool) {
         for seat in 0..2 {

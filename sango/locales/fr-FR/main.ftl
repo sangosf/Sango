@@ -538,6 +538,13 @@ replays-export-uneven-pixels-sized = { $fractional ->
     [yes] Les pixels seront inégaux : désactivez la Mise à l'échelle fractionnaire, ou choisissez une autre taille de vidéo ou résolution interne.
    *[no] Les pixels seront inégaux : dans cette taille de vidéo, les écrans ne sont pas un multiple entier de la résolution interne. Choisissez une autre taille de vidéo ou résolution interne.
 }
+replays-export-finalizing = Finalisation…
+replays-export-rate = { $speed }× le temps réel
+replays-export-time-left = { $time } restantes
+replays-export-software-fallback = OpenGL n'a pas pu démarrer : cette vidéo a été dessinée avec le moteur de rendu Logiciel.
+replays-export-summary-one-console = Une console
+replays-export-summary-both-consoles = Les deux consoles
+replays-export-summary-inputs = Entrées
 playback-speed-custom-screen = 2× pendant l'écran personnalisé
 playback-input-display-show = Afficher l'affichage d'entrée
 playback-input-display-player = Joueur { $number }

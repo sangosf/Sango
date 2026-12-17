@@ -47,14 +47,27 @@ fn player_arrow<'a, M: 'a>(arrow: Icon, firmware_color: Option<u8>) -> Element<'
 /// session view only renders what it's handed.
 #[derive(Clone, Copy)]
 pub struct ClipJob<'a> {
-    pub completed: usize,
-    pub total: usize,
+    /// The bar's fill, 0 to 1.
+    pub fraction: f32,
+    /// Every frame is in and the encoders are finishing.
+    pub finalizing: bool,
+    /// Speed and time left, once they can be told.
+    pub rate: Option<crate::tabs::replays::ExportRate>,
     /// Set once the export finished: `Ok` = saved, `Err` = the
     /// failure line.
     pub result: Option<Result<(), &'a crate::tabs::replays::ExportError>>,
     /// Cancel was clicked but the encoder thread hasn't wound down
     /// yet — "Cancelling…" chrome.
     pub cancelling: bool,
+}
+
+/// The replay export settings as the clip strip shows them: the scale
+/// picker's pick, and the rest (which come from the Render popover)
+/// summed up in one line, so a clip's video holds no surprises.
+#[derive(Clone, Copy)]
+pub struct ClipExport {
+    pub scale: crate::ui::widgets::ExportScale,
+    pub summary: crate::tabs::replays::ExportSummary,
 }
 
 /// Everything a session's view needs from the app, bundled so each
@@ -99,7 +112,7 @@ pub struct Ctx<'a> {
     /// resolution; `1..=10` is lossy at that integer upscale (only raw
     /// or MP4 with a set video size). Owned by the replays tab, but
     /// surfaced in the replay clip strip too.
-    pub clip_export_scale: crate::ui::widgets::ExportScale,
+    pub clip_export: ClipExport,
     pub clip_job: Option<ClipJob<'a>>,
     /// How many replays are waiting behind this one. The queue itself lives
     /// in the replays tab; the transport bar only needs the count, to say so

@@ -541,6 +541,13 @@ replays-export-uneven-pixels-sized = { $fractional ->
     [yes] Пиксели получатся неровными: выключите дробное масштабирование или выберите другой размер видео или внутреннее разрешение.
    *[no] Пиксели получатся неровными: при этом размере видео экраны не кратны внутреннему разрешению. Выберите другой размер видео или внутреннее разрешение.
 }
+replays-export-finalizing = Завершение…
+replays-export-rate = { $speed }× от реального времени
+replays-export-time-left = осталось { $time }
+replays-export-software-fallback = Не удалось запустить OpenGL, поэтому видео нарисовано программным рендерером (ПО).
+replays-export-summary-one-console = Одна консоль
+replays-export-summary-both-consoles = Обе консоли
+replays-export-summary-inputs = Ввод
 playback-speed-custom-screen = 2× скорость во время любого кастомного экрана
 playback-input-display-show = Показать отображение ввода
 playback-input-display-player = Игрок { $number }

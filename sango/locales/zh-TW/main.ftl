@@ -533,6 +533,13 @@ replays-export-uneven-pixels-sized = { $fractional ->
     [yes] 像素會不均勻：請關閉分數縮放，或選擇其他影片尺寸或內建解析度。
    *[no] 像素會不均勻：在此影片尺寸下，畫面不是內建解析度的整數倍。請選擇其他影片尺寸或內建解析度。
 }
+replays-export-finalizing = 正在收尾…
+replays-export-rate = 即時的 { $speed }×
+replays-export-time-left = 剩餘 { $time }
+replays-export-software-fallback = OpenGL 無法啟動，因此此影片改用軟體算繪器繪製。
+replays-export-summary-one-console = 單台主機
+replays-export-summary-both-consoles = 兩台主機
+replays-export-summary-inputs = 輸入
 playback-speed-custom-screen = 自訂畫面時 2× 速度
 playback-input-display-show = 顯示輸入顯示
 playback-input-display-player = 玩家 { $number }

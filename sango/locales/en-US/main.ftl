@@ -283,6 +283,13 @@ replays-export-uneven-pixels-sized = { $fractional ->
     [yes] Pixels will come out uneven: turn off Fractional scaling, or pick another video size or internal resolution.
    *[no] Pixels will come out uneven: in this video size the screens aren't a whole multiple of the internal resolution. Pick another video size or internal resolution.
 }
+replays-export-finalizing = Finalizing…
+replays-export-rate = { $speed }× real time
+replays-export-time-left = { $time } left
+replays-export-software-fallback = OpenGL couldn't start, so this video was drawn with the Software renderer.
+replays-export-summary-one-console = One console
+replays-export-summary-both-consoles = Both consoles
+replays-export-summary-inputs = Inputs
 replays-export-twosided = Two-sided
 replays-export-rounds = Rounds:
 replays-export-setup = Setup

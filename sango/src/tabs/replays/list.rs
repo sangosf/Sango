@@ -374,10 +374,7 @@ impl ReplaysState {
         // otherwise we reserve the same height with an empty
         // spacer so toggling the bar on never shifts row height.
         let progress_strip: Element<'_, Message> = if rendering {
-            let pct = match job_state.filter(|j| j.total > 0) {
-                Some(j) => (j.completed as f32 / j.total as f32).clamp(0.0, 1.0),
-                None => 0.0,
-            };
+            let pct = job_state.map_or(0.0, |j| j.fraction());
             iced::widget::progress_bar(0.0..=1.0, pct)
                 .girth(Length::Fixed(4.0))
                 .style(|theme: &iced::Theme| {

@@ -428,8 +428,9 @@ impl App {
             .as_ref()
             .and_then(|p| self.replays.job(p))
             .map(|j| session::view::ClipJob {
-                completed: j.completed,
-                total: j.total,
+                fraction: j.fraction(),
+                finalizing: j.finalizing,
+                rate: j.rate,
                 result: j.result.as_ref().map(|r| r.as_ref().map(|_| ())),
                 cancelling: j.canceller.is_cancelled() && j.result.is_none(),
             });
@@ -471,7 +472,10 @@ impl App {
             replay_input_pads: self.config.replay_input_pads,
             replay_input_players: self.config.replay_input_players,
             pad_colors: crate::replay_inputs::Colors::of(&self.theme(self.main_window)),
-            clip_export_scale: self.replays.export_settings.scale_pick(),
+            clip_export: session::view::ClipExport {
+                scale: self.replays.export_settings.scale_pick(),
+                summary: self.replays.export_settings.summary(),
+            },
             clip_job,
             queued: self.replays.queue.len(),
             autoplay_queue: self.config.replay_autoplay_queue,
