@@ -177,6 +177,10 @@ impl MatroskaMuxer {
                 // What a player must discard so the audio it plays
                 // lines up with the video.
                 codec_delay: CodecDelay(audio.codec_delay_ns()),
+                // Several audio tracks are alternatives: only the first
+                // is the one a player picks on its own.
+                flag_default: FlagDefault(u64::from(i == 0)),
+                name: (!audio.name.is_empty()).then(|| Name(audio.name.clone())),
                 audio: Some(Audio {
                     sampling_frequency: SamplingFrequency(audio.sample_rate.as_f64()),
                     channels: Channels(audio.channels as u64),
@@ -518,6 +522,7 @@ mod tests {
                 channels: 2,
                 codec_private: vec![0x11, 0x90],
                 codec_delay_samples: 1024,
+                name: String::new(),
             }],
             writing_app: "encoder-facade-test".into(),
             faststart: false,
@@ -588,6 +593,29 @@ mod tests {
             frames += 1;
         }
         assert_eq!(frames, 20, "10 video frames and 10 audio frames come back");
+    }
+
+    /// Two audio tracks: both named, only the first the default.
+    #[test]
+    fn only_the_first_audio_track_is_default() {
+        let mut two = config();
+        let mut second = two.audio[0].clone();
+        two.audio[0].name = "Ace".into();
+        second.name = "Joker".into();
+        two.audio.push(second);
+        let tracks = MatroskaMuxer::new(two).unwrap().build_tracks().unwrap().track_entry;
+        assert_eq!(tracks.len(), 3);
+        assert_eq!(*tracks[1].flag_default, 1);
+        assert_eq!(*tracks[2].flag_default, 0);
+        assert_eq!(tracks[1].name.as_deref(), Some("Ace"));
+        assert_eq!(tracks[2].name.as_deref(), Some("Joker"));
+        let lone = MatroskaMuxer::new(config())
+            .unwrap()
+            .build_tracks()
+            .unwrap()
+            .track_entry;
+        assert_eq!(*lone[1].flag_default, 1);
+        assert_eq!(lone[1].name, None);
     }
 
     #[test]

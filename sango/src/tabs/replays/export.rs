@@ -75,6 +75,11 @@ pub enum ExportMessage {
     /// Play open custom screens at 2x in the video.
     SetCustomSpeedup(bool),
     SetNoBattleMusic(bool),
+    /// The sound of a video showing both consoles.
+    SetAudio(crate::replay_render::ExportAudio),
+    /// Whose side this replay's whole-replay render is from: `true` is
+    /// the opponent of the player who recorded it.
+    SetPerspective(std::path::PathBuf, bool),
     /// "Custom" picked (or left) as the video size.
     SetCustomSize(bool),
     /// "Fit the screens" (`None`) or a preset picked as the video size,
@@ -136,6 +141,7 @@ impl ReplaysState {
                 let round_marks = self.hp_charts.get(&replay).map(|c| c.marks.clone()).unwrap_or_default();
                 let has_setup = self.hp_charts.get(&replay).is_some_and(|c| c.has_setup);
                 let entry = self.per.entry(replay.clone()).or_default();
+                let swap_sides = entry.swap_sides;
                 let mut rounds = entry.rounds.clone();
                 if rounds.is_empty() {
                     // No analysis yet (or a single-round match, which
@@ -159,7 +165,7 @@ impl ReplaysState {
                     round_marks,
                     has_setup,
                     clip: None,
-                    swap_sides: false,
+                    swap_sides,
                     canceller,
                 })
             }
@@ -293,6 +299,16 @@ impl ReplaysState {
             ExportMessage::SetNoBattleMusic(on) => {
                 self.export_settings.no_battle_music = on;
                 Some(Effect::PersistExportNoBattleMusic(on))
+            }
+            ExportMessage::SetAudio(audio) => {
+                self.export_settings.audio = audio;
+                Some(Effect::PersistExportAudio(audio))
+            }
+            ExportMessage::SetPerspective(p, swap) => {
+                // Per replay, like the round mask: whose side a match is
+                // best seen from is that match's question, not a setting.
+                self.per.entry(p).or_default().swap_sides = swap;
+                None
             }
             ExportMessage::ToggleLayoutSection => {
                 self.export_layout_open = !self.export_layout_open;
@@ -463,6 +479,10 @@ pub struct PerReplay {
     /// analysis finishes and [`ReplaysState::adopt_stats`] sizes it —
     /// nothing else knows how many rounds the recording has.
     pub rounds: Vec<bool>,
+    /// The popover's Perspective pick: render the whole replay from the
+    /// side of the recorder's opponent. Off (the recorder's side) until
+    /// picked; a clip follows the viewer's swap instead.
+    pub swap_sides: bool,
 }
 
 /// User-tunable settings the export form passes to
@@ -495,6 +515,9 @@ pub struct ExportSettings {
     /// Leave the battle music out
     /// ([`crate::config::Config::replay_export_no_battle_music`]).
     pub no_battle_music: bool,
+    /// The sound of a video showing both consoles
+    /// ([`crate::config::Config::replay_export_audio`]).
+    pub audio: crate::replay_render::ExportAudio,
     /// The 3D renderer the picture is drawn with, kept in the config
     /// ([`crate::config::Config::replay_export_rendering`]).
     pub rendering: crate::config::DsRendering,
@@ -510,6 +533,7 @@ impl Default for ExportSettings {
             input_players: [true; 2],
             custom_screen_speedup: false,
             no_battle_music: false,
+            audio: Default::default(),
             rendering: Default::default(),
         }
     }
@@ -559,6 +583,7 @@ impl ReplaysState {
         s.input_players = config.replay_export_input_players;
         s.custom_screen_speedup = config.replay_export_custom_speedup;
         s.no_battle_music = config.replay_export_no_battle_music;
+        s.audio = config.replay_export_audio;
         // A remembered size that isn't one of the presets is a custom one.
         if let Some((w, h)) = config.replay_export_layout.size.filter(|s| !VIDEO_SIZES.contains(s)) {
             state.export_custom_size = Some((w.to_string(), h.to_string()));
@@ -605,6 +630,12 @@ impl ReplaysState {
     /// Job lookup for the sidebar's per-row render badge.
     pub fn job(&self, path: &std::path::Path) -> Option<&ExportJob> {
         self.per.get(path).and_then(|e| e.job.as_ref())
+    }
+
+    /// Whether `path`'s whole-replay render is from the recorder's
+    /// opponent's side (the popover's Perspective pick).
+    pub fn swap_sides_for(&self, path: &std::path::Path) -> bool {
+        self.per.get(path).is_some_and(|e| e.swap_sides)
     }
 
     /// Round mask for the currently-selected replay, or `&[]` if
@@ -898,6 +929,49 @@ fn input_players_row<'a>(
     form_row(t!(lang, "replays-export-input-display"), pick)
 }
 
+/// Whose side the whole-replay video is from, by the players' names:
+/// the recorder's (`swap` off) or their opponent's.
+fn perspective_row<'a>(
+    lang: &'a LanguageIdentifier,
+    replay_path: &std::path::Path,
+    swap: bool,
+    // The replay's players by player number, and which one recorded it.
+    player_labels: &[String; 2],
+    recorder: usize,
+) -> Element<'a, Message> {
+    let options: Vec<widgets::Choice<bool>> = [0usize, 1]
+        .into_iter()
+        .map(|player| widgets::Choice::new(player != recorder, player_labels[player].clone()))
+        .collect();
+    let selected = options.iter().find(|c| c.value == swap).cloned();
+    let path = replay_path.to_path_buf();
+    let pick = widgets::picker(options, selected, move |c: widgets::Choice<bool>| {
+        Message::Export(ExportMessage::SetPerspective(path.clone(), c.value))
+    })
+    .text_size(TEXT_CAPTION);
+    form_row(t!(lang, "replays-export-perspective"), pick)
+}
+
+/// The sound of a video showing both consoles. A one-console video has
+/// that console's alone, so the row only shows with two.
+fn audio_row<'a>(lang: &'a LanguageIdentifier, audio: crate::replay_render::ExportAudio) -> Element<'a, Message> {
+    use crate::replay_render::ExportAudio as A;
+    let options: Vec<widgets::Choice<A>> = [
+        (A::ShownPlayer, t!(lang, "replays-export-audio-shown")),
+        (A::BothMixed, t!(lang, "replays-export-audio-mixed")),
+        (A::SeparateTracks, t!(lang, "replays-export-audio-separate")),
+    ]
+    .into_iter()
+    .map(|(v, label)| widgets::Choice::new(v, label))
+    .collect();
+    let selected = options.iter().find(|c| c.value == audio).cloned();
+    let pick = widgets::picker(options, selected, |c: widgets::Choice<A>| {
+        Message::Export(ExportMessage::SetAudio(c.value))
+    })
+    .text_size(TEXT_CAPTION);
+    form_row(t!(lang, "replays-export-audio"), pick)
+}
+
 /// The sides a custom video size may have: x264's own ceiling for a
 /// frame side at its highest level (8192), which is also as far as
 /// players go.
@@ -1146,6 +1220,10 @@ pub(super) fn export_popover<'a>(
     // The replay's players by player number, named as the viewer's
     // input display menu names them (see [`player_label`]).
     player_labels: [String; 2],
+    // Which of them recorded the replay, and whether the render is from
+    // the other's side (the Perspective pick).
+    recorder: usize,
+    swap_sides: bool,
     // Netplay is on, so a render can't start (see
     // [`netplay_blocks_export`]).
     netplay_blocked: bool,
@@ -1310,6 +1388,7 @@ pub(super) fn export_popover<'a>(
         body = body.push(encoding_rows(lang, settings.encoding));
     }
     body = body.push(speedup_chk).push(music_chk);
+    body = body.push(perspective_row(lang, replay_path, swap_sides, &player_labels, recorder));
     body = body.push(input_players_row(
         lang,
         settings.input_display,
@@ -1317,6 +1396,9 @@ pub(super) fn export_popover<'a>(
         player_labels,
     ));
     body = body.push(size_rows(lang, settings.layout, custom_size));
+    if settings.layout.opponent != crate::config::OpponentView::Off {
+        body = body.push(audio_row(lang, settings.audio));
+    }
     body = body.push(rendering_rows(lang, settings.rendering));
     if settings.uneven_pixels() {
         // What clears it: with a set size the output resolution sizes
@@ -1469,6 +1551,53 @@ mod tests {
             panic!("Start starts the render");
         };
         assert_eq!(used.encoding, picked);
+    }
+
+    /// A whole-replay render is from the recorder's side until the
+    /// Perspective pick says otherwise, and that pick is this replay's
+    /// alone: another replay still starts from its recorder's side.
+    #[test]
+    fn the_perspective_pick_is_per_replay_and_reaches_the_render() {
+        let config = crate::config::Config::default();
+        let mut state = ReplaysState::default();
+        let a = std::path::PathBuf::from("a.sangoreplay");
+        let b = std::path::PathBuf::from("b.sangoreplay");
+        let start = |state: &mut ReplaysState, replay: &std::path::PathBuf| {
+            let Some(Effect::StartExport { swap_sides, .. }) = state.update_export(
+                ExportMessage::Start {
+                    replay: replay.clone(),
+                    output: "a.mp4".into(),
+                    settings: ExportSettings::default(),
+                },
+                &config,
+            ) else {
+                panic!("Start starts the render");
+            };
+            swap_sides
+        };
+        assert!(!start(&mut state, &a));
+        assert!(state
+            .update_export(ExportMessage::SetPerspective(a.clone(), true), &config)
+            .is_none());
+        assert!(state.swap_sides_for(&a));
+        assert!(start(&mut state, &a));
+        assert!(!state.swap_sides_for(&b));
+        assert!(!start(&mut state, &b));
+    }
+
+    /// The two-console sound is remembered and persisted when picked.
+    #[test]
+    fn the_audio_pick_is_kept() {
+        use crate::replay_render::ExportAudio;
+        let mut config = crate::config::Config::default();
+        config.replay_export_audio = ExportAudio::BothMixed;
+        let mut state = ReplaysState::with_export_settings(&config);
+        assert_eq!(state.export_settings.audio, ExportAudio::BothMixed);
+        assert!(matches!(
+            state.update_export(ExportMessage::SetAudio(ExportAudio::SeparateTracks), &config),
+            Some(Effect::PersistExportAudio(ExportAudio::SeparateTracks))
+        ));
+        assert_eq!(state.export_settings.audio, ExportAudio::SeparateTracks);
     }
 
     /// The Format picker's MP4 keeps the scale in use, or starts from the

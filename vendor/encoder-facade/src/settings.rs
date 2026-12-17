@@ -253,6 +253,11 @@ pub struct Settings {
     /// How many audio tracks to open. A two-sided layout carries one per
     /// side.
     pub audio_tracks: usize,
+    /// What players list each audio track as, by track. A missing or
+    /// empty name leaves that track unnamed. With more than one track,
+    /// only the first is the one a player picks on its own; the others
+    /// are alternatives to it, not sound to mix in.
+    pub audio_track_names: Vec<String>,
     /// Put the index in front of the media, so a player reading the file
     /// in order can start before it has all of it — MP4's `faststart`.
     ///

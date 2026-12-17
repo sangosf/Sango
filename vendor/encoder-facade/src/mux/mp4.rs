@@ -255,8 +255,9 @@ impl Mp4Muxer {
             next_track_id: self.tracks.len() as u32 + 1,
         }
         .encode(&mut children)?;
+        let audio_tracks = self.config.audio.len();
         for (i, track) in self.tracks.iter().enumerate() {
-            track.encode_trak(i as u32 + 1, movie_duration, offset_shift, &mut children)?;
+            track.encode_trak(i as u32 + 1, movie_duration, offset_shift, audio_tracks, &mut children)?;
         }
         if !chapters.is_empty() {
             let chpl = chpl_atom(chapters, &self.config);
@@ -287,10 +288,22 @@ impl Track {
         id: u32,
         movie_duration: u64,
         offset_shift: u64,
+        audio_tracks: usize,
         out: &mut Vec<u8>,
     ) -> crate::Result<()> {
         let is_video = matches!(self.kind, TrackKind::Video { .. });
         let duration_ms = ticks_to_ns(self.total_duration, self.timescale) / 1_000_000;
+        // Several audio tracks are alternatives to each other, marked the
+        // way ffmpeg marks them: one shared alternate group, and only the
+        // first enabled. A player then plays that one and offers the
+        // rest, where with every track enabled some mix them all and
+        // video sites keep only the first anyway. Track 1 is the video,
+        // so the first audio track is track 2.
+        let alternative = !is_video && audio_tracks > 1;
+        let name = match &self.kind {
+            TrackKind::Audio(audio) => audio.name.as_str(),
+            TrackKind::Video(_) => "",
+        };
 
         let mut trak = Vec::new();
         mp4_atom::Tkhd {
@@ -299,7 +312,7 @@ impl Track {
             track_id: id,
             duration: duration_ms,
             layer: 0,
-            alternate_group: 0,
+            alternate_group: if alternative { 1 } else { 0 },
             volume: mp4_atom::FixedPoint::new(if is_video { 0 } else { 1 }, 0),
             matrix: mp4_atom::Matrix::default(),
             width: mp4_atom::FixedPoint::new(
@@ -316,7 +329,7 @@ impl Track {
                 },
                 0,
             ),
-            enabled: true,
+            enabled: !alternative || id == 2,
             in_movie: true,
             size_is_aspect_ratio: false,
         }
@@ -355,7 +368,16 @@ impl Track {
         .encode(&mut mdia)?;
         mp4_atom::Hdlr {
             handler: if is_video { b"vide".into() } else { b"soun".into() },
-            name: if is_video { "VideoHandler" } else { "SoundHandler" }.into(),
+            // The handler name is what most players and ffprobe list a
+            // track by, so a named track goes by its name here too.
+            name: if !name.is_empty() {
+                name
+            } else if is_video {
+                "VideoHandler"
+            } else {
+                "SoundHandler"
+            }
+            .into(),
         }
         .encode(&mut mdia)?;
 
@@ -374,6 +396,15 @@ impl Track {
         self.encode_stbl(offset_shift, &mut minf)?;
         Any::Unknown(FourCC::new(b"minf"), minf).encode(&mut mdia)?;
         Any::Unknown(FourCC::new(b"mdia"), mdia).encode(&mut trak)?;
+        // And as the track's title, which is where ffmpeg (and the
+        // players built on it) read one: a `udta` holding a `name` box
+        // of the bare UTF-8 text. mp4-atom's `Udta` has no `name` child,
+        // so it is assembled by hand like `chpl`.
+        if !name.is_empty() {
+            let mut udta = Vec::new();
+            Any::Unknown(FourCC::new(b"name"), name.as_bytes().to_vec()).encode(&mut udta)?;
+            Any::Unknown(FourCC::new(b"udta"), udta).encode(&mut trak)?;
+        }
         Any::Unknown(FourCC::new(b"trak"), trak).encode(out)?;
         Ok(())
     }
@@ -625,6 +656,7 @@ mod tests {
                 channels: 2,
                 codec_private: vec![0x11, 0x90],
                 codec_delay_samples: 1024,
+                name: String::new(),
             }],
             writing_app: "encoder-facade-test".into(),
             faststart: false,
@@ -723,6 +755,37 @@ mod tests {
             .into_iter()
             .find(|atom| atom.kind == kind)
             .unwrap_or_else(|| panic!("the file must have a {kind}"))
+    }
+
+    /// Two audio tracks are alternatives: named, one alternate group,
+    /// and only the first enabled, so a player plays one instead of
+    /// mixing both. A lone track stays as it was.
+    #[test]
+    fn several_audio_tracks_are_named_alternatives() {
+        let mut config = config();
+        let mut second = config.audio[0].clone();
+        config.audio[0].name = "Ace".into();
+        second.name = "Joker".into();
+        config.audio.push(second);
+        let file = mux_with(config, &[]);
+        let moov = parse_moov(&file);
+        assert_eq!(moov.trak.len(), 3);
+        let [video, first, second] = &moov.trak[..] else {
+            unreachable!()
+        };
+        assert!(video.tkhd.enabled && video.tkhd.alternate_group == 0);
+        assert!(first.tkhd.enabled && !second.tkhd.enabled);
+        assert_eq!((first.tkhd.alternate_group, second.tkhd.alternate_group), (1, 1));
+        assert_eq!(first.mdia.hdlr.name, "Ace");
+        assert_eq!(second.mdia.hdlr.name, "Joker");
+        // The title box sits in the track's udta, as bare text.
+        let at = file.windows(4).position(|w| w == b"name").expect("a name box");
+        assert_eq!(&file[at + 4..at + 7], b"Ace");
+
+        let moov = parse_moov(&mux(&[]));
+        let audio = &moov.trak[1];
+        assert!(audio.tkhd.enabled && audio.tkhd.alternate_group == 0);
+        assert_eq!(audio.mdia.hdlr.name, "SoundHandler");
     }
 
     #[test]

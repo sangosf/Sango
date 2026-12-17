@@ -13,7 +13,7 @@
 //! so before it starts.
 
 pub use sango_replay_renderer::{
-    container, Canceller, Canvas, Clip, ColorMode, Encoding, Error, Overlay, Placement, Quality, Request,
+    container, Canceller, Canvas, Clip, ColorMode, Encoding, Error, ExportAudio, Overlay, Placement, Quality, Request,
     SeatPlacement, Speed,
 };
 
@@ -32,6 +32,10 @@ pub struct Job {
     /// The MP4 encoder's quality, speed and colour choices.
     pub encoding: Encoding,
     pub twosided: bool,
+    /// A two-console video's sound (see [`ExportAudio`]).
+    pub audio: ExportAudio,
+    /// The players' nicknames by player number, naming separate tracks.
+    pub seat_names: [String; 2],
     pub swap_sides: bool,
     /// The 3D renderer the picture is drawn with (presentation only).
     pub renderer: sango_match::DisplayRenderer,
@@ -115,6 +119,8 @@ pub fn spawn(
                 scale,
                 encoding,
                 twosided,
+                audio,
+                seat_names,
                 swap_sides,
                 renderer,
                 canvas,
@@ -131,6 +137,8 @@ pub fn spawn(
                 scale,
                 encoding,
                 twosided,
+                audio,
+                seat_names,
                 swap_sides,
                 renderer,
                 canvas,

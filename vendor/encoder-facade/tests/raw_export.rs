@@ -32,6 +32,7 @@ fn settings(sample_rate: SampleRate) -> Settings {
         },
         container: Container::Matroska,
         audio_tracks: 1,
+        audio_track_names: Vec::new(),
         faststart: false,
     }
 }

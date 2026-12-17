@@ -1134,6 +1134,11 @@ pub struct Config {
     /// The video's own choice, whatever the app's "Mute battle music".
     #[serde(default)]
     pub replay_export_no_battle_music: bool,
+    /// The sound of exported videos showing both players' consoles: the
+    /// shown player's, both mixed, or a track each. A video of one
+    /// console always has that console's sound.
+    #[serde(default)]
+    pub replay_export_audio: sango_replay_renderer::ExportAudio,
     /// Where the input display's pads are, shown player first; `None`
     /// is the default spot (bottom left / bottom right).
     #[serde(default)]
@@ -1430,6 +1435,7 @@ impl Default for Config {
             replay_export_input_players: [true; 2],
             replay_export_custom_speedup: false,
             replay_export_no_battle_music: false,
+            replay_export_audio: Default::default(),
             replay_input_pads: [None; 2],
             replay_input_players: [true; 2],
             vsync: false,
@@ -1853,6 +1859,7 @@ mod tests {
             "replay_export_input_players": [false, true],
             "replay_export_custom_speedup": true,
             "replay_export_no_battle_music": true,
+            "replay_export_audio": "SeparateTracks",
             "replay_input_pads": [{ "x": 0.25, "y": 0.5, "scale": 1.5 }, null],
             "replay_input_players": [true, false],
             "vsync": true,
@@ -2441,6 +2448,17 @@ mod tests {
                 ..Encoding::default()
             }
         );
+    }
+
+    /// The export's sound is remembered; a config from before it gets
+    /// the shown player's console alone.
+    #[test]
+    fn replay_export_audio_is_kept_and_defaults_to_the_shown_player() {
+        use sango_replay_renderer::ExportAudio;
+        let config: Config = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(config.replay_export_audio, ExportAudio::ShownPlayer);
+        let config: Config = serde_json::from_value(serde_json::json!({ "replay_export_audio": "BothMixed" })).unwrap();
+        assert_eq!(config.replay_export_audio, ExportAudio::BothMixed);
     }
 
     #[test]

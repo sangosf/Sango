@@ -123,6 +123,11 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            E::PersistExportAudio(audio) => {
+                self.config.replay_export_audio = audio;
+                self.persist_config();
+                iced::Task::none()
+            }
             E::PersistExportInputs(on, players) => {
                 self.config.replay_export_inputs = on;
                 self.config.replay_export_input_players = players;
@@ -357,8 +362,9 @@ impl App {
         // numbering starts at the second.
         has_setup: bool,
         clip: Option<crate::replay_render::Clip>,
-        // Render the opposite seat's perspective — the viewer's swap
-        // toggle when the clip export started.
+        // Render the opposite seat's perspective: the viewer's swap
+        // toggle when the clip export started, or the Render popover's
+        // Perspective pick for a whole-replay export.
         swap_sides: bool,
         canceller: crate::replay_render::Canceller,
     ) -> iced::Task<tabs::replays::Message> {
@@ -505,6 +511,23 @@ impl App {
                 }
                 _ => None,
             };
+        // Separate sound tracks are named after the players, by player
+        // number; one without a nickname goes by "Player N".
+        let seat_names: [String; 2] = {
+            let local = engine.config.local_player;
+            std::array::from_fn(|seat| {
+                let nickname = &nicknames[if seat == local { 0 } else { 1 }];
+                if nickname.is_empty() {
+                    crate::t!(
+                        &self.config.language,
+                        "playback-input-display-player",
+                        number = (seat + 1) as i64
+                    )
+                } else {
+                    nickname.clone()
+                }
+            })
+        };
         let mut engine = engine;
         // The video's own choice, over the app's "Mute battle music".
         engine.config.battle_music_off = Some(user_settings.no_battle_music);
@@ -520,6 +543,8 @@ impl App {
             scale: (user_settings.scale != 0).then_some(user_settings.scale as usize),
             encoding: user_settings.encoding,
             twosided: user_settings.layout.opponent != crate::config::OpponentView::Off,
+            audio: user_settings.audio,
+            seat_names,
             swap_sides,
             renderer: user_settings.rendering.display_renderer(),
             canvas,

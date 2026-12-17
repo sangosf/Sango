@@ -531,6 +531,8 @@ pub(super) fn replay_detail<'a>(
                 player == r.local_player_index as usize,
             )
         }),
+        r.local_player_index as usize,
+        state.swap_sides_for(&r.path),
         export_blocked,
     );
     // Swallow presses on unused parts of the panel so they do not hit

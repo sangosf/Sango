@@ -229,6 +229,7 @@ impl<B: Backend> Session<B> {
                 channels: self.settings.audio.channels,
                 codec_private,
                 codec_delay_samples: self.backend.codec_delay_samples(track + 1),
+                name: self.settings.audio_track_names.get(track).cloned().unwrap_or_default(),
             });
         }
         let video = &self.settings.video;
@@ -318,6 +319,7 @@ mod tests {
             },
             container: Container::Matroska,
             audio_tracks: 1,
+            audio_track_names: Vec::new(),
             faststart: false,
         }
     }

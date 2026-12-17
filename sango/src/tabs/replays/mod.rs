@@ -302,6 +302,8 @@ pub enum Effect {
     PersistExportCustomSpeedup(bool),
     /// The export's "Remove battle music" was turned on or off: likewise.
     PersistExportNoBattleMusic(bool),
+    /// The sound picked for two-console videos changed: likewise.
+    PersistExportAudio(crate::replay_render::ExportAudio),
     /// The export's output scale (or raw-or-MP4 format) changed: likewise.
     PersistExportScale(u8),
     /// The export's MP4 quality, encode speed or colour changed: likewise.
@@ -356,10 +358,9 @@ pub enum Effect {
         /// (see [`HpChart::has_setup`]).
         has_setup: bool,
         clip: Option<crate::replay_render::Clip>,
-        /// Render the opposite seat's perspective — the player's swap
-        /// toggle as it stood when the clip export started. Always
-        /// false for the panel's whole-replay exports, which have no
-        /// swap notion.
+        /// Render the opposite seat's perspective: the player's swap
+        /// toggle as it stood when the clip export started, or the
+        /// Render popover's Perspective pick for a whole-replay export.
         swap_sides: bool,
         /// The job's canceller, which this tab keeps for its Cancel
         /// button.

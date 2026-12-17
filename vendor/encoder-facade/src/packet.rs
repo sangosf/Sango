@@ -65,6 +65,8 @@ pub struct AudioTrackInfo {
     /// differently (Matroska `CodecDelay`, MP4 edit list), so it travels
     /// as samples and each muxer converts.
     pub codec_delay_samples: u64,
+    /// The track's name as players list it; empty leaves it unnamed.
+    pub name: String,
 }
 
 impl AudioTrackInfo {
@@ -118,6 +120,7 @@ mod tests {
             channels: 2,
             codec_private: vec![],
             codec_delay_samples: crate::settings::AAC_SAMPLES_PER_FRAME,
+            name: String::new(),
         };
         // 1024/48000 s = 21.333 ms.
         assert_eq!(info.codec_delay_ns(), 21_333_333);

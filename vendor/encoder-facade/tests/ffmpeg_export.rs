@@ -88,6 +88,7 @@ fn settings(container: Container, video: VideoCodec, audio: AudioCodec) -> Setti
         },
         container,
         audio_tracks: 1,
+        audio_track_names: Vec::new(),
         // Exercised on its own below; the shared setup keeps the simple
         // layout.
         faststart: false,
@@ -483,6 +484,7 @@ fn a_two_sided_export_carries_a_track_per_side() {
         );
     settings.video.width = WIDTH * 2;
     settings.audio_tracks = 2;
+    settings.audio_track_names = vec!["Ace".into(), "Joker".into()];
 
     let path = std::env::temp_dir().join("encoder-facade-two-sided.mp4");
     let mut output = Output::new(std::fs::File::create(&path).expect("create the output"));
@@ -528,6 +530,17 @@ fn a_two_sided_export_carries_a_track_per_side() {
         "both sides' audio tracks must be present: {probed}"
     );
     assert!(probed.contains("width=960"), "two screens at 2x: {probed}");
+    // Named, and alternatives: only the first plays unless picked.
+    assert!(
+        probed.contains("streams.stream.1.tags.handler_name=\"Ace\""),
+        "{probed}"
+    );
+    assert!(
+        probed.contains("streams.stream.2.tags.handler_name=\"Joker\""),
+        "{probed}"
+    );
+    assert!(probed.contains("streams.stream.1.disposition.default=1"), "{probed}");
+    assert!(probed.contains("streams.stream.2.disposition.default=0"), "{probed}");
     // Both tracks must be full length, not one of them truncated.
     assert!(
         probed.matches("duration=\"2.0").count() >= 3,

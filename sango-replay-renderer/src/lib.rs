@@ -155,6 +155,24 @@ impl ColorMode {
     }
 }
 
+/// What a video showing both players' consoles carries for sound. A
+/// video of one console always has that console's sound alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ExportAudio {
+    /// One track: the console of the player whose side the video is
+    /// from. Video sites keep only a file's first track, so one track is
+    /// what plays the same everywhere.
+    #[default]
+    ShownPlayer,
+    /// One track: both consoles mixed, each at half its level (-6 dB),
+    /// so the sum can't clip.
+    BothMixed,
+    /// A track per console, named after its player, the shown player's
+    /// first and the only one a player picks on its own. For editing;
+    /// a video site keeps only the first.
+    SeparateTracks,
+}
+
 /// An MP4 render's encoder choices, kept by the host as they are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -227,6 +245,8 @@ fn encoder_settings(
         },
         container: container(raw_output),
         audio_tracks,
+        // Named by the render when they are a player each.
+        audio_track_names: Vec::new(),
         // What the old pipeline's `-movflags +faststart` did: the
         // index goes in front of the media, so a player reading the
         // file in order can start before it has all of it. Matroska
@@ -395,12 +415,20 @@ pub struct Request<'a> {
     pub round_titles: &'a [String],
     /// The tick window to write.
     pub clip: &'a Clip,
-    /// Render both seats — shown perspective first — with an audio
-    /// track each, instead of the shown screen alone. A single-screen
-    /// console's seats sit side by side; a multi-screen console (the
-    /// DS) already fills its row with its own screens, so its seats
-    /// stack vertically.
+    /// Render both seats — shown perspective first — instead of the
+    /// shown screen alone, with the sound [`Self::audio`] picks. A
+    /// single-screen console's seats sit side by side; a multi-screen
+    /// console (the DS) already fills its row with its own screens, so
+    /// its seats stack vertically.
     pub twosided: bool,
+    /// A two-seat render's sound: the shown seat's, both mixed, or a
+    /// track each. A one-seat render ignores it and has the shown
+    /// seat's.
+    pub audio: ExportAudio,
+    /// The players' names by seat (player number), for naming the
+    /// tracks of [`ExportAudio::SeparateTracks`]. Empty leaves a track
+    /// unnamed.
+    pub seat_names: [String; 2],
     /// Show the opposite seat's perspective: the recording's remote
     /// side supplies the leading screen and audio track, the way the
     /// player presents the match while its swap toggle is on.
@@ -659,6 +687,17 @@ pub struct Render<W: Writer> {
     /// [`Request::swap_sides`].
     first_seat: usize,
     twosided: bool,
+    /// The sound the render writes, [`ExportAudio::ShownPlayer`] for a
+    /// one-seat render whatever was asked.
+    audio: ExportAudio,
+    /// Each seat's sound for this tick, by slot (shown seat first),
+    /// converted and waiting to be written, mixed or dropped.
+    pending: [Vec<i16>; 2],
+    /// The mix of [`Self::pending`], for [`ExportAudio::BothMixed`].
+    mixed: Vec<i16>,
+    /// How far one seat's sound may run ahead of the other's in a mix
+    /// before it is mixed with silence instead of waiting, in samples.
+    mix_slack: usize,
     clip_start: u32,
     clip_end: u32,
     round_marks: Vec<u32>,
@@ -739,6 +778,8 @@ impl<W: Writer> Render<W> {
             scale,
             encoding,
             twosided,
+            audio,
+            seat_names,
             swap_sides,
             renderer,
             canvas,
@@ -765,7 +806,8 @@ impl<W: Writer> Render<W> {
         });
         let native_side = Arrangement::STACKED.size(&layout);
         let raw_output = scale.is_none();
-        let audio_tracks = if twosided { 2 } else { 1 };
+        let audio = if twosided { audio } else { ExportAudio::ShownPlayer };
+        let audio_tracks = audio_track_count(audio);
 
         // Jump-start a clip from its capture: the pair starts at the
         // capture tick and only the (≤ one keyframe interval) gap to the
@@ -838,18 +880,19 @@ impl<W: Writer> Render<W> {
         } else {
             Ratio::from_integer(LOSSY_SAMPLE_RATE as u32)
         };
-        let session = encoder_facade::Session::new(
-            encoder_settings(
-                scale.map(|_| encoder_scale as usize),
-                encoding,
-                width,
-                height,
-                backend.tps(),
-                audio_sample_rate,
-                audio_tracks,
-            ),
-            canceller,
-        )?;
+        let mut settings = encoder_settings(
+            scale.map(|_| encoder_scale as usize),
+            encoding,
+            width,
+            height,
+            backend.tps(),
+            audio_sample_rate,
+            audio_tracks,
+        );
+        if audio == ExportAudio::SeparateTracks {
+            settings.audio_track_names = vec![seat_names[first_seat].clone(), seat_names[1 - first_seat].clone()];
+        }
+        let session = encoder_facade::Session::new(settings, canceller)?;
         let output = encoder_facade::Output::new(open_output()?);
 
         let progress_base = playback.cursor() as usize;
@@ -875,6 +918,13 @@ impl<W: Writer> Render<W> {
             phase: Phase::Rendering,
             first_seat,
             twosided,
+            audio,
+            pending: Default::default(),
+            mixed: Vec::new(),
+            // A quarter second: far more than two consoles running the
+            // same frames ever drift apart, far less than anyone notices
+            // as an echo if one went quiet.
+            mix_slack: (audio_sample_rate.to_f64().unwrap_or(48_000.0) / 4.0) as usize * AUDIO_CHANNELS,
             clip_start: clip.start,
             clip_end: clip.end,
             round_marks: clip.round_marks.clone(),
@@ -998,6 +1048,9 @@ impl<W: Writer> Render<W> {
             for converter in &mut self.audio_converters {
                 converter.reset();
             }
+            for pending in &mut self.pending {
+                pending.clear();
+            }
         }
         self.prev_should_write = should_write;
 
@@ -1058,16 +1111,8 @@ impl<W: Writer> Render<W> {
                 if should_write {
                     let drained = &self.scratch[..written * AUDIO_CHANNELS];
                     let samples = self.audio_converters[slot].convert(rate, drained, &mut self.samples);
-                    if fast {
-                        self.fast.push(slot, samples);
-                    } else {
-                        self.session.write_audio(slot, samples)?;
-                    }
+                    self.pending[slot].extend_from_slice(samples);
                 }
-            }
-            if fast && write_frame {
-                let samples = self.fast.take(slot);
-                self.session.write_audio(slot, samples)?;
             }
             if write_frame {
                 let drawn = if self.display[seat] {
@@ -1137,6 +1182,10 @@ impl<W: Writer> Render<W> {
                 }
             }
         }
+        // The tick's sound, as the render's audio setting has it.
+        if should_write {
+            self.write_pending_audio(fast, write_frame)?;
+        }
         if fast && write_frame {
             self.fast.frames += 1;
         }
@@ -1171,6 +1220,36 @@ impl<W: Writer> Render<W> {
         Ok(())
     }
 
+    /// Write the seats' converted sound for this tick to the tracks the
+    /// audio setting says: the shown seat's alone (the other's dropped),
+    /// a track each, or the two mixed into one. A sped-up stretch takes
+    /// it through [`Fast`] like any other track's.
+    fn write_pending_audio(&mut self, fast: bool, write_frame: bool) -> Result<()> {
+        let mixed = self.audio == ExportAudio::BothMixed;
+        match self.audio {
+            ExportAudio::ShownPlayer => self.pending[1].clear(),
+            ExportAudio::SeparateTracks => {}
+            // What one seat has past the other stays pending.
+            ExportAudio::BothMixed => mix_pending(&mut self.pending, self.mix_slack, &mut self.mixed),
+        }
+        for track in 0..audio_track_count(self.audio) {
+            let samples: &[i16] = if mixed { &self.mixed } else { &self.pending[track] };
+            if fast {
+                self.fast.push(track, samples);
+            } else if !samples.is_empty() {
+                self.session.write_audio(track, samples)?;
+            }
+            if !mixed {
+                self.pending[track].clear();
+            }
+            if fast && write_frame {
+                let samples = self.fast.take(track);
+                self.session.write_audio(track, samples)?;
+            }
+        }
+        Ok(())
+    }
+
     fn close_chapter(&mut self, (round, start): (usize, u64)) {
         if self.frames_written > start {
             let title = self
@@ -1184,6 +1263,37 @@ impl<W: Writer> Render<W> {
                 end_frame: self.frames_written,
             });
         }
+    }
+}
+
+/// How many audio tracks a render with this sound writes.
+fn audio_track_count(audio: ExportAudio) -> usize {
+    match audio {
+        ExportAudio::SeparateTracks => 2,
+        ExportAudio::ShownPlayer | ExportAudio::BothMixed => 1,
+    }
+}
+
+/// Mix the two seats' waiting sound into `out`, each at half its level
+/// (-6 dB) so the sum can't clip, as far as both have sound. What one
+/// seat has past the other waits for the other's next tick; the consoles
+/// run the same frames, so that is a few samples at most. Past `slack`
+/// samples ahead (a seat that went quiet), the excess is mixed with
+/// silence instead, so the sound never falls behind the picture.
+fn mix_pending(pending: &mut [Vec<i16>; 2], slack: usize, out: &mut Vec<i16>) {
+    let (a, b) = (pending[0].len(), pending[1].len());
+    let both = a.min(b);
+    let longest = a.max(b);
+    let take = if longest - both > slack { longest - slack } else { both };
+    let take = take - take % AUDIO_CHANNELS;
+    out.clear();
+    out.extend((0..take).map(|i| {
+        let x = pending[0].get(i).copied().unwrap_or(0) as i32;
+        let y = pending[1].get(i).copied().unwrap_or(0) as i32;
+        ((x + y) / 2) as i16
+    }));
+    for p in pending.iter_mut() {
+        p.drain(..take.min(p.len()));
     }
 }
 
@@ -1488,6 +1598,37 @@ mod tests {
         assert_eq!(lossless.color, None);
         assert_eq!(Quality::Small.h264(), encoder_facade::H264Quality::Crf(23));
         assert_eq!(Speed::Faster.preset(), encoder_facade::H264Preset::Veryfast);
+    }
+
+    /// A mix is both seats at half level, as far as both have sound;
+    /// the rest waits, unless one seat runs past the slack (gone quiet),
+    /// when the excess is mixed with silence.
+    #[test]
+    fn a_mix_halves_both_and_keeps_what_one_has_past_the_other() {
+        let mut pending = [vec![100, -100, 32_767, 32_767, 8, 8], vec![300, 100, 32_767, 32_767]];
+        let mut out = Vec::new();
+        mix_pending(&mut pending, 64, &mut out);
+        assert_eq!(out, vec![200, 0, 32_767, 32_767]);
+        assert_eq!(pending, [vec![8, 8], vec![]]);
+        // The other seat's next tick catches up.
+        pending[1].extend_from_slice(&[2, 4]);
+        mix_pending(&mut pending, 64, &mut out);
+        assert_eq!(out, vec![5, 6]);
+        assert_eq!(pending, [vec![], vec![]]);
+        // A seat that went quiet: past the slack, mixed with silence.
+        pending[0] = vec![10; 12];
+        mix_pending(&mut pending, 4, &mut out);
+        assert_eq!(out, vec![5; 8]);
+        assert_eq!(pending[0].len(), 4);
+    }
+
+    /// Separate tracks are the only two-track sound; a mix is one.
+    #[test]
+    fn only_separate_tracks_write_two() {
+        assert_eq!(audio_track_count(ExportAudio::ShownPlayer), 1);
+        assert_eq!(audio_track_count(ExportAudio::BothMixed), 1);
+        assert_eq!(audio_track_count(ExportAudio::SeparateTracks), 2);
+        assert_eq!(ExportAudio::default(), ExportAudio::ShownPlayer);
     }
 
     #[test]
