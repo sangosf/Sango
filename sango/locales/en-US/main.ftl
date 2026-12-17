@@ -790,6 +790,8 @@ spectate-live-behind-badge = Behind
 spectate-live-behind-waiting = { $seconds } s behind live, catching up at the next Custom Screen
 spectate-live-failed = Spectating stopped: { $error }
 spectate-watch-not-a-code = Enter a valid spectate link or code.
+spectate-viewers-you = { $name } (you)
+spectate-viewers-more = and { $count } more
 
 debug-tab = Debug
 debug-backdrop = Backdrop constellations

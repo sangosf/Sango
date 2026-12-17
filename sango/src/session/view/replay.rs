@@ -928,6 +928,7 @@ fn replay_bar<'a>(
     if state.live.is_some() {
         let controls = controls
             .push_maybe(live_badge(lang, r, state))
+            .push_maybe(live_viewers_chip(lang, state))
             .push(
                 text(format_tick(r.current_tick()))
                     .size(14)
@@ -1225,6 +1226,34 @@ fn live_badge<'a>(lang: &'a LanguageIdentifier, r: &'a ReplaySession, state: &St
             container(row![dot, label].spacing(6).align_y(Alignment::Center))
                 .padding([4, 10])
                 .style(hud_chip_plate),
+            widgets::tooltip_bubble(tip),
+            iced::widget::tooltip::Position::Top,
+        )
+        .gap(4)
+        .into(),
+    )
+}
+
+/// Watching a live match: how many are watching (this viewer too),
+/// beside the LIVE status, as the players' own spectator count reads;
+/// who they are on hover. Nothing until the relay says (an older relay
+/// never does).
+fn live_viewers_chip<'a>(lang: &'a LanguageIdentifier, state: &State) -> Option<Element<'a, Message>> {
+    let status = &state.live.as_ref()?.status;
+    let (count, names) = status.viewers()?;
+    let tip = viewers_tip(lang, count, &names, status.own_name());
+    Some(
+        iced::widget::tooltip(
+            container(
+                row![
+                    Icon::Eye.widget().size(14.0).style(widgets::muted_text_style),
+                    text(count.to_string()).size(TEXT_BODY),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            )
+            .padding([4, 10])
+            .style(hud_chip_plate),
             widgets::tooltip_bubble(tip),
             iced::widget::tooltip::Position::Top,
         )

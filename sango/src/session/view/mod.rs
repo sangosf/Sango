@@ -165,6 +165,32 @@ fn finish_session_stack<'a>(
         .into()
 }
 
+/// Most names a "who is watching" tooltip lists; the rest are counted.
+const VIEWER_NAMES_SHOWN: usize = 20;
+
+/// The tooltip of a spectator count: "N spectators watching.", then who
+/// (nicknames; anonymous ones aren't named), the first
+/// [`VIEWER_NAMES_SHOWN`] and "and N more". `own`: this viewer's own
+/// nickname, marked "(you)" once (empty: not watching, or anonymous).
+pub(crate) fn viewers_tip(lang: &LanguageIdentifier, count: u32, names: &[String], own: &str) -> String {
+    let mut tip = t!(lang, "session-spectate-streaming-tip", viewers = count);
+    let mut you = !own.is_empty();
+    for name in names.iter().take(VIEWER_NAMES_SHOWN) {
+        tip.push('\n');
+        if you && name == own {
+            you = false;
+            tip.push_str(&t!(lang, "spectate-viewers-you", name = name.as_str()));
+        } else {
+            tip.push_str(name);
+        }
+    }
+    if names.len() > VIEWER_NAMES_SHOWN {
+        tip.push('\n');
+        tip.push_str(&t!(lang, "spectate-viewers-more", count = (names.len() - VIEWER_NAMES_SHOWN) as i64));
+    }
+    tip
+}
+
 /// Localized label for one opponent-surface presentation. Shared by the
 /// replay and training menus so the same setting reads identically in both.
 pub(crate) fn opponent_view_label(lang: &LanguageIdentifier, view: crate::config::OpponentView) -> String {

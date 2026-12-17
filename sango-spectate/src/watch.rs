@@ -57,6 +57,12 @@ pub struct WatchStatus {
     /// Per player: a password that unlocked them is known, so they lock
     /// and unlock again without it being typed.
     known: Mutex<[bool; 2]>,
+    /// How many are watching (this viewer too) and who (nicknames,
+    /// anonymous ones left out), as the relay last said; `None` until it
+    /// says (an older relay never does).
+    viewers: Mutex<Option<(u32, Vec<String>)>>,
+    /// This viewer's nickname as the relay lists it (empty: anonymous).
+    own_name: String,
 }
 
 /// A player's password given while watching ([`Watch::unlock`]), as it
@@ -127,6 +133,19 @@ impl WatchStatus {
                 *s = UnlockState::Idle;
             }
         }
+    }
+
+    /// How many are watching, this viewer too, and who (nicknames;
+    /// anonymous ones left out). `None` until the relay says.
+    pub fn viewers(&self) -> Option<(u32, Vec<String>)> {
+        self.viewers.lock().unwrap().clone()
+    }
+
+    /// This viewer's nickname as it shows in [`viewers`](Self::viewers)'
+    /// names (the relay's cleanup: no control characters, trimmed, at
+    /// most 32 characters); empty: anonymous.
+    pub fn own_name(&self) -> &str {
+        &self.own_name
     }
 
     /// Once ended: whether the match ran to its end.
@@ -215,7 +234,12 @@ impl Watch {
         config: WatchConfig,
         sink: Box<dyn WatchSink>,
     ) -> (Self, Arc<WatchStatus>) {
-        let status = Arc::new(WatchStatus::default());
+        let own_name: String = config.name.chars().filter(|c| !c.is_control()).collect::<String>();
+        let own_name = own_name.trim().chars().take(32).collect();
+        let status = Arc::new(WatchStatus {
+            own_name,
+            ..Default::default()
+        });
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let test_drop = Arc::new(tokio::sync::Notify::new());
         let request = Arc::new(tokio::sync::Notify::new());
@@ -508,6 +532,7 @@ async fn session(
                             joined.listed = s.listed;
                         }
                     }
+                    Some(Which::Viewers(v)) => *status.viewers.lock().unwrap() = Some((v.count, v.names)),
                     Some(Which::SnapshotAvailable(a)) => sink.snapshot_available(a.frame),
                     Some(Which::CatchUp(c)) => piece = Some((c.frame, c.total_size, Vec::with_capacity(c.total_size as usize))),
                     Some(Which::Snapshot(s)) => {
