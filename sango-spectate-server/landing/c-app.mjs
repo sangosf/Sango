@@ -26,6 +26,8 @@ export default (kit) => {
   const WAND_SPARKLES = make(`<path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/>`);
   const CHEVRON_LEFT = make(`<path d="m15 18-6-6 6-6"/>`);
   const CHEVRON_RIGHT = make(`<path d="m9 18 6-6-6-6"/>`);
+  const MAXIMIZE = make(`<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>`);
+  const X_ICON = make(`<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`);
   const GAMEPAD = icons.GAMEPAD_ICON ?? "";
   const MONITOR_PLAY = icons.MONITOR_PLAY_ICON ?? "";
   const RADIO_TOWER = icons.RADIO_TOWER_ICON ?? "";
@@ -94,13 +96,16 @@ export default (kit) => {
     // The width the slider shows at (575 px at most, the panel's column;
     // the whole pane under 760 px): the browser takes the copy that fits.
     const SIZES = "(max-width: 760px) calc(100vw - 68px), min(575px, 52vw)";
-    const img = (shot, i, extra = "") => `<img src="${esc(shot.src)}" srcset="${esc(shot.srcset)}" sizes="${SIZES}" alt="${esc(alt(i))}" width="1920" height="1080" decoding="async"${i > 0 ? ' loading="lazy"' : ""}${extra}>`;
-    if (list.length === 1) return `<div class="landing-slides"><div class="landing-slide-view">${img(list[0], 0)}</div></div>`;
+    const img = (shot, i, extra = "") => `<img src="${esc(shot.src)}" srcset="${esc(shot.srcset)}" sizes="${SIZES}" alt="${esc(alt(i))}" width="1920" height="1080" decoding="async" data-full="${esc(shot.full)}"${i > 0 ? ' loading="lazy"' : ""}${extra}>`;
+    // Shown over the picture while the pointer is on it: back, on, and
+    // full size (bottom right).
+    const full = `<button type="button" class="landing-slide-button landing-slide-full" aria-label="View full size">${MAXIMIZE}</button>`;
+    if (list.length === 1) return `<div class="landing-slides"><div class="landing-slide-view">${img(list[0], 0)}${full}</div></div>`;
     const dots = list.map((_, i) => `<button type="button" class="landing-slide-dot" aria-label="${esc(alt(i))}"${i === 0 ? ' aria-current="true"' : ""}></button>`).join("");
     // The first picture again at the end, so the last slides on into the
     // first instead of rushing back across all of them.
     return `<div class="landing-slides" role="group" aria-roledescription="carousel" aria-label="${esc(`${s.tab} screenshots`)}">
-<div class="landing-slide-view"><div class="landing-slide-track">${list.map((src, i) => img(src, i)).join("")}${img(list[0], 0, ' aria-hidden="true"')}</div></div>
+<div class="landing-slide-view"><div class="landing-slide-track">${list.map((src, i) => img(src, i)).join("")}${img(list[0], 0, ' aria-hidden="true"')}</div><button type="button" class="landing-slide-button landing-slide-prev" aria-label="Previous screenshot">${CHEVRON_LEFT}</button><button type="button" class="landing-slide-button landing-slide-next" aria-label="Next screenshot">${CHEVRON_RIGHT}</button>${full}</div>
 <div class="landing-slide-dots">${dots}</div>
 </div>`;
   };
@@ -619,6 +624,125 @@ body.landing .landing-slide-track {
   transition: transform 600ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* Buttons over the picture, shown while the pointer or focus is on it
+   (always on touch screens, which have no hover). */
+body.landing .landing-slide-button {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 7.5px;
+  background: #08090acc;
+  color: var(--text);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 150ms ease, color 150ms ease, background 150ms ease;
+}
+
+body.landing .landing-slide-button[hidden] {
+  display: none;
+}
+
+body.landing .landing-slide-button .lucide {
+  width: 20px;
+  height: 20px;
+}
+
+body.landing .landing-slide-button:hover {
+  background: #08090a;
+  color: var(--accent);
+}
+
+body.landing .landing-slide-view:hover .landing-slide-button,
+body.landing .landing-slide-view:focus-within .landing-slide-button {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  body.landing .landing-slide-button {
+    opacity: 0.85;
+  }
+}
+
+body.landing .landing-slide-prev,
+body.landing .landing-slide-next {
+  top: calc(50% - 18px);
+}
+
+body.landing .landing-slide-prev {
+  left: 8px;
+}
+
+body.landing .landing-slide-next {
+  right: 8px;
+}
+
+body.landing .landing-slide-full {
+  right: 8px;
+  bottom: 8px;
+}
+
+/* Full size view: the picture as big as the window allows, with the
+   same back / on buttons and a close button. */
+body.landing .landing-lightbox {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+}
+
+body.landing .landing-lightbox::backdrop {
+  background: #000000e0;
+}
+
+body.landing .landing-lightbox[open] {
+  display: grid;
+  place-items: center;
+}
+
+body.landing .landing-lightbox img {
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  width: auto;
+  height: auto;
+}
+
+body.landing .landing-lightbox .landing-slide-button {
+  opacity: 1;
+}
+
+body.landing .landing-lightbox .landing-slide-prev {
+  left: 16px;
+}
+
+body.landing .landing-lightbox .landing-slide-next {
+  right: 16px;
+}
+
+body.landing .landing-lightbox .landing-slide-close {
+  top: 16px;
+  right: 16px;
+}
+
+body.landing .landing-lightbox-caption {
+  position: absolute;
+  bottom: 16px;
+  inset-inline: 0;
+  text-align: center;
+  font-size: 13.75px;
+  color: var(--text-dim, var(--text));
+  pointer-events: none;
+}
+
 body.landing .landing-slide-dots {
   display: flex;
   justify-content: center;
@@ -886,14 +1010,64 @@ body.landing .landing-footer a:hover {
   addEventListener("load", queueSnap);
   queueSnap();
 
+  // Full size view, one for the page: opened from a slider's button,
+  // back and on with the buttons or the arrow keys, Esc or a click
+  // beside the picture closes it.
+  let lightbox = null;
+  const openFull = (pictures, start, onMove) => {
+    if (!lightbox) {
+      lightbox = document.createElement("dialog");
+      lightbox.className = "landing-lightbox";
+      lightbox.setAttribute("aria-label", "Screenshot, full size");
+      lightbox.innerHTML = '<img alt="">'
+        + '<button type="button" class="landing-slide-button landing-slide-prev" aria-label="Previous screenshot">${CHEVRON_LEFT}</button>'
+        + '<button type="button" class="landing-slide-button landing-slide-next" aria-label="Next screenshot">${CHEVRON_RIGHT}</button>'
+        + '<button type="button" class="landing-slide-button landing-slide-close" aria-label="Close">${X_ICON}</button>'
+        + '<div class="landing-lightbox-caption"></div>';
+      document.body.append(lightbox);
+      lightbox.addEventListener("click", (event) => {
+        if (event.target === lightbox) lightbox.close();
+      });
+      lightbox.querySelector(".landing-slide-close").addEventListener("click", () => lightbox.close());
+      lightbox.querySelector(".landing-slide-prev").addEventListener("click", () => lightbox.step(-1));
+      lightbox.querySelector(".landing-slide-next").addEventListener("click", () => lightbox.step(1));
+      lightbox.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowLeft") lightbox.step(-1);
+        if (event.key === "ArrowRight") lightbox.step(1);
+      });
+    }
+    const picture = lightbox.querySelector("img");
+    const caption = lightbox.querySelector(".landing-lightbox-caption");
+    let at = start;
+    const show = () => {
+      picture.src = pictures[at].dataset.full;
+      picture.alt = pictures[at].alt;
+      caption.textContent = pictures[at].alt + " (" + (at + 1) + " / " + pictures.length + ")";
+    };
+    lightbox.step = (dir) => {
+      at = (at + dir + pictures.length) % pictures.length;
+      show();
+      onMove?.(at);
+    };
+    for (const button of lightbox.querySelectorAll(".landing-slide-prev, .landing-slide-next")) button.hidden = pictures.length < 2;
+    show();
+    lightbox.showModal();
+  };
+  for (const slides of document.querySelectorAll(".landing-slides:not([role=group])")) {
+    slides.querySelector(".landing-slide-full")?.addEventListener("click", () => openFull([slides.querySelector("img")], 0));
+  }
+
   // Screenshot sliders: on to the next every few seconds while the panel
-  // shows and the pointer or focus isn't on it; a dot picks one.
+  // shows and the pointer or focus isn't on it; a dot or the back / on
+  // buttons pick one.
   for (const slides of document.querySelectorAll(".landing-slides[role=group]")) {
     const track = slides.querySelector(".landing-slide-track");
     const dots = [...slides.querySelectorAll(".landing-slide-dot")];
+    const pictures = [...track.querySelectorAll("img:not([aria-hidden])")];
     const count = dots.length;
     let at = 0;
     let held = false;
+    let viewing = false;
     const place = (i, animate) => {
       track.style.transition = animate ? "" : "none";
       track.style.transform = "translateX(" + (-100 * i) + "%)";
@@ -906,12 +1080,27 @@ body.landing .landing-footer a:hover {
       if (event.target === track && at === count) place(0, false);
     });
     dots.forEach((dot, k) => dot.addEventListener("click", () => place(k, true)));
+    slides.querySelector(".landing-slide-next").addEventListener("click", () => {
+      if (at === count) place(0, false);
+      place(at + 1, true);
+    });
+    // Back from the first: from the copy at the end, so it slides the
+    // short way round too.
+    slides.querySelector(".landing-slide-prev").addEventListener("click", () => {
+      if (at === 0) place(count, false);
+      place(at - 1, true);
+    });
+    slides.querySelector(".landing-slide-full").addEventListener("click", () => {
+      viewing = true;
+      openFull(pictures, at % count, (k) => place(k, false));
+      lightbox.addEventListener("close", () => { viewing = false; }, { once: true });
+    });
     slides.addEventListener("pointerenter", () => { held = true; });
     slides.addEventListener("pointerleave", () => { held = false; });
     slides.addEventListener("focusin", () => { held = true; });
     slides.addEventListener("focusout", () => { held = false; });
     setInterval(() => {
-      if (held || document.hidden || slides.closest(".landing-panel")?.hidden) return;
+      if (held || viewing || document.hidden || slides.closest(".landing-panel")?.hidden) return;
       if (at === count) place(0, false);
       place(at + 1, true);
     }, 4500);

@@ -794,7 +794,7 @@ document.getElementById("make").onclick = async () => {
     }
     return [...byShot.keys()].sort((a, b) => a - b).map((n) => {
       const sizes = byShot.get(n).sort((a, b) => a[0] - b[0]);
-      return { src: (sizes.find(([w]) => w >= 575) ?? sizes.at(-1))[1], srcset: sizes.map(([w, u]) => `${u} ${w}w`).join(", ") };
+      return { src: (sizes.find(([w]) => w >= 575) ?? sizes.at(-1))[1], full: sizes.at(-1)[1], srcset: sizes.map(([w, u]) => `${u} ${w}w`).join(", ") };
     });
   };
   const landingKit = { esc, icons: lucide, iconUrl, baseUrl, GAME_NAME, GET_SANGO_URL, shots };
