@@ -61,7 +61,7 @@ cp "$here/../sango/fonts/NotoSans-Regular.ttf" "$stage/fonts/"
 cp "$here/../sango/fonts/NotoSansJP-Regular.otf" "$here/../sango/fonts/NotoSansSC-Regular.otf" "$here/../sango/fonts/NotoSansTC-Regular.otf" "$stage/fonts/"
 # The main page's link preview picture (Sango's logo and words).
 node "$here/tools/og-card.mjs" "$stage/og-card.png" >/dev/null
-tar -cf - -C "$here" server.mjs pages.mjs spectate.css spectate.js spectate-hud.js constellations.json live-card.mjs lucide.mjs banner.mjs samples.mjs licenses.html \
+tar -cf - -C "$here" server.mjs pages.mjs spectate.css spectate.js spectate-hud.js constellations.json live-card.mjs lucide.mjs banner.mjs samples.mjs licenses.html landing/c-app.mjs \
   package.json package-lock.json proto/spectate.proto \
   deploy/sango-spectate.service deploy/sango-spectate.env -C "$stage" icon.png fonts og-card.png |
   ssh "$@" "$target" 'set -e
