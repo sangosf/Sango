@@ -776,7 +776,7 @@ impl ExportSettings {
         ExportSummary {
             size: (canvas.width, canvas.height),
             both_consoles: self.layout.opponent != crate::config::OpponentView::Off,
-            inputs: self.input_display,
+            inputs: self.input_display && self.input_players.iter().any(|&p| p),
             raw: self.scale == 0,
         }
     }
