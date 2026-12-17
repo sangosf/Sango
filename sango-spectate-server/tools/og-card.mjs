@@ -87,25 +87,27 @@ function heartbeat(fraction, fromLeft, alpha) {
 // Background: the match cards' plain pane colour (no glow at the top).
 svg += `<rect width="${W}" height="${H}" fill="${hex(PANE)}"/>`;
 
-// Constellations: one in each free area around the logo and the words,
-// as big as the area takes, the inside edges reaching in toward the middle.
-// Areas: x0, y0, x1, y1 on the 1200x630 card, kept clear of the words, the
-// heartbeat traces and the card's edge. `PICKS` is the roll (indices into
+// Constellations: three, staggered corner to corner like Sango's own
+// backdrop (chrome.rs) instead of one per side stacked, at its slot sizes
+// (longer side 0.40, 0.34 and 0.22 of the height) and brightness, each in
+// the middle of a free area clear of the words, the heartbeat traces and
+// the card's edge (shrunk only where the area is smaller). Areas: x0, y0,
+// x1, y1 on the 1200x630 card. `PICKS` is the roll (indices into
 // constellations.json, one per area): change it to reroll.
-const AREAS = [[70, 60, 480, 295], [720, 125, 1130, 300], [60, 315, 225, 515], [975, 320, 1140, 560]];
-const PICKS = (process.env.OG_PICKS ?? "8,11,1,4").split(",").map(Number);
-AREAS.forEach(([x0, y0, x1, y1], n) => {
+const AREAS = [[70, 60, 480, 295, 0.40, 1], [975, 300, 1140, 560, 0.34, 0.9], [900, 130, 1130, 260, 0.22, 0.7]];
+const PICKS = (process.env.OG_PICKS ?? "8,1,11").split(",").map(Number);
+AREAS.forEach(([x0, y0, x1, y1, share, boost], n) => {
   const c = constellations[PICKS[n] % constellations.length];
   const xs = c.stars.map((s) => s[0]), ys = c.stars.map((s) => s[1]);
   const cw = Math.max(...xs) - Math.min(...xs), ch = Math.max(...ys) - Math.min(...ys);
-  const size = Math.min((x1 - x0) / cw, (y1 - y0) / ch);
+  const size = Math.min(H * share, (x1 - x0) / cw, (y1 - y0) / ch);
   const cx = (x0 + x1) / 2 - ((Math.max(...xs) + Math.min(...xs)) / 2) * size;
   const cy = (y0 + y1) / 2 - ((Math.max(...ys) + Math.min(...ys)) / 2) * size;
-  constellation(c, cx, cy, size, [1, 0.9, 0.75, 0.8][n]);
+  constellation(c, cx, cy, size, boost);
 });
 heartbeat(0.9, true, 0.15);
 heartbeat(0.12, false, 0.11);
-for (const [x, y, r, a] of [[0.27, 0.14, 12, 0.28], [0.31, 0.22, 7, 0.2], [0.74, 0.86, 11, 0.26], [0.69, 0.79, 6, 0.18], [0.07, 0.50, 7, 0.2], [0.94, 0.52, 7, 0.2]]) {
+for (const [x, y, r, a] of [[0.27, 0.14, 12, 0.28], [0.31, 0.22, 7, 0.2], [0.74, 0.86, 11, 0.26], [0.69, 0.79, 6, 0.18], [0.07, 0.50, 7, 0.2], [0.13, 0.70, 9, 0.22]]) {
   sparkle(W * x, H * y, r, a);
 }
 
