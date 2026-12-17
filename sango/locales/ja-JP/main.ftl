@@ -525,6 +525,10 @@ replays-export-match-viewer = リプレイ再生画面に合わせる
 replays-export-match-viewer-four-screens = 両方の本体用のカスタム配置は動画では使えません：各プレイヤーの画面は本体1台分のリプレイ用レイアウトになります。
 replays-export-match-viewer-effect = ビデオフィルターはウィンドウにだけ表示され、動画には入りません。
 replays-export-uneven-pixels = ピクセルが不揃いになります：内部解像度のちょうど整数倍になる出力解像度を選んでください。
+replays-export-uneven-pixels-sized = { $fractional ->
+    [yes] ピクセルが不揃いになります：フラクショナルスケーリングをオフにするか、別の動画サイズか内部解像度を選んでください。
+   *[no] ピクセルが不揃いになります：この動画サイズでは画面が内部解像度の整数倍になりません。別の動画サイズか内部解像度を選んでください。
+}
 playback-speed-custom-screen = カスタム画面中は2×速度
 playback-input-display-show = 入力表示を表示
 playback-input-display-player = プレイヤー { $number }

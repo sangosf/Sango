@@ -524,6 +524,10 @@ replays-export-match-viewer = 與重播檢視器一致
 replays-export-match-viewer-four-screens = 雙主機的自訂位置無法用於影片：每位玩家的螢幕使用單主機的重播佈局。
 replays-export-match-viewer-effect = 影片濾鏡只在視窗中顯示，不會進入影片。
 replays-export-uneven-pixels = 像素會不均勻：請選擇內建解析度整數倍的輸出解析度。
+replays-export-uneven-pixels-sized = { $fractional ->
+    [yes] 像素會不均勻：請關閉分數縮放，或選擇其他影片尺寸或內建解析度。
+   *[no] 像素會不均勻：在此影片尺寸下，畫面不是內建解析度的整數倍。請選擇其他影片尺寸或內建解析度。
+}
 playback-speed-custom-screen = 自訂畫面時 2× 速度
 playback-input-display-show = 顯示輸入顯示
 playback-input-display-player = 玩家 { $number }

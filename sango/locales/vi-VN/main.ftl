@@ -517,6 +517,10 @@ replays-export-match-viewer = Giống trình xem replay
 replays-export-match-viewer-four-screens = Không thể dùng vị trí tùy chỉnh cho cả hai máy trong video: màn hình của mỗi người chơi dùng bố cục replay cho một máy.
 replays-export-match-viewer-effect = Bộ lọc ảnh chỉ hiện trong cửa sổ, không có trong video.
 replays-export-uneven-pixels = Điểm ảnh sẽ không đều: hãy chọn độ phân giải xuất là bội số nguyên của kích thước nội bộ.
+replays-export-uneven-pixels-sized = { $fractional ->
+    [yes] Điểm ảnh sẽ không đều: hãy tắt Tỉ lệ phân số, hoặc chọn kích thước video hay kích thước nội bộ khác.
+   *[no] Điểm ảnh sẽ không đều: ở kích thước video này, các màn hình không phải là bội số nguyên của kích thước nội bộ. Hãy chọn kích thước video hay kích thước nội bộ khác.
+}
 playback-speed-custom-screen = Tăng tốc 2× trong màn hình tùy chỉnh
 playback-input-display-show = Hiển thị màn hình đầu vào
 playback-input-display-player = Người chơi { $number }

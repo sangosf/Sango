@@ -529,6 +529,10 @@ replays-export-match-viewer = Comme dans le lecteur de replays
 replays-export-match-viewer-four-screens = Les positions personnalisées des deux consoles ne peuvent pas servir dans une vidéo : les écrans de chaque joueur utilisent la disposition des replays à une console.
 replays-export-match-viewer-effect = Les filtres vidéo ne s'affichent que dans la fenêtre, pas dans les vidéos.
 replays-export-uneven-pixels = Les pixels seront inégaux : choisissez une résolution de sortie qui soit un multiple entier de la résolution interne.
+replays-export-uneven-pixels-sized = { $fractional ->
+    [yes] Les pixels seront inégaux : désactivez la Mise à l'échelle fractionnaire, ou choisissez une autre taille de vidéo ou résolution interne.
+   *[no] Les pixels seront inégaux : dans cette taille de vidéo, les écrans ne sont pas un multiple entier de la résolution interne. Choisissez une autre taille de vidéo ou résolution interne.
+}
 playback-speed-custom-screen = 2× pendant l'écran personnalisé
 playback-input-display-show = Afficher l'affichage d'entrée
 playback-input-display-player = Joueur { $number }

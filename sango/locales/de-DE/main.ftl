@@ -529,6 +529,10 @@ replays-export-match-viewer = Wie im Replay-Viewer
 replays-export-match-viewer-four-screens = Die benutzerdefinierten Positionen für beide Konsolen gehen im Video nicht: Die Bildschirme jedes Spielers nutzen das Replay-Layout für eine Konsole.
 replays-export-match-viewer-effect = Der Video-Filter wirkt nur im Fenster, nicht in Videos.
 replays-export-uneven-pixels = Die Pixel werden ungleichmäßig: Wähle eine Ausgabeauflösung, die ein ganzes Vielfaches der inneren Auflösung ist.
+replays-export-uneven-pixels-sized = { $fractional ->
+    [yes] Die Pixel werden ungleichmäßig: Schalte Fraktionale Skalierung aus oder wähle eine andere Video-Größe oder innere Auflösung.
+   *[no] Die Pixel werden ungleichmäßig: In dieser Video-Größe sind die Bildschirme kein ganzes Vielfaches der inneren Auflösung. Wähle eine andere Video-Größe oder innere Auflösung.
+}
 playback-speed-custom-screen = 2× Geschwindigkeit während eines benutzerdefinierten Bildschirms
 playback-input-display-show = Eingabeanzeige zeigen
 playback-input-display-player = Spieler { $number }

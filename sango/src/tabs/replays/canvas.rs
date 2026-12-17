@@ -215,23 +215,40 @@ fn pip_place(
     Some(ds_layout::ScreenPlace { scale, ..place })
 }
 
-/// Whether some screen in `canvas` comes out at other than a whole
-/// multiple of the `internal` resolution an OpenGL renderer draws it
-/// at, or smaller than that: its pixels then come out uneven (or the
+/// Whether the screens an export with `layout` draws (at `scale` for
+/// a video that fits its screens) come out at other than a whole
+/// multiple of the `internal` resolution an OpenGL renderer draws them
+/// at, or smaller than that: their pixels then come out uneven (or the
 /// detail drawn is thrown away). Measured along a screen's height,
 /// which no aspect stretches.
-pub fn uneven_pixels(canvas: &Canvas, internal: u8) -> bool {
+///
+/// Only each console's largest screen counts. The small one of an
+/// Emphasize or Auto layout, Auto's even turn and the
+/// picture-in-picture inset are shrunk on purpose and land between
+/// whole sizes at any output resolution, so a warning about them could
+/// never be cleared.
+pub fn uneven_pixels(layout: &config::ReplayExportLayout, scale: u8, internal: u8) -> bool {
+    let canvas = canvas(layout, scale);
     let internal = internal.clamp(1, 16) as f32;
-    canvas
-        .seats
+    // The inset is the second seat.
+    let seats = match layout.opponent {
+        OpponentView::PictureInPicture => &canvas.seats[..1],
+        _ => &canvas.seats[..],
+    };
+    seats
         .iter()
         .flat_map(|seat| match seat {
             SeatPlacement::Fixed(p) => vec![p],
-            SeatPlacement::Auto { even, upper, lower } => vec![even, upper, lower],
+            // Auto's even turn is drawn in the room the emphasized one
+            // needs, so it too lands between whole sizes.
+            SeatPlacement::Auto { upper, lower, .. } => vec![upper, lower],
         })
-        .flatten()
-        .any(|p| {
-            let per_texel = p.transform[2].hypot(p.transform[3]) / internal;
+        .any(|screens| {
+            let largest = screens
+                .iter()
+                .map(|p| p.transform[2].hypot(p.transform[3]))
+                .fold(0.0f32, f32::max);
+            let per_texel = largest / internal;
             per_texel < 1.0 - 1e-3 || (per_texel - per_texel.round()).abs() > 1e-3
         })
 }
@@ -424,25 +441,48 @@ mod tests {
     #[test]
     fn uneven_pixels_against_the_internal_resolution() {
         let l = layout();
-        assert!(!uneven_pixels(&canvas(&l, 4), 1));
-        assert!(!uneven_pixels(&canvas(&l, 4), 2));
-        assert!(!uneven_pixels(&canvas(&l, 4), 4));
-        assert!(!uneven_pixels(&canvas(&l, 8), 4));
-        assert!(uneven_pixels(&canvas(&l, 5), 4));
-        assert!(uneven_pixels(&canvas(&l, 2), 4));
-        // Emphasize top in a set size: the small screen counts too.
+        assert!(!uneven_pixels(&l, 4, 1));
+        assert!(!uneven_pixels(&l, 4, 2));
+        assert!(!uneven_pixels(&l, 4, 4));
+        assert!(!uneven_pixels(&l, 8, 4));
+        assert!(uneven_pixels(&l, 5, 4));
+        assert!(uneven_pixels(&l, 2, 4));
+        // A set size: the screens' own scale counts, not the output
+        // resolution's. 1080 / 384 at integer scaling is 2.
         let mut l = layout();
         l.size = Some((1920, 1080));
-        l.display.layout = ds_layout::LayoutType::Horizontal;
-        l.display.sizing = ds_layout::Sizing::EmphasizeTop;
-        let c = canvas(&l, 1);
-        let SeatPlacement::Fixed(p) = &c.seats[0] else {
-            panic!("fixed sizing")
-        };
-        let scales: Vec<f32> = p.iter().map(|p| p.transform[3]).collect();
-        assert!(scales.iter().any(|s| *s != scales[0]));
-        let min = scales.iter().cloned().fold(f32::MAX, f32::min) as u8;
-        assert!(uneven_pixels(&c, min + 1));
+        assert!(!uneven_pixels(&l, 5, 2));
+        assert!(uneven_pixels(&l, 5, 4));
+        l.integer = false;
+        assert!(uneven_pixels(&l, 5, 1));
+    }
+
+    /// The small screen of an Emphasize or Auto layout, and the
+    /// picture-in-picture inset, are drawn under the main screen's
+    /// size on purpose: only the largest screen counts, so the
+    /// output resolution that matches the internal one clears it.
+    #[test]
+    fn uneven_pixels_only_counts_the_largest_screen() {
+        for sizing in [ds_layout::Sizing::EmphasizeTop, ds_layout::Sizing::Auto] {
+            let mut l = layout();
+            l.display.sizing = sizing;
+            for internal in [1, 4] {
+                assert!(!uneven_pixels(&l, internal, internal));
+                assert!(uneven_pixels(&l, internal + 1, internal));
+            }
+            // A screen there is truly off a whole size.
+            let c = canvas(&l, 4);
+            let screens: Vec<&Placement> = match &c.seats[0] {
+                SeatPlacement::Fixed(p) => p.iter().collect(),
+                SeatPlacement::Auto { even, upper, lower } => even.iter().chain(upper).chain(lower).collect(),
+            };
+            assert!(screens.iter().any(|p| p.transform[3] != p.transform[3].round()));
+        }
+        let mut l = layout();
+        l.opponent = OpponentView::PictureInPicture;
+        assert!(!uneven_pixels(&l, 4, 4));
+        // The inset there is at most half the video: under 4x.
+        assert!(pip_transform(&canvas(&l, 4))[0] < 4.0);
     }
 
     /// A fixed size keeps its size and centers the screens in it.

@@ -526,16 +526,13 @@ impl ExportSettings {
         }
     }
 
-    /// An OpenGL renderer is picked, and the video draws some screen at
+    /// An OpenGL renderer is picked, and the video draws its screens at
     /// other than a whole multiple of its internal resolution (or
-    /// smaller): its pixels come out uneven. Only a warning; the render
-    /// still goes ahead.
+    /// smaller): their pixels come out uneven. Only a warning; the
+    /// render still goes ahead.
     pub fn uneven_pixels(&self) -> bool {
         self.rendering.renderer != crate::config::DsRenderer3d::Software
-            && super::canvas::uneven_pixels(
-                &super::canvas::canvas(&self.layout, self.fit_scale()),
-                self.rendering.scale,
-            )
+            && super::canvas::uneven_pixels(&self.layout, self.fit_scale(), self.rendering.scale)
     }
 
     /// What the scale picker shows. With a set video size the scale
@@ -1322,10 +1319,21 @@ pub(super) fn export_popover<'a>(
     body = body.push(size_rows(lang, settings.layout, custom_size));
     body = body.push(rendering_rows(lang, settings.rendering));
     if settings.uneven_pixels() {
+        // What clears it: with a set size the output resolution sizes
+        // nothing, the video size, the scaling and the internal
+        // resolution do.
+        let warning = match settings.layout.size {
+            None => t!(lang, "replays-export-uneven-pixels"),
+            Some(_) => t!(
+                lang,
+                "replays-export-uneven-pixels-sized",
+                fractional = if settings.layout.integer { "no" } else { "yes" }
+            ),
+        };
         body = body.push(
             row![
                 Icon::TriangleAlert.widget().size(14.0).style(warning_text_style),
-                text(t!(lang, "replays-export-uneven-pixels"))
+                text(warning)
                     .size(TEXT_CAPTION)
                     .style(warning_text_style),
             ]

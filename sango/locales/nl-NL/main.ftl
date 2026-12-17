@@ -529,6 +529,10 @@ replays-export-match-viewer = Gelijk aan de replayviewer
 replays-export-match-viewer-four-screens = De aangepaste plaatsen voor beide consoles kunnen niet in een video: de schermen van elke speler gebruiken de replay-indeling voor één console.
 replays-export-match-viewer-effect = Het videofilter is alleen in het venster te zien, niet in video's.
 replays-export-uneven-pixels = De pixels worden ongelijk: kies een uitvoerresolutie die een heel veelvoud van de interne resolutie is.
+replays-export-uneven-pixels-sized = { $fractional ->
+    [yes] De pixels worden ongelijk: zet Fractionele schaling uit, of kies een andere videogrootte of interne resolutie.
+   *[no] De pixels worden ongelijk: in deze videogrootte zijn de schermen geen heel veelvoud van de interne resolutie. Kies een andere videogrootte of interne resolutie.
+}
 playback-speed-custom-screen = 2× snelheid tijdens aangepaste schermweergave
 playback-input-display-show = Toon invoerweergave
 playback-input-display-player = Speler { $number }

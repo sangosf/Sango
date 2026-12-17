@@ -274,6 +274,10 @@ replays-export-match-viewer = Match the replay viewer
 replays-export-match-viewer-four-screens = Both consoles' Custom places can't be used in a video: each player's screens use the one-console Replays layout.
 replays-export-match-viewer-effect = The upscale algorithm only shows in the window, not in videos.
 replays-export-uneven-pixels = Pixels will come out uneven: pick an output resolution that is a whole multiple of the internal resolution.
+replays-export-uneven-pixels-sized = { $fractional ->
+    [yes] Pixels will come out uneven: turn off Fractional scaling, or pick another video size or internal resolution.
+   *[no] Pixels will come out uneven: in this video size the screens aren't a whole multiple of the internal resolution. Pick another video size or internal resolution.
+}
 replays-export-twosided = Two-sided
 replays-export-rounds = Rounds:
 replays-export-setup = Setup
