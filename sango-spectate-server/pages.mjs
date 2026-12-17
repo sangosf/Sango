@@ -803,6 +803,23 @@ document.getElementById("make").onclick = async () => {
   };
   const landingKit = { esc, icons: lucide, iconUrl, baseUrl, GAME_NAME, GET_SANGO_URL, shots };
 
+  /// The main page's link preview from its `embed` words: Discord's
+  /// component embed (the other pages' layout) and, for other apps, the
+  /// same words as Open Graph with the logo as the picture.
+  function landingEmbed(e) {
+    if (!e) return "";
+    const title = `${e.emoji} ${e.title}`;
+    let out = `<meta property="og:title" content="${esc(title)}">\n<meta property="og:description" content="${esc(`${e.bold} - ${e.line}`)}">`;
+    if (embedLogoUrl) out += `\n<meta property="og:image" content="${esc(embedLogoUrl)}">`;
+    const text = { type: 10, content: `# ${title}\n**${md(e.bold)}**\n${md(e.line)}` };
+    const header = embedLogoUrl ? { type: 9, components: [text], accessory: { type: 11, media: { url: embedLogoUrl }, description: "Sango" } } : text;
+    const button = { type: 2, style: 5, url: e.button.url, label: e.button.label, emoji: { name: e.button.emoji } };
+    const json = JSON.stringify({ component: { type: 17, accent_color: ACCENT, components: [header, { type: 1, components: [button] }] } })
+      .replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+    if (Buffer.byteLength(json) <= COMPONENT_EMBED_MAX_BYTES) out += `\n<script id="discord:component-embed" type="application/json">${json}</script>`;
+    return out;
+  }
+
   async function sendLanding(res, head, variant) {
     const names = existsSync(LANDING_DIR) ? readdirSync(LANDING_DIR).filter((f) => /^[a-z0-9-]+\.mjs$/.test(f)).sort() : [];
     // The owner's pick (direction C) unless a draft is asked for by name.
@@ -828,11 +845,12 @@ document.getElementById("make").onclick = async () => {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(body.title ?? "Sango")}</title>
 <meta name="description" content="${esc(body.description ?? "")}">
-<meta property="og:title" content="${esc(body.title ?? "Sango")}">
+${body.embed ? "" : `<meta property="og:title" content="${esc(body.title ?? "Sango")}">
 <meta property="og:description" content="${esc(body.description ?? "")}">
-<meta property="og:url" content="${esc(`${baseUrl}/`)}">
+`}<meta property="og:url" content="${esc(`${baseUrl}/`)}">
 <meta property="og:site_name" content="Sango">
 <meta property="og:type" content="website">
+${landingEmbed(body.embed)}
 <meta name="theme-color" content="${THEME}">
 ${iconUrl ? `<link rel="icon" href="${esc(iconUrl)}" type="image/png">` : ""}
 <style nonce="${nonce}">
