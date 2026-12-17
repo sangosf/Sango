@@ -96,7 +96,7 @@ svg += `<rect width="${W}" height="${H}" fill="${hex(PANE)}"/>`;
 // constellations.json, one per area): change it to reroll.
 const AREAS = [[60, 55, 420, 270, 0.40, 1], [985, 330, 1140, 545, 0.34, 0.9], [250, 300, 425, 420, 0.26, 0.8],
   [60, 360, 210, 525, 0.24, 0.75], [860, 125, 1130, 280, 0.22, 0.7]];
-const PICKS = (process.env.OG_PICKS ?? "8,1,11,6,3").split(",").map(Number);
+const PICKS = (process.env.OG_PICKS ?? "10,7,9,2,5").split(",").map(Number);
 AREAS.forEach(([x0, y0, x1, y1, share, boost], n) => {
   const c = constellations[PICKS[n] % constellations.length];
   const xs = c.stars.map((s) => s[0]), ys = c.stars.map((s) => s[1]);
@@ -108,7 +108,7 @@ AREAS.forEach(([x0, y0, x1, y1, share, boost], n) => {
 });
 heartbeat(0.9, true, 0.15);
 heartbeat(0.12, false, 0.11);
-for (const [x, y, r, a] of [[0.40, 0.10, 12, 0.28], [0.75, 0.34, 7, 0.2], [0.74, 0.86, 11, 0.26], [0.69, 0.79, 6, 0.18], [0.07, 0.50, 7, 0.2], [0.955, 0.40, 7, 0.2]]) {
+for (const [x, y, r, a] of [[0.40, 0.10, 12, 0.28], [0.66, 0.10, 7, 0.2], [0.74, 0.86, 11, 0.26], [0.69, 0.79, 6, 0.18], [0.07, 0.50, 7, 0.2], [0.955, 0.40, 7, 0.2]]) {
   sparkle(W * x, H * y, r, a);
 }
 
