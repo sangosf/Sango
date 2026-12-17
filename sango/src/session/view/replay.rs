@@ -928,13 +928,13 @@ fn replay_bar<'a>(
     if state.live.is_some() {
         let controls = controls
             .push_maybe(live_badge(lang, r, state))
-            .push_maybe(live_viewers_chip(lang, state))
             .push(
                 text(format_tick(r.current_tick()))
                     .size(14)
                     .font(iced::Font::MONOSPACE)
                     .style(widgets::muted_text_style),
             )
+            .push_maybe(live_viewers_chip(lang, state))
             .push(pov_line(lang, r, pov))
             .push(iced::widget::space::horizontal())
             .push(pov_toggle)
@@ -1235,7 +1235,7 @@ fn live_badge<'a>(lang: &'a LanguageIdentifier, r: &'a ReplaySession, state: &St
 }
 
 /// Watching a live match: how many are watching (this viewer too),
-/// beside the LIVE status, as the players' own spectator count reads;
+/// after the match time, as the players' own spectator count reads;
 /// who they are on hover. Nothing until the relay says (an older relay
 /// never does).
 fn live_viewers_chip<'a>(lang: &'a LanguageIdentifier, state: &State) -> Option<Element<'a, Message>> {
