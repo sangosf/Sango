@@ -82,7 +82,7 @@ impl App {
                         title: package.manifest.title.clone(),
                         version: version.clone(),
                         changes,
-                        items: markdown::parse(&body).collect(),
+                        items: markdown::parse(&crate::ui::markdown_with_line_breaks(&body)).collect(),
                         shown,
                     });
                 }
@@ -121,7 +121,7 @@ impl App {
             title: package.manifest.title.clone(),
             version,
             changes,
-            items: markdown::parse(&body).collect(),
+            items: markdown::parse(&crate::ui::markdown_with_line_breaks(&body)).collect(),
             shown,
         });
     }

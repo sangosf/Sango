@@ -233,7 +233,7 @@ impl PatchesState {
         let readme = mods::find(&key.0, &key.1).and_then(|p| p.readme.clone());
         self.readme_cache_key = Some(key);
         self.readme_items = readme
-            .map(|md| iced::widget::markdown::parse(&md).collect())
+            .map(|md| iced::widget::markdown::parse(&crate::ui::markdown_with_line_breaks(&md)).collect())
             .unwrap_or_default();
     }
 

@@ -825,7 +825,7 @@ fn debug_view<'a>(
             text(t!(lang, "debug-reset-package-notes-tip")).size(13),
             row![
                 sango_ui::widgets::labeled_icon_button_maybe(
-                    Icon::Sparkles,
+                    Icon::RefreshCw,
                     t!(lang, "debug-package-note-update"),
                     picked_mod.is_some().then_some(Message::DebugPackageNote(true)),
                     [6.0, 12.0],
