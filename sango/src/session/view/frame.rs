@@ -317,38 +317,91 @@ pub(crate) fn live_opponent_view(
     if picked || !matches!(chosen, V::StackHorizontally | V::StackVertically) {
         return chosen;
     }
-    let most = std::cell::Cell::new(0.0f32);
-    let view = pick_live_stack(state, chosen, d, &most);
-    if most.get() > 0.0 {
-        *STACK_MOST.lock().unwrap_or_else(|e| e.into_inner()) = Some((most.get(), std::time::Instant::now()));
-    }
-    view
+    let most = std::cell::Cell::new([0.0f32; 2]);
+    let wanted = pick_live_stack(state, chosen, d, &most);
+    hold_stack_flip(state, wanted, most.get())
 }
 
-/// The most a screen is drawn at (logical px per DS pixel, at the smooth
-/// fit) in either stacking a live viewer's window picks between, when it
-/// last picked: the 3D resolution is held to that, not to the stacking
-/// drawn now, so a window that flips between them (a resize across the
-/// point where they tie) doesn't change the resolution each time, every
-/// change a shader rebuild and a held picture at the old size.
-static STACK_MOST: std::sync::Mutex<Option<(f32, std::time::Instant)>> = std::sync::Mutex::new(None);
+/// A stacking flip the window is holding back ([`hold_stack_flip`]).
+struct StackFlip {
+    /// The stacking on screen.
+    shown: crate::config::OpponentView,
+    /// The one picked, waiting for frames at its resolution, and since
+    /// when, and that resolution.
+    pending: Option<(crate::config::OpponentView, std::time::Instant, u8)>,
+}
 
-/// [`STACK_MOST`] if a live viewer's window picked a stacking just now.
-fn stack_most() -> Option<f32> {
-    STACK_MOST
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .filter(|(_, at)| at.elapsed() < std::time::Duration::from_secs(1))
-        .map(|(most, _)| most)
+static STACK_FLIP: std::sync::Mutex<Option<StackFlip>> = std::sync::Mutex::new(None);
+
+/// The longest a flip waits for its frames.
+const STACK_FLIP_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The stacking a live viewer's window shows when it picked `wanted`,
+/// `most` the most a screen is drawn at in each (logical px per DS
+/// pixel; side by side, then one over the other). A flip to one that
+/// draws the screens at a higher resolution waits, the stacking up kept
+/// as it is, until the consoles' frames come out at that resolution
+/// (asked for meanwhile, see [`stack_flip_scale`]): a flip at once would
+/// put the picture at the old one stretched up while the 3D is redrawn
+/// (its shaders rebuilt). A flip to a lower one is at once: the bigger
+/// frames shrunk are exact, until the smaller come.
+fn hold_stack_flip(
+    state: &State,
+    wanted: crate::config::OpponentView,
+    most: [f32; 2],
+) -> crate::config::OpponentView {
+    use crate::config::OpponentView as V;
+    let index = |v: V| usize::from(v == V::StackVertically);
+    let dpi = state.ds_published[0].lock().unwrap().as_ref().map_or(1.0, |p| p.scale);
+    let scale = |v: V| ((most[index(v)] * dpi - 0.001).ceil() as i32).clamp(1, 16) as u8;
+    let mut flip = STACK_FLIP.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(f) = flip.as_mut() else {
+        *flip = Some(StackFlip { shown: wanted, pending: None });
+        return wanted;
+    };
+    if wanted == f.shown || most[index(wanted)] <= 0.0 || most[index(f.shown)] <= 0.0 {
+        f.shown = wanted;
+        f.pending = None;
+        return wanted;
+    }
+    let need = scale(wanted);
+    if need <= scale(f.shown) {
+        f.shown = wanted;
+        f.pending = None;
+        return wanted;
+    }
+    let since = match f.pending {
+        Some((v, since, _)) if v == wanted => since,
+        _ => std::time::Instant::now(),
+    };
+    f.pending = Some((wanted, since, need));
+    let ready = state.active.as_deref().is_some_and(|s| {
+        s.frame_scaled().0 >= u32::from(need) && s.pip_frame_scaled().is_none_or(|(scale, _)| scale >= u32::from(need))
+    });
+    if ready || since.elapsed() >= STACK_FLIP_WAIT {
+        f.shown = wanted;
+        f.pending = None;
+    }
+    f.shown
+}
+
+/// The resolution a held stacking flip waits for ([`hold_stack_flip`]),
+/// if one is waiting: the consoles are drawn and read back at it.
+fn stack_flip_scale() -> Option<u8> {
+    let flip = STACK_FLIP.lock().unwrap_or_else(|e| e.into_inner());
+    flip.as_ref()?
+        .pending
+        .filter(|(_, since, _)| since.elapsed() < STACK_FLIP_WAIT)
+        .map(|(_, _, need)| need)
 }
 
 /// [`live_opponent_view`]'s pick, `most` raised to the most any screen is
-/// drawn at in either stacking.
+/// drawn at in each stacking.
 fn pick_live_stack(
     state: &State,
     chosen: crate::config::OpponentView,
     d: crate::config::DsDisplay,
-    most: &std::cell::Cell<f32>,
+    most: &std::cell::Cell<[f32; 2]>,
 ) -> crate::config::OpponentView {
     let Some((w, h)) = sango_ui::widgets::window_size() else {
         return chosen;
@@ -378,7 +431,10 @@ fn pick_live_stack(
     let area = |view, aw: f32, ah: f32, extra: f32| {
         let (pw, ph) = stack_pane(view, aw, ah, params, extra);
         let laid = ds_layout::setup(pw, ph, params);
-        most.set(most.get().max(laid.max_screen_scale()));
+        let mut m = most.get();
+        let i = usize::from(view == crate::config::OpponentView::StackVertically);
+        m[i] = m[i].max(laid.max_screen_scale());
+        most.set(m);
         screens_size(&laid)
     };
     pick_stack(w, h, reserve, area)
@@ -465,7 +521,7 @@ pub(crate) fn joint_view(
         return chosen;
     }
     match sango_ui::widgets::window_size() {
-        Some(window) => pick_joint_view(chosen, d, window, &std::cell::Cell::new(0.0)),
+        Some(window) => pick_joint_view(chosen, d, window, &std::cell::Cell::new([0.0; 2])),
         None => chosen,
     }
 }
@@ -478,7 +534,7 @@ fn pick_joint_view(
     chosen: crate::config::OpponentView,
     d: crate::config::DsDisplay,
     (w, h): (f32, f32),
-    most: &std::cell::Cell<f32>,
+    most: &std::cell::Cell<[f32; 2]>,
 ) -> crate::config::OpponentView {
     // Only Custom keeps its places whatever the window.
     if !matches!(
@@ -491,7 +547,10 @@ fn pick_joint_view(
         let params = crate::ui::layout_editor::joint_params(d, view, true);
         let (_, (pw, ph)) = ds_layout::joint_pane(aw, ah, params, extra);
         let laid = ds_layout::setup_joint(pw, ph, params);
-        most.set(most.get().max(laid.max_screen_scale()));
+        let mut m = most.get();
+        let i = usize::from(view == crate::config::OpponentView::StackVertically);
+        m[i] = m[i].max(laid.max_screen_scale());
+        most.set(m);
         screens_size(&laid)
     };
     pick_stack(w, h, bar_rest(crate::config::DsLayoutContext::Spectating), area)
@@ -753,18 +812,13 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
             let mut renderer = picked;
             let needed = needed_scale(ctx.state, ctx.opponent_view);
             let both = needed.is_some();
-            // A live viewer's window picking the stacking: as much as
-            // either stacking draws (see `STACK_MOST`), drawn and read
-            // back, so a flip between them has nothing to settle or
-            // catch up: a whole scale shrunk to a smaller whole one on
-            // screen is pixel-exact.
-            let stack_most = needed.and(stack_most()).map(|most| {
-                let dpi = ctx.state.ds_published[0].lock().unwrap().as_ref().map_or(1.0, |p| p.scale);
-                ((most * dpi - 0.001).ceil() as u8).clamp(1, 16)
-            });
+            // A live viewer's stacking flip held back for its resolution
+            // (see `hold_stack_flip`): drawn and read back at it already,
+            // shown shrunk (exact) in the stacking still up.
+            let flip = needed.and(stack_flip_scale());
             if let Some(mut needed) = needed {
-                if let Some(most) = stack_most {
-                    needed = needed.max(most);
+                if let Some(flip) = flip {
+                    needed = needed.max(flip);
                 }
                 // Each console to its own screens: the main one to the
                 // main view, the inset's to the inset (below).
@@ -774,8 +828,8 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
             // the resolution picked, as melonDS draws its big picture
             // into a smaller window.
             renderer.output_scale = if both { main_scale(ctx.state) } else { shown_scale(ctx.state) }.unwrap_or(0);
-            if let Some(most) = stack_most {
-                renderer.output_scale = renderer.output_scale.max(most);
+            if let Some(flip) = flip {
+                renderer.output_scale = renderer.output_scale.max(flip);
             }
             if both {
                 // The other console's picture-in-picture, drawn and read
@@ -784,6 +838,7 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
                 // Handed over first: the main one applies both at once.
                 let mut pip = picked;
                 if let Some(needed) = pip_scale(ctx.state).or_else(|| pip_scale_ahead(ctx)) {
+                    let needed = flip.map_or(needed, |flip| needed.max(flip));
                     pip.scale = pip.scale.min(needed);
                     pip.output_scale = needed;
                 } else {
@@ -1509,20 +1564,20 @@ mod tests {
             gap: 8,
             ..Default::default()
         };
-        assert_eq!(pick_joint_view(V::StackVertically, d, (1920.0, 1080.0), &std::cell::Cell::new(0.0)), V::StackHorizontally);
-        assert_eq!(pick_joint_view(V::StackHorizontally, d, (1080.0, 1920.0), &std::cell::Cell::new(0.0)), V::StackVertically);
+        assert_eq!(pick_joint_view(V::StackVertically, d, (1920.0, 1080.0), &std::cell::Cell::new([0.0; 2])), V::StackHorizontally);
+        assert_eq!(pick_joint_view(V::StackHorizontally, d, (1080.0, 1920.0), &std::cell::Cell::new([0.0; 2])), V::StackVertically);
         // Horizontal and Vertical follow the window too.
         for layout in [ds_layout::LayoutType::Horizontal, ds_layout::LayoutType::Vertical] {
             let d = crate::config::DsDisplay { layout, ..d };
-            assert_eq!(pick_joint_view(V::StackVertically, d, (1920.0, 1080.0), &std::cell::Cell::new(0.0)), V::StackHorizontally);
-            assert_eq!(pick_joint_view(V::StackHorizontally, d, (1080.0, 1920.0), &std::cell::Cell::new(0.0)), V::StackVertically);
+            assert_eq!(pick_joint_view(V::StackVertically, d, (1920.0, 1080.0), &std::cell::Cell::new([0.0; 2])), V::StackHorizontally);
+            assert_eq!(pick_joint_view(V::StackHorizontally, d, (1080.0, 1920.0), &std::cell::Cell::new([0.0; 2])), V::StackVertically);
         }
         // Custom keeps its places: the view as it was.
         let custom = crate::config::DsDisplay {
             layout: ds_layout::LayoutType::Custom,
             ..d
         };
-        assert_eq!(pick_joint_view(V::StackHorizontally, custom, (1080.0, 1920.0), &std::cell::Cell::new(0.0)), V::StackHorizontally);
+        assert_eq!(pick_joint_view(V::StackHorizontally, custom, (1080.0, 1920.0), &std::cell::Cell::new([0.0; 2])), V::StackHorizontally);
     }
 
     /// The POV labels name the players where the joint layout puts
