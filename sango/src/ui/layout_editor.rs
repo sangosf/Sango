@@ -1084,6 +1084,38 @@ fn pip_label(labels: &[String; 6]) -> String {
     format!("{} - {}", labels[3], labels[0])
 }
 
+/// The built-in layout that draws every screen of `scene` (a Custom
+/// layout) exactly where it is, the one it was made from (`before`)
+/// first; `None` when none does. Hybrid mode's large copies have no
+/// built-in match.
+pub fn matching_layout(scene: &Scene, before: Option<LayoutType>) -> Option<LayoutType> {
+    if scene.params.hybrid {
+        return None;
+    }
+    let screens = scene.screens();
+    let same = |a: &SceneScreen, b: &SceneScreen| {
+        a.console == b.console
+            && a.spot == b.spot
+            && [a.rect.0 - b.rect.0, a.rect.1 - b.rect.1, a.rect.2 - b.rect.2, a.rect.3 - b.rect.3]
+                .iter()
+                .all(|d| d.abs() < 0.5)
+    };
+    let candidates = before
+        .filter(|&l| l != LayoutType::Custom)
+        .into_iter()
+        .chain([LayoutType::Natural, LayoutType::Vertical, LayoutType::Horizontal]);
+    for layout in candidates {
+        let mut named = *scene;
+        named.display.layout = layout;
+        named.params = key_params(named.display, scene.key, scene.view, !scene.params.integer);
+        let theirs = named.screens();
+        if theirs.len() == screens.len() && screens.iter().zip(&theirs).all(|(a, b)| same(a, b)) {
+            return Some(layout);
+        }
+    }
+    None
+}
+
 impl<M> Editor<M> {
     /// Physical pixels per logical one in this widget.
     fn scale(&self, bounds: Rectangle) -> f32 {
@@ -1279,7 +1311,17 @@ impl<M> canvas::Program<M> for Editor<M> {
                 Some(Action::capture())
             }
             mouse::Event::ButtonReleased(mouse::Button::Left) if state.drag.is_some() => {
-                state.drag = None;
+                let before = state.drag.take().map(|d| d.scene.display.layout);
+                // Screens dropped exactly where a built-in layout draws
+                // them are that layout again, with what it does (sizing,
+                // swaps) rather than places that only look like it.
+                if self.scene.display.layout == LayoutType::Custom {
+                    if let Some(named) = matching_layout(&self.scene, before) {
+                        let mut display = self.scene.display;
+                        display.layout = named;
+                        return Some(Action::publish((self.on_change)(display)).and_capture());
+                    }
+                }
                 Some(Action::request_redraw().and_capture())
             }
             mouse::Event::CursorMoved { .. } => {
@@ -3140,5 +3182,23 @@ mod tests {
         let d = reset(placed, both, Config::default_display(both, None));
         assert!(d.placements_of(both).is_none());
         assert!(d.placements_of(MATCHES).is_some());
+    }
+
+    /// Screens dragged away and back where a built-in layout puts them
+    /// are that layout, not Custom.
+    #[test]
+    fn custom_places_on_a_built_in_layout_are_that_layout() {
+        let key = DsLayoutKey::one(DsLayoutContext::Replays);
+        let mut s = scene(LayoutType::Horizontal, (1920.0, 1080.0), key);
+        let places = s.places();
+        s.display.layout = LayoutType::Custom;
+        s.display.set_placements(key, Some(&places));
+        s.params = key_params(s.display, key, s.view, !s.params.integer);
+        assert_eq!(matching_layout(&s, Some(LayoutType::Horizontal)), Some(LayoutType::Horizontal));
+        let mut moved = places.clone();
+        moved[0].top.x = (moved[0].top.x - 0.1).max(0.0);
+        s.display.set_placements(key, Some(&moved));
+        s.params = key_params(s.display, key, s.view, !s.params.integer);
+        assert_eq!(matching_layout(&s, Some(LayoutType::Horizontal)), None);
     }
 }
