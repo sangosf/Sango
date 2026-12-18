@@ -753,13 +753,17 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
             let mut renderer = picked;
             let needed = needed_scale(ctx.state, ctx.opponent_view);
             let both = needed.is_some();
+            // A live viewer's window picking the stacking: as much as
+            // either stacking draws (see `STACK_MOST`), drawn and read
+            // back, so a flip between them has nothing to settle or
+            // catch up: a whole scale shrunk to a smaller whole one on
+            // screen is pixel-exact.
+            let stack_most = needed.and(stack_most()).map(|most| {
+                let dpi = ctx.state.ds_published[0].lock().unwrap().as_ref().map_or(1.0, |p| p.scale);
+                ((most * dpi - 0.001).ceil() as u8).clamp(1, 16)
+            });
             if let Some(mut needed) = needed {
-                // A live viewer's window picking the stacking: as much as
-                // either stacking draws (see `STACK_MOST`; the screens
-                // are drawn smaller than that only by the read-back).
-                if let Some(most) = stack_most() {
-                    let dpi = ctx.state.ds_published[0].lock().unwrap().as_ref().map_or(1.0, |p| p.scale);
-                    let most = ((most * dpi - 0.001).ceil() as u8).clamp(1, 16);
+                if let Some(most) = stack_most {
                     needed = needed.max(most);
                 }
                 // Each console to its own screens: the main one to the
@@ -770,6 +774,9 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
             // the resolution picked, as melonDS draws its big picture
             // into a smaller window.
             renderer.output_scale = if both { main_scale(ctx.state) } else { shown_scale(ctx.state) }.unwrap_or(0);
+            if let Some(most) = stack_most {
+                renderer.output_scale = renderer.output_scale.max(most);
+            }
             if both {
                 // The other console's picture-in-picture, drawn and read
                 // back at no more than the inset shows: a small inset
