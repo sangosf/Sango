@@ -373,6 +373,7 @@ settings-group-window = 視窗
 settings-group-emulator = 模擬器
 settings-matchmaking-endpoint = 配對伺服器位址
 settings-data-folder = 資料夾
+settings-data-folder-open = 開啟資料夾
 settings-data-folder-change = 變更…
 settings-patch-repo = 補丁儲存庫
 settings-enable-patch-autoupdate = 在背景自動更新補丁

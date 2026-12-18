@@ -446,6 +446,7 @@ playback-priming-replay-detail = ゲームをバトルまで起動していま�
 playback-priming-elapsed = { $secs }秒
 playback-priming-failed = ゲームがバトルまで到達しませんでした。
 settings-data-folder = データフォルダ
+settings-data-folder-open = フォルダを開く
 settings-data-folder-change = 変更…
 
 # Sango localization

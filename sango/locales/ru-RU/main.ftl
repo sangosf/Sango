@@ -452,6 +452,7 @@ playback-priming-replay-detail = Игры загружаются до боя.
 playback-priming-elapsed = { $secs } с
 playback-priming-failed = Игры не дошли до боя.
 settings-data-folder = Папка данных
+settings-data-folder-open = Открыть папку
 settings-data-folder-change = Изменить…
 
 # Sango localization

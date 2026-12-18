@@ -51,6 +51,7 @@ impl App {
                 }
                 return iced::Task::none();
             }
+            Some(E::OpenDataFolder) => return super::desktop::open_path(self.config.data_path.clone()),
             // The data-folder "Change…" button opens a native folder
             // picker, which answers asynchronously as DataFolderPicked.
             Some(E::PickDataFolder) => {

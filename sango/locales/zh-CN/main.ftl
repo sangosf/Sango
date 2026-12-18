@@ -373,6 +373,7 @@ settings-group-window = 窗口
 settings-group-emulator = 模拟器
 settings-matchmaking-endpoint = 匹配服务器地址
 settings-data-folder = 数据文件夹
+settings-data-folder-open = 打开文件夹
 settings-data-folder-change = 更改…
 settings-patch-repo = 补丁仓库
 settings-enable-patch-autoupdate = 在后台自动更新补丁

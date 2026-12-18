@@ -135,6 +135,10 @@ pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a con
                     text(config.data_path.to_string_lossy().into_owned())
                         .size(TEXT_CAPTION)
                         .style(widgets::muted_text_style),
+                    button(text(t!(lang, "settings-data-folder-open")))
+                        .on_press(Message::OpenDataFolder)
+                        .padding(STANDARD_PADDING)
+                        .style(widgets::neutral),
                     button(text(t!(lang, "settings-data-folder-change")))
                         .on_press(Message::OpenDataFolderPicker)
                         .padding(STANDARD_PADDING)

@@ -450,6 +450,7 @@ playback-priming-replay-detail = De spellen worden opgestart tot hun gevecht.
 playback-priming-elapsed = { $secs } s
 playback-priming-failed = De spellen hebben hun gevecht niet bereikt.
 settings-data-folder = Gegevensmap
+settings-data-folder-open = Map openen
 settings-data-folder-change = Wijzigen…
 
 # Sango localization

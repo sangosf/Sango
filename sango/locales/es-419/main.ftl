@@ -450,6 +450,7 @@ playback-priming-replay-detail = Los juegos están arrancando hasta su combate.
 playback-priming-elapsed = { $secs } s
 playback-priming-failed = Los juegos no llegaron a su combate.
 settings-data-folder = Carpeta de datos
+settings-data-folder-open = Abrir carpeta
 settings-data-folder-change = Cambiar…
 
 # Sango localization

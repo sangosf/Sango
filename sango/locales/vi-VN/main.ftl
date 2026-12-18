@@ -438,6 +438,7 @@ playback-priming-replay-detail = Các game đang khởi động đến trận ch
 playback-priming-elapsed = { $secs } giây
 playback-priming-failed = Các game không đến được trận chiến.
 settings-data-folder = Thư mục dữ liệu
+settings-data-folder-open = Mở thư mục
 settings-data-folder-change = Thay đổi…
 
 # Sango localization

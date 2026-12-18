@@ -517,6 +517,7 @@ settings-group-emulator = Emulator
 settings-matchmaking-endpoint = Matchmaking endpoint
 settings-spectate-endpoint = Spectating server
 settings-data-folder = Data folder
+settings-data-folder-open = Open folder
 settings-data-folder-change = Change…
 settings-patch-repo = Patches repository
 settings-group-mods = Mods and Patches

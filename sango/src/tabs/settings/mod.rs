@@ -179,6 +179,9 @@ pub enum Message {
     /// (before `State::update`) to open an async folder picker, which comes
     /// back as `DataFolderPicked`.
     OpenDataFolderPicker,
+    /// "Open folder" clicked next to the data folder: show it in the
+    /// system's file manager.
+    OpenDataFolder,
     /// Folder picker resolved: `Some(path)` if the user chose one, `None` if
     /// they dismissed it.
     DataFolderPicked(Option<std::path::PathBuf>),
@@ -332,6 +335,8 @@ pub enum Effect {
     /// Ask for a new data folder with the native folder picker; the
     /// answer comes back as [`Message::DataFolderPicked`].
     PickDataFolder,
+    /// Show the data folder in the system's file manager.
+    OpenDataFolder,
     /// Install the downloaded update, which exits the process on success.
     InstallUpdate,
     /// Read the mod list again.
@@ -353,6 +358,7 @@ impl State {
         match msg {
             Message::OpenUrl(url) => Some(Effect::OpenUrl(url)),
             Message::OpenDataFolderPicker => Some(Effect::PickDataFolder),
+            Message::OpenDataFolder => Some(Effect::OpenDataFolder),
             Message::UpdateNow => Some(Effect::InstallUpdate),
             Message::ReloadModList => Some(Effect::ReloadModList),
             Message::EditScreenLayout => Some(Effect::EditScreenLayout),
@@ -397,6 +403,7 @@ impl State {
             Message::ModListChanged(s) => Some(ConfigChange::ModList(s)),
             // Effects, taken by `update` before this.
             Message::OpenDataFolderPicker
+            | Message::OpenDataFolder
             | Message::UpdateNow
             | Message::OpenUrl(_)
             | Message::ReloadModList
