@@ -2061,14 +2061,14 @@ mod tests {
         let one = DsLayoutKey::one(DsLayoutContext::Replays);
         assert_eq!(fallback_area(window, one, d, OpponentView::StackVertically, 1.25), window);
         assert_eq!(fallback_area(window, MATCHES, d, OpponentView::Off, 1.0), window);
-        // Both top screens as one console's two: as their layout stacks
-        // them, whatever the opponent view.
+        // Both top screens as one console's two: as the opponent view
+        // stacks them (Natural, Horizontal and Vertical alike).
         let joint = live.with_hidden(true);
         let at = |layout| DsDisplay { layout, ..d };
         let less = (2400.0, 1500.0 - 62.0);
         let area = |layout, view| fallback_area(window, joint, at(layout), view, 1.0);
-        assert_eq!(area(LayoutType::Vertical, OpponentView::StackHorizontally), less);
-        assert_eq!(area(LayoutType::Horizontal, OpponentView::StackVertically), window);
+        assert_eq!(area(LayoutType::Vertical, OpponentView::StackHorizontally), window);
+        assert_eq!(area(LayoutType::Horizontal, OpponentView::StackVertically), less);
         assert_eq!(area(LayoutType::Natural, OpponentView::StackVertically), less);
         assert_eq!(area(LayoutType::Natural, OpponentView::StackHorizontally), window);
     }

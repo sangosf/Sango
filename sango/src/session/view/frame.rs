@@ -301,7 +301,8 @@ pub(crate) fn live_custom_screens_hidden(state: &State) -> bool {
 
 /// The view a live match's viewer gets when they keep a stacked one and
 /// haven't picked a view by hand this match: the stack, side by side or
-/// one over the other, that draws the screens bigger in this window.
+/// one over the other, that draws the screens bigger in the game area
+/// (the window less the open setup drawers).
 /// With the touch screens hidden, both top screens laid out as one
 /// console's (every layout but Custom follows the stacking); with them
 /// shown, the whole console, so side by side only where the window is
@@ -319,6 +320,15 @@ pub(crate) fn live_opponent_view(
     let Some((w, h)) = sango_ui::widgets::window_size() else {
         return chosen;
     };
+    // The game area: the window less the players' setup drawers open
+    // beside it, as the screens are drawn.
+    let drawers: f32 = state
+        .active
+        .as_deref()
+        .and_then(|s| s.downcast_ref::<crate::session::replay::ReplaySession>())
+        .map(|r| super::replay::live_drawer_slots(state, r).iter().flatten().sum())
+        .unwrap_or(0.0);
+    let w = (w - drawers).max(1.0);
     if live_custom_screens_hidden(state) {
         // Both top screens as one console's two.
         if !two_screens(state) {
@@ -334,7 +344,7 @@ pub(crate) fn live_opponent_view(
     // window's shape is what decides, not its whole-pixel steps).
     let area = |view, aw: f32, ah: f32, extra: f32| {
         let (pw, ph) = stack_pane(view, aw, ah, params, extra);
-        screens_area(&ds_layout::setup(pw, ph, params))
+        screens_size(&ds_layout::setup(pw, ph, params))
     };
     pick_stack(w, h, reserve, area)
 }
@@ -444,31 +454,46 @@ fn pick_joint_view(
     let area = |view, aw: f32, ah: f32, extra: f32| {
         let params = crate::ui::layout_editor::joint_params(d, view, true);
         let (_, (pw, ph)) = ds_layout::joint_pane(aw, ah, params, extra);
-        screens_area(&ds_layout::setup_joint(pw, ph, params))
+        screens_size(&ds_layout::setup_joint(pw, ph, params))
     };
     pick_stack(w, h, bar_rest(crate::config::DsLayoutContext::Spectating), area)
 }
 
-/// The area the screens of a laid-out pane cover.
-fn screens_area(laid: &ds_layout::Layout) -> f32 {
-    laid.screens.iter().map(|(_, m)| (m[0] * m[3] - m[1] * m[2]).abs()).sum()
+/// How big a laid-out pane's screens are drawn: the smallest one's
+/// scale (logical px per DS pixel), then the area they cover together.
+/// A spectator watches every screen, so a big one beside a small one
+/// mustn't beat two that are both bigger than the small one.
+fn screens_size(laid: &ds_layout::Layout) -> (f32, f32) {
+    let det = |m: &ds_layout::M23| (m[0] * m[3] - m[1] * m[2]).abs();
+    let least = laid.screens.iter().map(|(_, m)| det(m).sqrt()).fold(f32::INFINITY, f32::min);
+    let area = laid.screens.iter().map(|(_, m)| det(m)).sum();
+    (if least.is_finite() { least } else { 0.0 }, area)
 }
 
 /// Side by side or one over the other, whichever draws the screens
-/// bigger in a `w` × `h` window: `area` is a console's screens' area
-/// (logical px) with both stacked as the view says in a game area, the
-/// last number the strip under it they may size into. One over the
+/// bigger in a `w` × `h` game area: `size` is a console's screens' size
+/// ([`screens_size`]: the smallest screen's scale, then their area,
+/// logical px) with both stacked as the view says in a game area, the
+/// last number the strip under it they may size into. The smallest
+/// screen decides; their area only when it is a tie. One over the
 /// other keeps `reserve` free under the stack, for the bar.
 fn pick_stack(
     w: f32,
     h: f32,
     reserve: f32,
-    area: impl Fn(crate::config::OpponentView, f32, f32, f32) -> f32,
+    size: impl Fn(crate::config::OpponentView, f32, f32, f32) -> (f32, f32),
 ) -> crate::config::OpponentView {
     use crate::config::OpponentView as V;
-    let side = area(V::StackHorizontally, w, h, 0.0);
-    let over = area(V::StackVertically, w, (h - reserve).max(1.0), reserve);
-    if side > over * 1.001 {
+    let side = size(V::StackHorizontally, w, h, 0.0);
+    let over = size(V::StackVertically, w, (h - reserve).max(1.0), reserve);
+    let side_wins = if side.0 > over.0 * 1.001 {
+        true
+    } else if over.0 > side.0 * 1.001 {
+        false
+    } else {
+        side.1 > over.1 * 1.001
+    };
+    if side_wins {
         V::StackHorizontally
     } else {
         V::StackVertically
@@ -1419,30 +1444,37 @@ mod tests {
         let area = |view, w, h, extra| {
             let params = crate::ui::layout_editor::joint_params(d, view, true);
             let (_, (pw, ph)) = ds_layout::joint_pane(w, h, params, extra);
-            screens_area(&ds_layout::setup_joint(pw, ph, params))
+            screens_size(&ds_layout::setup_joint(pw, ph, params))
         };
         assert_eq!(pick_stack(1920.0, 1080.0, 62.0, area), V::StackHorizontally);
         assert_eq!(pick_stack(1080.0, 1920.0, 62.0, area), V::StackVertically);
     }
 
     #[test]
-    fn a_window_picks_the_joint_stacking_only_for_natural() {
+    fn a_window_picks_the_joint_stacking_for_all_but_custom() {
         let d = crate::config::DsDisplay {
             gap: 8,
             ..Default::default()
         };
         assert_eq!(pick_joint_view(V::StackVertically, d, (1920.0, 1080.0)), V::StackHorizontally);
         assert_eq!(pick_joint_view(V::StackHorizontally, d, (1080.0, 1920.0)), V::StackVertically);
-        let vertical = crate::config::DsDisplay {
-            layout: ds_layout::LayoutType::Vertical,
+        // Horizontal and Vertical follow the window too.
+        for layout in [ds_layout::LayoutType::Horizontal, ds_layout::LayoutType::Vertical] {
+            let d = crate::config::DsDisplay { layout, ..d };
+            assert_eq!(pick_joint_view(V::StackVertically, d, (1920.0, 1080.0)), V::StackHorizontally);
+            assert_eq!(pick_joint_view(V::StackHorizontally, d, (1080.0, 1920.0)), V::StackVertically);
+        }
+        // Custom keeps its places: the view as it was.
+        let custom = crate::config::DsDisplay {
+            layout: ds_layout::LayoutType::Custom,
             ..d
         };
-        assert_eq!(pick_joint_view(V::StackHorizontally, vertical, (1920.0, 1080.0)), V::StackHorizontally);
+        assert_eq!(pick_joint_view(V::StackHorizontally, custom, (1080.0, 1920.0)), V::StackHorizontally);
     }
 
     /// The POV labels name the players where the joint layout puts
-    /// them: "Swap consoles" puts the main one second, and a layout of
-    /// its own decides the direction, not the opponent view.
+    /// them: "Swap consoles" puts the main one second, and the opponent
+    /// view decides the direction (Natural, Horizontal and Vertical alike).
     #[test]
     fn joint_consoles_are_named_where_they_are_drawn() {
         let joint = crate::config::DsLayoutKey::both(C::Spectating).with_hidden(true);
@@ -1464,11 +1496,12 @@ mod tests {
         let swapped = crate::config::DsDisplay { swap: true, ..d };
         assert_eq!(at(swapped, V::StackVertically), Some((V::StackVertically, true)));
         assert_eq!(at(swapped, V::StackHorizontally), Some((V::StackHorizontally, true)));
+        // Horizontal follows the stacking like Natural.
         let across = crate::config::DsDisplay {
             layout: ds_layout::LayoutType::Horizontal,
             ..d
         };
-        assert_eq!(at(across, V::StackVertically), Some((V::StackHorizontally, false)));
+        assert_eq!(at(across, V::StackVertically), Some((V::StackVertically, false)));
         // Split panes go as the opponent view says.
         let split = Presentation {
             joint: false,
@@ -1515,7 +1548,7 @@ mod tests {
         let params = crate::ui::layout_editor::base_params(crate::config::DsDisplay::default(), true);
         let area = |view, w: f32, h: f32, extra: f32| {
             let (pw, ph) = stack_pane(view, w, h, params, extra);
-            screens_area(&ds_layout::setup(pw, ph, params))
+            screens_size(&ds_layout::setup(pw, ph, params))
         };
         // 1024 x 1560: one over the other fits 768 per console between
         // the margins (2x), side by side 500 x 1560 (1.95x); stacked

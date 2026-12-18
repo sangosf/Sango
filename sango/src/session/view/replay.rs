@@ -57,18 +57,9 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
     let frame = stacked_framebuffers(ctx, frame, pip_touch_spot, ctx.opponent_view);
     // Whose view shows where, as the screens are placed.
     let pov = pov_stacking(ctx);
-    // A live match's viewer: the players' setup drawers, each as its
-    // player lets spectators see it (or a password unlocked it).
     let seats: [bool; 2] = std::array::from_fn(|p| state.live.is_some() && r.shows(p, sango_match::spectator::SETUP));
     let panes = state.pvp_panes.as_ref().filter(|_| state.live.is_some());
-    let slots = [
-        panes
-            .filter(|p| seats[0] && p.local_loaded.is_some() && state.self_panel.shown())
-            .map(|p| p.pane_width(0)),
-        panes
-            .filter(|p| seats[1] && p.opponent_loaded.is_some() && state.opponent_panel.shown())
-            .map(|p| p.pane_width(1)),
-    ];
+    let slots = live_drawer_slots(state, r);
     let body = emulator_body(frame, slots);
     // Clicking the screen itself plays/pauses, like any video player.
     // This is the stack's bottom layer, and iced dispatches presses
@@ -1232,6 +1223,22 @@ fn live_badge<'a>(lang: &'a LanguageIdentifier, r: &'a ReplaySession, state: &St
         .gap(4)
         .into(),
     )
+}
+
+/// A live match's viewer: the players' setup drawers, each as its
+/// player lets spectators see it (or a password unlocked it): the width
+/// each open one takes from the game area (`[left, right]`).
+pub(crate) fn live_drawer_slots(state: &State, r: &ReplaySession) -> [Option<f32>; 2] {
+    let seats: [bool; 2] = std::array::from_fn(|p| state.live.is_some() && r.shows(p, sango_match::spectator::SETUP));
+    let panes = state.pvp_panes.as_ref().filter(|_| state.live.is_some());
+    [
+        panes
+            .filter(|p| seats[0] && p.local_loaded.is_some() && state.self_panel.shown())
+            .map(|p| p.pane_width(0)),
+        panes
+            .filter(|p| seats[1] && p.opponent_loaded.is_some() && state.opponent_panel.shown())
+            .map(|p| p.pane_width(1)),
+    ]
 }
 
 /// Watching a live match: how many are watching (this viewer too),
