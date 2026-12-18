@@ -189,7 +189,7 @@ impl App {
         let body = markdown::view(&note.items, markdown::Settings::with_text_size(TEXT_BODY, style))
             .map(move |uri| msg(NoteMessage::Link(uri)));
         let pane = container(
-            scrollable(container(body).padding(style::PANE_PADDING).width(Fill))
+            scrollable(sango_ui::widgets::scroll_snap(container(body).padding(style::PANE_PADDING).width(Fill)))
                 .style(widgets::chunky_scrollable)
                 .width(Fill)
                 .height(Fill),

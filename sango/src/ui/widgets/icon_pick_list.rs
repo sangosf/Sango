@@ -152,7 +152,7 @@ pub fn icon_pick_list<'a, M: Clone + 'a>(
             .into()
     }))
     .width(Length::Fill);
-    let menu: Element<'a, M> = scrollable(menu_lines).height(Length::Shrink).into();
+    let menu: Element<'a, M> = scrollable(sango_ui::widgets::scroll_snap(menu_lines)).height(Length::Shrink).into();
     Element::new(IconPickList {
         children: [field.into(), label, menu],
         padding,

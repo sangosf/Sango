@@ -382,7 +382,7 @@ impl PatchesState {
             .center(Fill)
             .into()
         } else {
-            scrollable(list).style(widgets::chunky_scrollable).height(Fill).into()
+            scrollable(sango_ui::widgets::scroll_snap(list)).style(widgets::chunky_scrollable).height(Fill).into()
         };
         container(body)
             .width(Length::Fixed(280.0))
@@ -524,7 +524,7 @@ impl PatchesState {
         .padding(style::PANE_PADDING)
         .style(widgets::pane);
         let readme_pane = container(
-            scrollable(container(readme_body).padding(style::PANE_PADDING).width(Fill))
+            scrollable(sango_ui::widgets::scroll_snap(container(readme_body).padding(style::PANE_PADDING).width(Fill)))
                 .style(widgets::chunky_scrollable),
         )
         .width(Fill)

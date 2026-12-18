@@ -873,7 +873,7 @@ impl State {
         // Keep the frame and tabs outside the scroll viewport so the
         // pane has a visible bottom edge above the watch hint.
         let pane = container(
-            scrollable(container(body).padding(style::PANE_PADDING).width(Fill))
+            scrollable(sango_ui::widgets::scroll_snap(container(body).padding(style::PANE_PADDING).width(Fill)))
                 .style(widgets::chunky_scrollable)
                 .width(Fill)
                 .height(pane_height),

@@ -1160,11 +1160,13 @@ static UI_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::ne
 /// The OS DPI scale of the window, as winit reports it.
 pub fn set_window_scale(scale: f32) {
     WINDOW_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    sweeten::widget::overlay::menu::set_pixel_scale(pixel_scale());
 }
 
 /// The UI scale the app hands iced (`Config::ui_scale`).
 pub fn set_ui_scale(scale: f32) {
     UI_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    sweeten::widget::overlay::menu::set_pixel_scale(pixel_scale());
 }
 
 /// Whether the window was last seen at 16:10 or wider.

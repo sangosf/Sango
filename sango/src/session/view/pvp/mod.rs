@@ -333,7 +333,7 @@ fn build_warning_card(lang: &LanguageIdentifier, state: &State) -> Option<Elemen
     if expanded {
         let violations = build_warning_violations(warnings, lang);
         body = body.push(
-            iced::widget::scrollable(violations)
+            iced::widget::scrollable(sango_ui::widgets::scroll_snap(violations))
                 .style(widgets::chunky_scrollable)
                 .height(Length::Shrink)
                 .width(Fill),

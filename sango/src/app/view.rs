@@ -207,7 +207,7 @@ impl App {
                 .padding(crate::ui::style::PANE_PADDING)
                 .width(Fill);
                 let pane = iced::widget::container(
-                    iced::widget::scrollable(settings)
+                    iced::widget::scrollable(sango_ui::widgets::scroll_snap(settings))
                         .style(widgets::chunky_scrollable)
                         .width(Fill)
                         .height(Fill),
@@ -912,7 +912,7 @@ fn debug_view<'a>(
         }
         page = page.push(grid);
     }
-    scrollable(page).height(Fill).into()
+    scrollable(sango_ui::widgets::scroll_snap(page)).height(Fill).into()
 }
 
 /// A session's keyboard and gamepad input, as the window showing it

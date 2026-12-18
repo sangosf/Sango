@@ -149,7 +149,7 @@ pub fn rich_pick_list_down<'a>(
             .into()
     }))
     .width(Length::Fill);
-    let menu = scrollable(menu_lines).width(Length::Fixed(width));
+    let menu = scrollable(widgets::scroll_snap(menu_lines)).width(Length::Fixed(width));
     Element::new(RichPickList {
         children: [field.into(), label, menu.into()],
         padding_left: padding[1],

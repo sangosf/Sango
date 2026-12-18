@@ -547,7 +547,7 @@ pub fn view<'a>(
     // each settings_* pane returns a plain column with its own
     // inner padding so the scrollbar hugs the right edge.
     let body_wrap = container(
-        scrollable(body)
+        scrollable(sango_ui::widgets::scroll_snap(body))
             .style(widgets::chunky_scrollable)
             .width(Fill)
             .height(Fill),

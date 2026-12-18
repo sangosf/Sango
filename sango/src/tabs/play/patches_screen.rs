@@ -103,7 +103,7 @@ fn pane<'a>(header: Element<'a, Message>, body: Element<'a, Message>) -> Element
     container(column![
         container(header).width(Fill).padding(HEADER_PADDING),
         sango_ui::drag_scroll::drag_scrolling(
-            scrollable(body)
+            scrollable(sango_ui::widgets::scroll_snap(body))
                 .style(widgets::chunky_scrollable)
                 .width(Fill)
                 .height(Fill)

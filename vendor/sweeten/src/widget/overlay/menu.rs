@@ -345,6 +345,19 @@ where
     }
 }
 
+/// Sango: the window's total scale (screen pixels per layout pixel), so
+/// the menu can keep its scroll on whole screen pixels. Set by the app.
+static PIXEL_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+/// Sango: tells menus the window's total scale (see [`PIXEL_SCALE`]).
+pub fn set_pixel_scale(scale: f32) {
+    PIXEL_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn pixel_scale() -> f32 {
+    f32::from_bits(PIXEL_SCALE.load(std::sync::atomic::Ordering::Relaxed)).max(0.01)
+}
+
 struct List<'a, 'b, T, Message, Theme, Renderer>
 where
     Theme: Catalog,
@@ -558,7 +571,6 @@ where
         _cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let style = Catalog::style(theme, self.class);
         let bounds = layout.bounds();
 
         let text_size =
@@ -567,6 +579,36 @@ where
             f32::from(self.text_line_height.to_absolute(text_size))
                 + self.padding.y();
 
+        let offset = viewport.y - bounds.y;
+        // Sango: the list drawn moved by under a screen pixel, so its
+        // scroll lands on whole screen pixels (iced rounds the offset to
+        // whole layout pixels: 1.25 screen pixels at 125%, which left the
+        // options' text a different fraction off at each step, dancing
+        // while scrolling).
+        let scale = pixel_scale();
+        let shift = offset - (offset * scale).round() / scale;
+        renderer.with_translation(Vector::new(0.0, shift), |renderer| {
+            self.draw_options(renderer, theme, bounds, option_height, text_size, &Rectangle { y: viewport.y - shift, ..*viewport });
+        });
+    }
+}
+
+impl<T, Message, Theme, Renderer> List<'_, '_, T, Message, Theme, Renderer>
+where
+    T: ToString + Clone,
+    Theme: Catalog,
+    Renderer: text::Renderer,
+{
+    fn draw_options(
+        &self,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        option_height: f32,
+        text_size: Pixels,
+        viewport: &Rectangle,
+    ) {
+        let style = Catalog::style(theme, self.class);
         let offset = viewport.y - bounds.y;
         let start = (offset / option_height) as usize;
         let end = ((offset + viewport.height) / option_height).ceil() as usize;

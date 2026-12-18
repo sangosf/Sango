@@ -1244,7 +1244,7 @@ impl State {
                 .push(group(t!(lang, "make-patch-changelog"), changelog));
         }
         let form = container(
-            scrollable(container(page).padding(style::PANE_PADDING).width(Fill))
+            scrollable(sango_ui::widgets::scroll_snap(container(page).padding(style::PANE_PADDING).width(Fill)))
                 .id(iced::widget::Id::new(FORM_ID))
                 .style(widgets::chunky_scrollable)
                 .width(Fill)
