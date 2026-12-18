@@ -290,12 +290,43 @@ pub(super) fn export_page<'a>(
                 .text_size(TEXT_CAPTION)
                 .style(widgets::chunky_checkbox)
                 .on_toggle(|b| Message::Export(ExportMessage::SetCustomSpeedup(b))),
-            skip_custom_rows(lang, settings.skip_custom, state.export_skip_fields.as_ref()),
+            skip_custom_rows(lang, settings.skip_custom, state.export_skip_fields.as_ref(), false),
         ]
         .spacing(8)
         .into()
     };
-    let sections = column![]
+    let advanced_toggle = iced::widget::toggler(settings.advanced)
+        .label(t!(lang, "replays-export-advanced"))
+        .text_size(TEXT_CAPTION)
+        .on_toggle(|b| Message::Export(ExportMessage::SetAdvanced(b)));
+    // Without Advanced mode: the few settings most changed, in one list,
+    // the rest kept as they are.
+    let simple = || -> Element<'a, Message> {
+        column![
+            size_rows(lang, settings.layout, state.export_custom_size.as_ref()),
+            perspective_row(lang, &path, swap, &player_labels, recorder),
+            super::export::simple_screen_rows(lang, settings.layout),
+            input_players_row(
+                lang,
+                settings.input_display,
+                settings.input_players,
+                player_labels.clone(),
+            ),
+            skip_custom_rows(lang, settings.skip_custom, state.export_skip_fields.as_ref(), true),
+            iced::widget::checkbox(settings.no_battle_music)
+                .label(t!(lang, "replays-export-no-battle-music"))
+                .text_size(TEXT_CAPTION)
+                .style(widgets::chunky_checkbox)
+                .on_toggle(|b| Message::Export(ExportMessage::SetNoBattleMusic(b))),
+            text(t!(lang, "replays-export-advanced-hint")).size(TEXT_CAPTION).style(widgets::muted_text_style),
+        ]
+        .spacing(12)
+        .into()
+    };
+    let sections = if !settings.advanced {
+        column![advanced_toggle, simple()]
+    } else {
+        column![advanced_toggle]
         .push(section(
             state,
             ExportSection::Video,
@@ -335,6 +366,7 @@ pub(super) fn export_page<'a>(
             t!(lang, "replays-export-section-rendering"),
             rendering,
         ))
+    }
         .spacing(10)
         .padding(iced::Padding {
             top: 10.0,

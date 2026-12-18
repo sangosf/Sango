@@ -115,6 +115,11 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            E::PersistExportAdvanced(on) => {
+                self.config.replay_export_advanced = on;
+                self.persist_config();
+                iced::Task::none()
+            }
             E::PersistExportNoBattleMusic(on) => {
                 self.config.replay_export_no_battle_music = on;
                 self.persist_config();

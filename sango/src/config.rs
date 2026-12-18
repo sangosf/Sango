@@ -1205,6 +1205,10 @@ pub struct Config {
     /// The video's own choice, whatever the app's "Mute battle music".
     #[serde(default)]
     pub replay_export_no_battle_music: bool,
+    /// The Export page shows every setting ("Advanced mode"), not only
+    /// the few most changed.
+    #[serde(default)]
+    pub replay_export_advanced: bool,
     /// Cut the Custom Screens out of exported videos.
     #[serde(default)]
     pub replay_export_skip_custom: SkipCustomScreen,
@@ -1521,6 +1525,7 @@ impl Default for Config {
             replay_export_input_players: [true; 2],
             replay_export_custom_speedup: false,
             replay_export_no_battle_music: false,
+            replay_export_advanced: false,
             replay_export_skip_custom: SkipCustomScreen::default(),
             replay_export_pov: false,
             replay_export_pads: [None; 2],
@@ -1971,6 +1976,7 @@ mod tests {
             "replay_export_input_players": [false, true],
             "replay_export_custom_speedup": true,
             "replay_export_no_battle_music": true,
+            "replay_export_advanced": true,
             "replay_export_skip_custom": { "on": true, "delay": 0.25, "lead": 2.5, "first_delay": 3.0, "wait_ok": true },
             "replay_export_pov": true,
             "replay_export_pads": [null, { "x": 0.25, "y": 0.75, "scale": 1.5 }],

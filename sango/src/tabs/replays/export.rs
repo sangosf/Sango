@@ -87,6 +87,8 @@ pub enum ExportMessage {
     /// Play open custom screens at 2x in the video.
     SetCustomSpeedup(bool),
     SetNoBattleMusic(bool),
+    /// "Advanced mode": every setting, or only the few most changed.
+    SetAdvanced(bool),
     /// Draw the POV indicator into the video.
     SetPov(bool),
     /// An overlay dragged in the Export page's preview: the input
@@ -367,6 +369,10 @@ impl ReplaysState {
             ExportMessage::SetCustomSpeedup(on) => {
                 self.export_settings.custom_screen_speedup = on;
                 Some(Effect::PersistExportCustomSpeedup(on))
+            }
+            ExportMessage::SetAdvanced(on) => {
+                self.export_settings.advanced = on;
+                Some(Effect::PersistExportAdvanced(on))
             }
             ExportMessage::SetNoBattleMusic(on) => {
                 self.export_settings.no_battle_music = on;
@@ -813,6 +819,8 @@ pub struct ExportSettings {
     /// Leave the battle music out
     /// ([`crate::config::Config::replay_export_no_battle_music`]).
     pub no_battle_music: bool,
+    /// Every setting shown ([`crate::config::Config::replay_export_advanced`]).
+    pub advanced: bool,
     /// Draw the POV indicator
     /// ([`crate::config::Config::replay_export_pov`]).
     pub pov: bool,
@@ -841,6 +849,7 @@ impl Default for ExportSettings {
             input_players: [true; 2],
             custom_screen_speedup: false,
             no_battle_music: false,
+            advanced: false,
             pov: false,
             skip_custom: Default::default(),
             pads: [None; 2],
@@ -908,6 +917,7 @@ impl ReplaysState {
         s.input_players = config.replay_export_input_players;
         s.custom_screen_speedup = config.replay_export_custom_speedup;
         s.no_battle_music = config.replay_export_no_battle_music;
+        s.advanced = config.replay_export_advanced;
         s.pov = config.replay_export_pov;
         s.skip_custom = config.replay_export_skip_custom;
         s.pads = config.replay_export_pads;
@@ -1280,6 +1290,7 @@ pub(super) fn skip_custom_rows<'a>(
     lang: &'a LanguageIdentifier,
     skip: crate::config::SkipCustomScreen,
     typed: Option<&'a [String; 3]>,
+    simple: bool,
 ) -> Element<'a, Message> {
     let mut col = column![iced::widget::checkbox(skip.on)
         .label(t!(lang, "replays-export-skip-custom"))
@@ -1287,7 +1298,7 @@ pub(super) fn skip_custom_rows<'a>(
         .style(widgets::chunky_checkbox)
         .on_toggle(|b| Message::Export(ExportMessage::SetSkipCustom(b)))]
     .spacing(6);
-    if !skip.on {
+    if !skip.on || simple {
         return col.into();
     }
     let shown = typed.cloned().unwrap_or_else(|| skip_fields(skip));
@@ -1418,6 +1429,56 @@ pub(super) fn size_rows<'a>(
         }
     }
     col.into()
+}
+
+/// The screens' few settings shown without "Advanced mode": the
+/// replay viewer's look in one press, the layout and the other console.
+pub(super) fn simple_screen_rows<'a>(
+    lang: &'a LanguageIdentifier,
+    l: crate::config::ReplayExportLayout,
+) -> Element<'a, Message> {
+    use crate::config::OpponentView as V;
+    use crate::platform::video::ds_layout::LayoutType;
+    let mut layouts = vec![
+        (LayoutType::Natural, t!(lang, "settings-ds-layout-natural")),
+        (LayoutType::Vertical, t!(lang, "settings-ds-layout-vertical")),
+        (LayoutType::Horizontal, t!(lang, "settings-ds-layout-horizontal")),
+    ];
+    // One set in Advanced mode stays pickable.
+    if !layouts.iter().any(|(t, _)| *t == l.display.layout) {
+        let name = match l.display.layout {
+            LayoutType::Hybrid => t!(lang, "settings-ds-layout-hybrid"),
+            _ => t!(lang, "settings-ds-layout-custom"),
+        };
+        layouts.push((l.display.layout, name));
+    }
+    column![
+        widgets::labeled_icon_button(
+            Icon::Import,
+            t!(lang, "replays-export-match-viewer"),
+            Message::Export(ExportMessage::MatchViewer),
+            [4.0, 10.0],
+            widgets::neutral,
+        ),
+        form_row(
+            t!(lang, "settings-ds-layout"),
+            layout_picker(l, l.display.layout, layouts, |l, v| l.display.layout = v),
+        ),
+        form_row(
+            t!(lang, "playback-opponent-view"),
+            layout_picker(
+                l,
+                l.opponent,
+                V::ORDER
+                    .into_iter()
+                    .map(|v| (v, crate::session::view::opponent_view_label(lang, v)))
+                    .collect(),
+                |l, v| l.opponent = v,
+            ),
+        ),
+    ]
+    .spacing(8)
+    .into()
 }
 
 /// The export's screen arrangement: "Match the replay viewer", then the
