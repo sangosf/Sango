@@ -251,6 +251,145 @@ pub fn canvas(layout: &config::ReplayExportLayout, scale: u8) -> Canvas {
     }
 }
 
+/// Where a screen sits across the room left beside it, as
+/// [`ds_layout::ScreenPlace`] keeps it.
+fn share(at: f32, free: f32) -> f32 {
+    if free > 0.5 {
+        (at / free).clamp(0.0, 1.0)
+    } else {
+        0.5
+    }
+}
+
+/// A box: left, top, right, bottom.
+type Bounds = (f32, f32, f32, f32);
+
+/// The bounds of `screens`, within a `w` × `h` video.
+fn bounds_of<'a>(screens: impl IntoIterator<Item = &'a Placement>, (w, h): (f32, f32)) -> Option<Bounds> {
+    let mut b = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for p in screens {
+        let (a0, b0, a1, b1) = ds_layout::screen_bounds(&p.transform);
+        b = (b.0.min(a0.max(0.0)), b.1.min(b0.max(0.0)), b.2.max(a1.min(w)), b.3.max(b1.min(h)));
+    }
+    (b.2 - b.0 >= 1.0 && b.3 - b.1 >= 1.0).then_some(b)
+}
+
+/// Every screen a seat draws, each of Auto's turns among them, so none
+/// comes out cut off.
+fn seat_screens(seat: &SeatPlacement) -> Vec<&Placement> {
+    match seat {
+        SeatPlacement::Fixed(p) => p.iter().collect(),
+        SeatPlacement::Auto { even, upper, lower } => even.iter().chain(upper).chain(lower).collect(),
+    }
+}
+
+/// `layout` with its output resolution cut down to just hold its screens
+/// as they are now (the "Fit to screens" button), and how far each
+/// player's screens moved up and left to get there (video pixels, shown
+/// player first), for the overlays to move with them. The screens keep
+/// their size and their places relative to each other:
+///
+/// - a Custom layout's places move together, the picture-in-picture
+///   with them;
+/// - two consoles side by side each get a half just their screens' size;
+/// - any other layout is drawn centred, so the video keeps the screens'
+///   middle in its middle: as far out each way as they reach either way,
+///   the picture-in-picture kept where it was beside them.
+///
+/// A "Window" aspect takes the video's shape, so the video keeps its
+/// shape there and only shrinks. `None` with no screens to fit to.
+pub fn fitted(layout: &config::ReplayExportLayout, scale: u8) -> Option<(config::ReplayExportLayout, [(f32, f32); 2])> {
+    let now = canvas(layout, scale);
+    let (cw, ch) = (now.width as f32, now.height as f32);
+    let all = bounds_of(now.seats.iter().flat_map(seat_screens), (cw, ch))?;
+    let custom = layout.display.layout == ds_layout::LayoutType::Custom;
+    let side_by_side = layout.opponent == OpponentView::StackHorizontally;
+    // The video's new size (before evening out) and each player's shift.
+    let (mut w, mut h, mut shift) = if custom {
+        (all.2 - all.0, all.3 - all.1, [(all.0, all.1); 2])
+    } else if side_by_side {
+        // Each console centred in its half: halves as wide as the wider
+        // one's screens reach either way from its half's middle.
+        let mut half = (0.0f32, 0.0f32);
+        let mut mids = [(0.0f32, 0.0f32); 2];
+        for (i, seat) in now.seats.iter().take(2).enumerate() {
+            let Some(b) = bounds_of(seat_screens(seat), (cw, ch)) else { continue };
+            let mid = (cw / 4.0 + i as f32 * cw / 2.0, ch / 2.0);
+            mids[i] = mid;
+            half.0 = half.0.max((mid.0 - b.0).max(b.2 - mid.0));
+            half.1 = half.1.max((mid.1 - b.1).max(b.3 - mid.1));
+        }
+        (half.0 * 4.0, half.1 * 2.0, [0, 1].map(|i| (mids[i].0 - half.0 - i as f32 * 2.0 * half.0, mids[i].1 - half.1)))
+    } else {
+        let mid = (cw / 2.0, ch / 2.0);
+        let half = ((mid.0 - all.0).max(all.2 - mid.0), (mid.1 - all.1).max(all.3 - mid.1));
+        (half.0 * 2.0, half.1 * 2.0, [(mid.0 - half.0, mid.1 - half.1); 2])
+    };
+    // Growing the video by `gx` × `gy` around the screens' middles: two
+    // consoles side by side each take half of the width added, their
+    // halves' middles moving apart.
+    let grow = |shift: &mut [(f32, f32); 2], gx: f32, gy: f32| {
+        for (i, s) in shift.iter_mut().enumerate() {
+            s.0 -= if side_by_side && !custom { gx / 4.0 + i as f32 * gx / 2.0 } else { gx / 2.0 };
+            s.1 -= gy / 2.0;
+        }
+    };
+    // A "Window" screen takes the video's shape: keep it, growing the
+    // short way around the screens' middle.
+    let d = layout.display;
+    if d.aspect_top == ds_layout::Aspect::Window || d.aspect_bottom == ds_layout::Aspect::Window {
+        let ratio = cw / ch;
+        let (gw, gh) = if w / h < ratio { (h * ratio, h) } else { (w, w / ratio) };
+        grow(&mut shift, gw - w, gh - h);
+        (w, h) = (gw, gh);
+    }
+    // Evened out (and kept in range) around the same middle.
+    let side = |v: f32| even(v).clamp(64, 8192);
+    let (sw, sh) = (side(w), side(h));
+    grow(&mut shift, sw as f32 - w, sh as f32 - h);
+    let (nw, nh) = (sw as f32, sh as f32);
+    let mut out = *layout;
+    out.size = Some((sw, sh));
+    let scene = scene(layout, (cw, ch), ds_layout::Sizing::EmphasizeTop);
+    if custom {
+        let (dx, dy) = shift[0];
+        let mut places = scene.places();
+        for p in &mut places {
+            let laid = ds_layout::setup(
+                cw,
+                ch,
+                ds_layout::Params {
+                    layout: ds_layout::LayoutType::Custom,
+                    sizing: ds_layout::Sizing::Even,
+                    placement: Some(*p),
+                    ..scene.params
+                },
+            );
+            for (spot, _, m) in laid.spots() {
+                let (a0, b0, a1, b1) = ds_layout::screen_bounds(&m);
+                if let Some(place) = p.place_mut(spot) {
+                    place.x = share(a0 - dx, nw - (a1 - a0));
+                    place.y = share(b0 - dy, nh - (b1 - b0));
+                }
+            }
+            p.made_in = Some((nw, nh));
+        }
+        out.display.set_placements(scene.key, Some(&places));
+    }
+    // The inset where it was beside the screens, at the size it was,
+    // placed by hand or not.
+    if let Some(((a0, b0, a1, b1), k)) = scene.pip_rect(1.0) {
+        let (dx, dy) = shift[0];
+        out.display.pip = Some(ds_layout::ScreenPlace {
+            x: share(a0 - dx, nw - (a1 - a0)),
+            y: share(b0 - dy, nh - (b1 - b0)),
+            scale: k,
+        });
+        out.pip_made_in = Some((nw, nh));
+    }
+    Some((out, shift))
+}
+
 /// The viewer's picture-in-picture place in a `w` × `h` video: the
 /// same share of the room around it, and its size (physical pixels per
 /// native one in the viewer) times what the video is of the viewer's
@@ -327,7 +466,14 @@ pub fn input_spots(
         .into_iter()
         .zip(pads)
         .map(|(spot, pad)| match pad {
-            Some(p) => ((p.x * width as f32, p.y * height as f32), p.scale),
+            // Kept whole inside the video.
+            Some(p) => (
+                (
+                    (p.x * width as f32).clamp(0.0, (width as f32 - chip.0 * p.scale).max(0.0)),
+                    (p.y * height as f32).clamp(0.0, (height as f32 - chip.1 * p.scale).max(0.0)),
+                ),
+                p.scale,
+            ),
             None => (spot, 1.0),
         })
         .collect()
@@ -605,5 +751,148 @@ mod tests {
         let place = config::PadPlace { x: 0.99, y: 0.5, scale: 2.0 };
         let ((x, y), k) = pov_spot(1920, 1080, (100.0, 50.0), 1.0, Some(place));
         assert_eq!((x, y, k), (1720.0, 540.0, 2.0));
+    }
+
+    /// The bounds of every screen a canvas draws.
+    fn screens_box(c: &Canvas) -> (f32, f32, f32, f32) {
+        seats_boxes(c).into_iter().fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |b, s| {
+            (b.0.min(s.0), b.1.min(s.1), b.2.max(s.2), b.3.max(s.3))
+        })
+    }
+
+    /// Each seat's screens' bounds.
+    fn seats_boxes(c: &Canvas) -> Vec<(f32, f32, f32, f32)> {
+        c.seats
+            .iter()
+            .map(|seat| {
+                let SeatPlacement::Fixed(p) = seat else { panic!("fixed sizing") };
+                p.iter().fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |b, p| {
+                    let (x0, y0, x1, y1) = ds_layout::screen_bounds(&p.transform);
+                    (b.0.min(x0), b.1.min(y0), b.2.max(x1), b.3.max(y1))
+                })
+            })
+            .collect()
+    }
+
+    type Boxes = Vec<(f32, f32, f32, f32)>;
+
+    /// Fit in a view: each seat's screens before and after, the new size
+    /// and the shifts.
+    fn fit_view(l: &config::ReplayExportLayout) -> (Boxes, Boxes, (u32, u32), [(f32, f32); 2]) {
+        let before = seats_boxes(&canvas(l, 1));
+        let (fit, shift) = fitted(l, 1).expect("screens to fit to");
+        let c = canvas(&fit, 1);
+        (before, seats_boxes(&c), (c.width, c.height), shift)
+    }
+
+    /// Two consoles side by side: no black left around or between them,
+    /// each the size it was, the overlays told how far each moved.
+    #[test]
+    fn fitting_side_by_side_leaves_no_black() {
+        let mut l = layout();
+        l.size = Some((1920, 1080));
+        l.integer = true;
+        l.opponent = OpponentView::StackHorizontally;
+        let (before, after, (w, h), shift) = fit_view(&l);
+        assert!(after[0].0 < 1.5, "{after:?}");
+        assert!((w as f32 - after[1].2).abs() < 2.5, "{w} {after:?}");
+        assert!(h as f32 - (after[0].3 - after[0].1) < 2.5);
+        for i in 0..2 {
+            assert_eq!(after[i].2 - after[i].0, before[i].2 - before[i].0);
+            assert!((before[i].0 - shift[i].0 - after[i].0).abs() < 1.0, "{i}: {before:?} {after:?} {shift:?}");
+        }
+    }
+
+    /// The picture-in-picture stays where it was beside the main screens.
+    #[test]
+    fn fitting_keeps_the_inset_beside_the_screens() {
+        let mut l = layout();
+        l.size = Some((1920, 1080));
+        l.integer = true;
+        l.opponent = OpponentView::PictureInPicture;
+        let (before, after, _, shift) = fit_view(&l);
+        assert_eq!(before.len(), 2);
+        let (dx, dy) = shift[0];
+        for i in 0..2 {
+            assert!((before[i].0 - dx - after[i].0).abs() < 1.0, "{i}: {before:?} {after:?}");
+            assert!((before[i].1 - dy - after[i].1).abs() < 1.0, "{i}: {before:?} {after:?}");
+            assert!(((before[i].2 - before[i].0) - (after[i].2 - after[i].0)).abs() < 0.5);
+        }
+    }
+
+    /// A "Window" aspect takes the video's shape, so a fit keeps it and
+    /// the screens keep their size.
+    #[test]
+    fn fitting_a_window_aspect_keeps_the_shape() {
+        let mut l = layout();
+        l.size = Some((1920, 1080));
+        l.display.aspect_top = ds_layout::Aspect::Window;
+        l.display.aspect_bottom = ds_layout::Aspect::Window;
+        let (before, after, (w, h), _) = fit_view(&l);
+        assert!((w as f32 / h as f32 - 16.0 / 9.0).abs() < 0.01, "{w}x{h}");
+        assert!(((before[0].2 - before[0].0) - (after[0].2 - after[0].0)).abs() < 2.0, "{before:?} {after:?}");
+    }
+
+    /// "Fit to screens" cuts the black around the screens away and keeps
+    /// them the size they were.
+    #[test]
+    fn fitting_keeps_the_screens_and_drops_the_black() {
+        let mut l = layout();
+        l.size = Some((1920, 1080));
+        l.integer = true;
+        let before = screens_box(&canvas(&l, 1));
+        let (fit, shift) = fitted(&l, 1).expect("screens to fit to");
+        let (dx, dy) = shift[0];
+        let c = canvas(&fit, 1);
+        assert_eq!(fit.size, Some((c.width, c.height)));
+        let after = screens_box(&c);
+        assert_eq!((after.2 - after.0, after.3 - after.1), (before.2 - before.0, before.3 - before.1));
+        assert_eq!((dx, dy), (before.0, before.1));
+        assert!(after.0 >= 0.0 && after.1 >= 0.0);
+        assert!(after.2 <= c.width as f32 + 0.5 && after.3 <= c.height as f32 + 0.5);
+        assert!(c.width as f32 - (after.2 - after.0) < 2.5 && c.height as f32 - (after.3 - after.1) < 2.5);
+    }
+
+    /// A hand-placed layout keeps its places relative to each other: the
+    /// screens move up and left together, the same size.
+    #[test]
+    fn fitting_a_custom_layout_moves_its_places_together() {
+        let mut l = layout();
+        l.size = Some((1920, 1080));
+        l.display.layout = ds_layout::LayoutType::Custom;
+        let key = key(&l);
+        let place = |x, y| ds_layout::ScreenPlace { x, y, scale: 2.0 };
+        let mut p = ds_layout::Placement::new(place(0.5, 0.25), place(0.75, 0.75));
+        p.made_in = Some((1920.0, 1080.0));
+        l.display.set_placements(key, Some(&[p]));
+        let rects = |c: &Canvas| {
+            let SeatPlacement::Fixed(p) = &c.seats[0] else { panic!("fixed sizing") };
+            p.iter().map(|p| ds_layout::screen_bounds(&p.transform)).collect::<Vec<_>>()
+        };
+        let before = rects(&canvas(&l, 1));
+        let (fit, shift) = fitted(&l, 1).expect("screens to fit to");
+        let (dx, dy) = shift[0];
+        let after = rects(&canvas(&fit, 1));
+        assert_eq!(before.len(), after.len());
+        for (b, a) in before.iter().zip(&after) {
+            assert!((b.0 - dx - a.0).abs() < 1.0 && (b.1 - dy - a.1).abs() < 1.0, "{b:?} -> {a:?}");
+            assert!(((b.2 - b.0) - (a.2 - a.0)).abs() < 0.5);
+        }
+    }
+
+    /// Side by side with a "Window" aspect: the video keeps its shape,
+    /// and each player's overlays are told how far their own screens
+    /// moved.
+    #[test]
+    fn fitting_side_by_side_windows_moves_each_half_its_own_way() {
+        let mut l = layout();
+        l.size = Some((1920, 1080));
+        l.opponent = OpponentView::StackHorizontally;
+        l.display.aspect_top = ds_layout::Aspect::Window;
+        l.display.aspect_bottom = ds_layout::Aspect::Window;
+        let (before, after, _, shift) = fit_view(&l);
+        for i in 0..2 {
+            assert!((before[i].0 - shift[i].0 - after[i].0).abs() < 1.5, "{i}: {before:?} {after:?} {shift:?}");
+        }
     }
 }

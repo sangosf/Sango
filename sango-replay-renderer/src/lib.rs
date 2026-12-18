@@ -481,6 +481,11 @@ pub struct Request<'a> {
     /// Speed that sound up keeping its pitch (time stretched) instead of
     /// an octave higher.
     pub keep_pitch: bool,
+    /// `[start, end)` tick spans left out of the video and its sound
+    /// ("Skip Custom Screen"): the round goes on through them (one
+    /// chapter), nothing of them is written, and the sound fades out
+    /// into each and back in after it so the cut doesn't click.
+    pub cuts: Vec<(u32, u32)>,
 }
 
 /// A sped-up stretch's state (see [`Request::custom_screen_speedup`]).
@@ -756,6 +761,9 @@ pub struct Render<W: Writer> {
     custom_screen_speedup: bool,
     fast: Fast,
     frame_size: (u32, u32),
+    /// [`Request::cuts`], sorted, and whether the last tick was in one.
+    cuts: Vec<(u32, u32)>,
+    in_cut: bool,
 
     scratch: Vec<i16>,
     samples: Vec<i16>,
@@ -805,7 +813,9 @@ impl<W: Writer> Render<W> {
             overlay,
             custom_screen_speedup,
             keep_pitch,
+            mut cuts,
         } = request;
+        cuts.sort_unstable();
         canceller.check()?;
         let local_player = config.local_player;
         if local_player >= 2 {
@@ -995,6 +1005,8 @@ impl<W: Writer> Render<W> {
             overlay,
             overlaid: Vec::new(),
             custom_screen_speedup,
+            cuts,
+            in_cut: false,
             fast: Fast {
                 active: false,
                 skip: false,
@@ -1113,6 +1125,11 @@ impl<W: Writer> Render<W> {
         if should_write && self.open_chapter.is_none() {
             self.open_chapter = Some((cur_round, self.frames_written));
         }
+        // A cut ("Skip Custom Screen"): the round goes on, nothing of it
+        // is written.
+        let cut = should_write && self.cut_at(tick);
+        let fade_in = std::mem::replace(&mut self.in_cut, cut) && !cut;
+        let should_write = should_write && !cut;
         if should_write && !self.prev_should_write {
             for converter in &mut self.audio_converters {
                 converter.reset();
@@ -1132,7 +1149,13 @@ impl<W: Writer> Render<W> {
         // it just goes nowhere.
         // A sped-up stretch (an open custom screen): every other frame,
         // and the sound sped up to match.
-        let fast = self.custom_screen_speedup && should_write && self.playback.either_player_in_custom_screen();
+        // The tick before a cut ends any sped-up stretch, so its faded
+        // sound is written as it is rather than held back in one.
+        let fade_out = should_write && self.cut_at(tick.saturating_add(1));
+        let fast = self.custom_screen_speedup
+            && should_write
+            && !fade_out
+            && self.playback.either_player_in_custom_screen();
         if fast != self.fast.active {
             self.fast.reset();
             self.fast.active = fast;
@@ -1251,8 +1274,14 @@ impl<W: Writer> Render<W> {
                 }
             }
         }
-        // The tick's sound, as the render's audio setting has it.
+        // The tick's sound, as the render's audio setting has it: faded
+        // in after a cut, and out into the next.
         if should_write {
+            if fade_in || fade_out {
+                for pending in &mut self.pending {
+                    fade(pending, fade_in);
+                }
+            }
             self.write_pending_audio(fast, write_frame)?;
         }
         if fast && write_frame {
@@ -1319,6 +1348,12 @@ impl<W: Writer> Render<W> {
         Ok(())
     }
 
+    /// Whether `tick` is in one of the [`Request::cuts`].
+    fn cut_at(&self, tick: u32) -> bool {
+        let i = self.cuts.partition_point(|&(_, end)| end <= tick);
+        self.cuts.get(i).is_some_and(|&(start, _)| start <= tick)
+    }
+
     fn close_chapter(&mut self, (round, start): (usize, u64)) {
         if self.frames_written > start {
             let title = self
@@ -1331,6 +1366,22 @@ impl<W: Writer> Render<W> {
                 start_frame: start,
                 end_frame: self.frames_written,
             });
+        }
+    }
+}
+
+/// Fade a tick's interleaved stereo sound in from silence (`up`) or out
+/// to it, along its whole length: a cut's edge without a click.
+fn fade(samples: &mut [i16], up: bool) {
+    let frames = samples.len() / AUDIO_CHANNELS;
+    if frames == 0 {
+        return;
+    }
+    for (i, frame) in samples.chunks_exact_mut(AUDIO_CHANNELS).enumerate() {
+        let k = (i as f32 + 0.5) / frames as f32;
+        let gain = if up { k } else { 1.0 - k };
+        for s in frame {
+            *s = (*s as f32 * gain).round() as i16;
         }
     }
 }
@@ -1488,6 +1539,19 @@ fn blit_seat(dst: &mut [u8], dst_width: usize, x: usize, layout: &sango_match::S
 
 #[cfg(test)]
 mod tests {
+
+    /// A cut's edges fade the sound to silence and back, along the
+    /// tick, so it doesn't click.
+    #[test]
+    fn a_cut_fades_its_edges() {
+        let mut out = vec![1000i16; 8];
+        fade(&mut out, false);
+        assert_eq!(out, vec![875, 875, 625, 625, 375, 375, 125, 125]);
+        let mut up = vec![1000i16; 8];
+        fade(&mut up, true);
+        assert_eq!(up, vec![125, 125, 375, 375, 625, 625, 875, 875]);
+    }
+
     use super::*;
 
     /// Every pixel says which seat and row it came from, so a blit that

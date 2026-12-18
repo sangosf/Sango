@@ -10,7 +10,7 @@
 
 use super::export::{
     audio_row, encoding_rows, form_label, input_players_row, perspective_row, player_label, rendering_rows,
-    screen_rows, size_rows, uneven_pixels_warning, warning_text_style, ExportJob,
+    screen_rows, size_rows, skip_custom_rows, uneven_pixels_warning, warning_text_style, ExportJob,
 };
 use super::*;
 use crate::platform::video::ds_layout;
@@ -290,6 +290,7 @@ pub(super) fn export_page<'a>(
                 .text_size(TEXT_CAPTION)
                 .style(widgets::chunky_checkbox)
                 .on_toggle(|b| Message::Export(ExportMessage::SetCustomSpeedup(b))),
+            skip_custom_rows(lang, settings.skip_custom, state.export_skip_fields.as_ref()),
         ]
         .spacing(8)
         .into()

@@ -198,6 +198,8 @@ pub struct ReplaysState {
     /// size as typed.
     pub export_closed: std::collections::HashSet<ExportSection>,
     pub export_custom_size: Option<(String, String)>,
+    /// The "Skip Custom Screen" times as typed, once one is edited.
+    pub export_skip_fields: Option<[String; 2]>,
     /// What the last "Match the replay viewer" couldn't carry into the
     /// export's layout, said under its button until the layout changes.
     pub export_viewer_gaps: Vec<crate::config::ViewerGap>,
@@ -314,6 +316,10 @@ pub enum Effect {
     PersistExportNoBattleMusic(bool),
     PersistExportPov(bool),
     PersistExportOverlay([Option<config::PadPlace>; 2], Option<config::PadPlace>),
+    /// "Fit to screens": the layout with its new size, and the overlay
+    /// places moved with the screens.
+    PersistExportFit(config::ReplayExportLayout, [Option<config::PadPlace>; 2], Option<config::PadPlace>),
+    PersistExportSkipCustom(config::SkipCustomScreen),
     /// The sound picked for two-console videos changed: likewise.
     PersistExportAudio(crate::replay_render::ExportAudio),
     /// The export's output scale (or raw-or-MP4 format) changed: likewise.

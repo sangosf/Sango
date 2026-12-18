@@ -47,6 +47,8 @@ pub struct Job {
     /// Open custom screens at 2x, the sound keeping its pitch or not.
     pub custom_screen_speedup: bool,
     pub keep_pitch: bool,
+    /// Tick spans left out of the video ("Skip Custom Screen").
+    pub cuts: Vec<(u32, u32)>,
 }
 
 /// Why a spawned render wrote no file.
@@ -141,6 +143,7 @@ pub fn spawn(
                 overlay,
                 custom_screen_speedup,
                 keep_pitch,
+                cuts,
             } = job;
             let request = Request {
                 backend: engine.backend,
@@ -159,6 +162,7 @@ pub fn spawn(
                 overlay,
                 custom_screen_speedup,
                 keep_pitch,
+                cuts,
             };
             // Below the app's own threads, so a render left running when
             // a match starts can't make its ticks late.

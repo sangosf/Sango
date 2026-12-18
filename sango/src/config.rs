@@ -850,6 +850,55 @@ impl DsRendering {
     }
 }
 
+/// "Skip Custom Screen" in exported videos: each Custom Screen is cut
+/// from `delay` seconds after it opens to `lead` seconds before the
+/// next turn starts (the Custom Screen closing), so the video still
+/// shows it open and the turn coming. A stretch shorter than the two
+/// together is left whole.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(default)]
+pub struct SkipCustomScreen {
+    pub on: bool,
+    /// "Delay before cut", in seconds.
+    pub delay: f32,
+    /// "Time left before Round start", in seconds.
+    pub lead: f32,
+}
+
+impl Default for SkipCustomScreen {
+    fn default() -> Self {
+        Self {
+            on: false,
+            delay: 1.0,
+            lead: 1.0,
+        }
+    }
+}
+
+impl SkipCustomScreen {
+    /// The longest either time may be, in seconds.
+    pub const MAX_SECONDS: f32 = 30.0;
+
+    /// The tick spans to cut out of a recording whose Custom Screens
+    /// stood open over `custom` (`[start, end)` ticks), at the DS's
+    /// frame rate; none with the option off.
+    pub fn cuts(&self, custom: &[(u32, u32)]) -> Vec<(u32, u32)> {
+        if !self.on {
+            return Vec::new();
+        }
+        const DS_FPS: f32 = 59.8261;
+        let ticks = |s: f32| (s.clamp(0.0, Self::MAX_SECONDS) * DS_FPS).round() as u32;
+        let (delay, lead) = (ticks(self.delay), ticks(self.lead));
+        custom
+            .iter()
+            .filter_map(|&(start, end)| {
+                let (from, to) = (start.saturating_add(delay), end.saturating_sub(lead));
+                (from < to).then_some((from, to))
+            })
+            .collect()
+    }
+}
+
 /// Where a replay input display pad sits and how big it is, set by
 /// dragging it in the replay viewer: the same place in the viewer and in
 /// an exported video.
@@ -1134,6 +1183,9 @@ pub struct Config {
     /// The video's own choice, whatever the app's "Mute battle music".
     #[serde(default)]
     pub replay_export_no_battle_music: bool,
+    /// Cut the Custom Screens out of exported videos.
+    #[serde(default)]
+    pub replay_export_skip_custom: SkipCustomScreen,
     /// Draw the POV indicator (who is on which screens) into exported
     /// videos, where the replay viewer has its card.
     #[serde(default)]
@@ -1447,6 +1499,7 @@ impl Default for Config {
             replay_export_input_players: [true; 2],
             replay_export_custom_speedup: false,
             replay_export_no_battle_music: false,
+            replay_export_skip_custom: SkipCustomScreen::default(),
             replay_export_pov: false,
             replay_export_pads: [None; 2],
             replay_export_pov_place: None,
@@ -1781,6 +1834,16 @@ fn config_path() -> Option<std::path::PathBuf> {
 
 #[cfg(test)]
 mod tests {
+
+    /// Each Custom Screen is cut from the delay after it opens to the
+    /// lead before it closes; one too short for both is left whole.
+    #[test]
+    fn skip_custom_screen_cuts_between_the_delay_and_the_lead() {
+        let skip = SkipCustomScreen { on: true, delay: 1.0, lead: 0.5 };
+        assert_eq!(skip.cuts(&[(100, 1000), (2000, 2080)]), vec![(160, 970)]);
+        assert!(SkipCustomScreen { on: false, ..skip }.cuts(&[(100, 1000)]).is_empty());
+    }
+
     use super::*;
     use sango_library::config::DEFAULT_MATCHMAKING_ENDPOINT;
 
@@ -1874,6 +1937,7 @@ mod tests {
             "replay_export_input_players": [false, true],
             "replay_export_custom_speedup": true,
             "replay_export_no_battle_music": true,
+            "replay_export_skip_custom": { "on": true, "delay": 0.25, "lead": 2.5 },
             "replay_export_pov": true,
             "replay_export_pads": [null, { "x": 0.25, "y": 0.75, "scale": 1.5 }],
             "replay_export_pov_place": { "x": 0.5, "y": 0.0, "scale": 1.0 },

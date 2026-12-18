@@ -123,6 +123,18 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            E::PersistExportFit(layout, pads, pov) => {
+                self.config.replay_export_layout = layout;
+                self.config.replay_export_pads = pads;
+                self.config.replay_export_pov_place = pov;
+                self.persist_config();
+                iced::Task::none()
+            }
+            E::PersistExportSkipCustom(skip) => {
+                self.config.replay_export_skip_custom = skip;
+                self.persist_config();
+                iced::Task::none()
+            }
             E::PersistExportOverlay(pads, pov) => {
                 self.config.replay_export_pads = pads;
                 self.config.replay_export_pov_place = pov;
@@ -466,6 +478,18 @@ impl App {
         };
         // Raw output fitted to the screens keeps them at the internal
         // resolution they were drawn at, as before there was a layout.
+        // "Skip Custom Screen": where the Custom Screens stood open, from
+        // the replay's match analysis (none without one).
+        // Without one the option can't be kept, so the render doesn't
+        // start rather than quietly leave them in.
+        let cuts = if user_settings.skip_custom.on {
+            match replays::load_match_stats(&self.config.cache_path(), &self.config.replays_path(), &replay_path) {
+                Some(stats) => user_settings.skip_custom.cuts(&stats.custom),
+                None => return failed(replay_path, ExportError::NoAnalysis),
+            }
+        } else {
+            Vec::new()
+        };
         let canvas =
             two_screens.then(|| tabs::replays::export_canvas(&user_settings.layout, user_settings.fit_scale()));
         // The input display: the exported players' pads, shown player
@@ -589,6 +613,7 @@ impl App {
             overlay,
             custom_screen_speedup: user_settings.custom_screen_speedup,
             keep_pitch: self.config.keep_audio_pitch,
+            cuts,
         };
         iced::Task::stream(crate::replay_render::spawn(job, output_path, canceller)).map(move |event| {
             let replay = replay_path.clone();

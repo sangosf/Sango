@@ -100,9 +100,17 @@ pub enum ExportMessage {
     SetPerspective(std::path::PathBuf, bool),
     /// "Custom" picked (or left) as the video size.
     SetCustomSize(bool),
-    /// "Fit the screens" (`None`) or a preset picked as the video size,
-    /// which also leaves Custom.
+    /// A preset picked as the output resolution, which also leaves
+    /// Custom.
     SetSize(Option<(u32, u32)>),
+    /// "Fit to screens": the output resolution cut down to just hold the
+    /// screens as they are laid out now.
+    FitSize,
+    /// "Skip Custom Screen" ticked or not.
+    SetSkipCustom(bool),
+    /// Its "Delay before cut" (`false`) or "Time left before Round start"
+    /// (`true`) field, as typed (seconds).
+    SkipTimeInput(bool, String),
     /// The custom video size's width (`false`) or height (`true`) field.
     CustomSizeInput(bool, String),
     /// The export's 3D renderer and its options.
@@ -406,6 +414,52 @@ impl ReplaysState {
                 self.export_settings.layout.size = size;
                 Some(Effect::PersistExportLayout(self.export_settings.layout))
             }
+            ExportMessage::FitSize => {
+                let s = &mut self.export_settings;
+                let before = super::canvas::canvas(&s.layout, s.fit_scale());
+                let (layout, shift) = super::canvas::fitted(&s.layout, s.fit_scale())?;
+                let (w, h) = layout.size?;
+                // The overlays stay where they were over their player's
+                // screens (kept inside the video where it is drawn),
+                // the video's own places from now on.
+                let moved = |p: crate::config::PadPlace, (dx, dy): (f32, f32)| crate::config::PadPlace {
+                    x: ((p.x * before.width as f32 - dx) / w as f32).clamp(0.0, 1.0),
+                    y: ((p.y * before.height as f32 - dy) / h as f32).clamp(0.0, 1.0),
+                    scale: p.scale,
+                };
+                let pads = s.pad_places(config.replay_input_pads);
+                s.pads = [0, 1].map(|i| pads[i].map(|p| moved(p, shift[i])));
+                s.pov_place = s.pov_place(config.replay_pov_place).map(|p| moved(p, shift[0]));
+                s.layout = layout;
+                self.export_custom_size =
+                    (!VIDEO_SIZES.contains(&(w, h))).then(|| (w.to_string(), h.to_string()));
+                Some(Effect::PersistExportFit(s.layout, s.pads, s.pov_place))
+            }
+            ExportMessage::SetSkipCustom(on) => {
+                self.export_settings.skip_custom.on = on;
+                Some(Effect::PersistExportSkipCustom(self.export_settings.skip_custom))
+            }
+            ExportMessage::SkipTimeInput(lead, typed) => {
+                // Digits and one decimal point; a comma is taken as one.
+                let mut point = false;
+                let typed: String = typed
+                    .chars()
+                    .map(|c| if c == ',' { '.' } else { c })
+                    .filter(|&c| c.is_ascii_digit() || (c == '.' && !std::mem::replace(&mut point, true)))
+                    .take(6)
+                    .collect();
+                let fields = self.export_skip_fields.get_or_insert_with(|| skip_fields(self.export_settings.skip_custom));
+                fields[lead as usize] = typed.clone();
+                // Applied once it is a usable number of seconds.
+                let seconds = typed.parse::<f32>().ok().filter(|v| (0.0..=crate::config::SkipCustomScreen::MAX_SECONDS).contains(v))?;
+                let skip = &mut self.export_settings.skip_custom;
+                if lead {
+                    skip.lead = seconds;
+                } else {
+                    skip.delay = seconds;
+                }
+                Some(Effect::PersistExportSkipCustom(*skip))
+            }
             ExportMessage::CustomSizeInput(height, s) => {
                 let mut s: String = s.chars().filter(char::is_ascii_digit).take(5).collect();
                 // Past the largest side, the field becomes that side. A
@@ -463,6 +517,9 @@ pub enum ExportError {
     /// Netplay started between asking for the file and starting the
     /// render (see [`netplay_blocks_export`]).
     Netplay,
+    /// "Skip Custom Screen" ticked before the replay's match analysis
+    /// (which finds the Custom Screens) finished.
+    NoAnalysis,
     /// The render failed, or was cancelled.
     Render(std::sync::Arc<crate::replay_render::RenderError>),
 }
@@ -476,6 +533,7 @@ impl ExportError {
             Self::Prepare(e) => format!("{e}"),
             Self::NoRoundsSelected => t!(lang, "replays-export-no-rounds"),
             Self::Netplay => t!(lang, "replays-export-netplay"),
+            Self::NoAnalysis => t!(lang, "replays-export-skip-no-analysis"),
             Self::Render(e) => format!("{e}"),
         }
     }
@@ -750,6 +808,8 @@ pub struct ExportSettings {
     /// Draw the POV indicator
     /// ([`crate::config::Config::replay_export_pov`]).
     pub pov: bool,
+    /// "Skip Custom Screen" and its two times.
+    pub skip_custom: crate::config::SkipCustomScreen,
     /// The video's own pad and POV indicator places
     /// ([`crate::config::Config::replay_export_pads`]); `None` follows
     /// the viewer's.
@@ -774,6 +834,7 @@ impl Default for ExportSettings {
             custom_screen_speedup: false,
             no_battle_music: false,
             pov: false,
+            skip_custom: Default::default(),
             pads: [None; 2],
             pov_place: None,
             audio: Default::default(),
@@ -840,11 +901,18 @@ impl ReplaysState {
         s.custom_screen_speedup = config.replay_export_custom_speedup;
         s.no_battle_music = config.replay_export_no_battle_music;
         s.pov = config.replay_export_pov;
+        s.skip_custom = config.replay_export_skip_custom;
         s.pads = config.replay_export_pads;
         s.pov_place = config.replay_export_pov_place;
         s.audio = config.replay_export_audio;
+        // No size picked yet (or "Fit the screens" from before it was a
+        // button): the display's own resolution.
+        if s.layout.size.is_none() {
+            let even = |v: u32| (v + (v & 1)).clamp(*CUSTOM_SIDE.start(), *CUSTOM_SIDE.end());
+            s.layout.size = Some(crate::platform::primary_monitor_size().map_or((1920, 1080), |(w, h)| (even(w), even(h))));
+        }
         // A remembered size that isn't one of the presets is a custom one.
-        if let Some((w, h)) = config.replay_export_layout.size.filter(|s| !VIDEO_SIZES.contains(s)) {
+        if let Some((w, h)) = s.layout.size.filter(|s| !VIDEO_SIZES.contains(s)) {
             state.export_custom_size = Some((w.to_string(), h.to_string()));
         }
         state
@@ -1189,6 +1257,59 @@ pub(super) fn audio_row<'a>(
     form_row(t!(lang, "replays-export-audio"), pick)
 }
 
+/// The "Skip Custom Screen" times as their fields show them.
+pub(super) fn skip_fields(skip: crate::config::SkipCustomScreen) -> [String; 2] {
+    [skip.delay, skip.lead].map(|v| format!("{}", (v * 100.0).round() / 100.0))
+}
+
+/// "Skip Custom Screen", and under it while it is ticked its two times.
+pub(super) fn skip_custom_rows<'a>(
+    lang: &'a LanguageIdentifier,
+    skip: crate::config::SkipCustomScreen,
+    typed: Option<&'a [String; 2]>,
+) -> Element<'a, Message> {
+    let mut col = column![iced::widget::checkbox(skip.on)
+        .label(t!(lang, "replays-export-skip-custom"))
+        .text_size(TEXT_CAPTION)
+        .style(widgets::chunky_checkbox)
+        .on_toggle(|b| Message::Export(ExportMessage::SetSkipCustom(b)))]
+    .spacing(6);
+    if !skip.on {
+        return col.into();
+    }
+    let shown = typed.cloned().unwrap_or_else(|| skip_fields(skip));
+    for (lead, label) in [
+        (false, t!(lang, "replays-export-skip-delay")),
+        (true, t!(lang, "replays-export-skip-lead")),
+    ] {
+        let value = shown[lead as usize].clone();
+        let bad = value.parse::<f32>().ok().filter(|v| (0.0..=crate::config::SkipCustomScreen::MAX_SECONDS).contains(v)).is_none();
+        let field = text_input("", &value)
+            .size(TEXT_CAPTION)
+            .width(Length::Fixed(64.0))
+            .on_input(move |s| Message::Export(ExportMessage::SkipTimeInput(lead, s)));
+        col = col.push(form_row(
+            label,
+            row![field, form_label(t!(lang, "replays-export-seconds"))]
+                .spacing(6)
+                .align_y(Alignment::Center),
+        ));
+        if bad {
+            col = col.push(
+                text(t!(
+                    lang,
+                    "replays-export-skip-range",
+                    max = (crate::config::SkipCustomScreen::MAX_SECONDS as u32).to_string()
+                ))
+                .size(TEXT_CAPTION)
+                .style(widgets::danger_text_style),
+            );
+        }
+    }
+    col.push(text(t!(lang, "replays-export-skip-hint")).size(TEXT_CAPTION).style(widgets::muted_text_style))
+        .into()
+}
+
 /// The sides a custom video size may have: x264's own ceiling for a
 /// frame side at its highest level (8192), which is also as far as
 /// players go.
@@ -1206,14 +1327,13 @@ pub(super) fn size_rows<'a>(
     l: crate::config::ReplayExportLayout,
     custom_size: Option<&'a (String, String)>,
 ) -> Element<'a, Message> {
-    /// A video size choice: fit, a preset, or custom.
+    /// An output resolution choice: a preset, or custom.
     #[derive(Clone, Copy, PartialEq, Debug)]
     enum Size {
-        Fit,
         Fixed(u32, u32),
         Custom,
     }
-    let mut sizes = vec![widgets::Choice::new(Size::Fit, t!(lang, "replays-export-size-fit"))];
+    let mut sizes = Vec::new();
     sizes.extend(
         VIDEO_SIZES
             .iter()
@@ -1224,19 +1344,26 @@ pub(super) fn size_rows<'a>(
         t!(lang, "replays-export-size-custom"),
     ));
     let current = match (custom_size, l.size) {
-        (Some(_), _) => Size::Custom,
-        (None, None) => Size::Fit,
-        (None, Some((w, h))) => Size::Fixed(w, h),
+        (None, Some((w, h))) if VIDEO_SIZES.contains(&(w, h)) => Size::Fixed(w, h),
+        _ => Size::Custom,
     };
     let selected = sizes.iter().find(|c| c.value == current).cloned();
     let size_pick = widgets::picker(sizes, selected, move |c: widgets::Choice<Size>| match c.value {
         Size::Custom => Message::Export(ExportMessage::SetCustomSize(true)),
-        Size::Fit => Message::Export(ExportMessage::SetSize(None)),
         Size::Fixed(w, h) => Message::Export(ExportMessage::SetSize(Some((w, h)))),
     })
     .text_size(TEXT_CAPTION)
     .width(Fill);
-    let mut col = column![form_row(t!(lang, "replays-export-size"), size_pick)].spacing(6);
+    // Worked out once on a press: following the screens as they are
+    // dragged would resize the preview under the drag.
+    let fit = widgets::labeled_icon_button(
+        Icon::Shrink,
+        t!(lang, "replays-export-size-fit"),
+        Message::Export(ExportMessage::FitSize),
+        STANDARD_PADDING,
+        widgets::neutral,
+    );
+    let mut col = column![form_row(t!(lang, "replays-export-size"), size_pick), fit].spacing(6);
     if let Some((w, h)) = custom_size {
         let field = |value: &'a str, height: bool| {
             text_input("", value)

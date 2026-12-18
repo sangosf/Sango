@@ -211,33 +211,58 @@ impl<M> canvas::Program<M> for Preview {
                 &canvas::Path::rectangle(r.position(), r.size()),
                 canvas::Stroke::default().with_color(stroke).with_width(1.5),
             );
-            // As big as the box allows; a box too small to read in goes
-            // unlabelled, and a narrow one says whose it is alone.
-            let size = (r.height * 0.3).min(13.0);
-            if size < 7.0 {
+            let Some((size, lines)) = fit_label(&b.label, r.size()) else {
                 continue;
-            }
-            let fits = |s: &str| s.chars().count() as f32 * size * 0.6 <= r.width - 4.0;
-            let label = if fits(&b.label) {
-                b.label.clone()
-            } else {
-                match b.label.split(" - ").next() {
-                    Some(short) if fits(short) => short.to_string(),
-                    _ => continue,
-                }
             };
-            frame.fill_text(canvas::Text {
-                content: label,
-                position: Point::new(r.x + r.width / 2.0, r.y + r.height / 2.0),
-                color: Color::WHITE,
-                size: iced::Pixels(size),
-                align_x: iced::alignment::Horizontal::Center.into(),
-                align_y: iced::alignment::Vertical::Center,
-                ..canvas::Text::default()
-            });
+            let gap = size * LINE_HEIGHT;
+            let first = r.y + r.height / 2.0 - gap * (lines.len() as f32 - 1.0) / 2.0;
+            for (i, line) in lines.into_iter().enumerate() {
+                frame.fill_text(canvas::Text {
+                    content: line,
+                    position: Point::new(r.x + r.width / 2.0, first + gap * i as f32),
+                    color: Color::WHITE,
+                    size: iced::Pixels(size),
+                    align_x: iced::alignment::Horizontal::Center.into(),
+                    align_y: iced::alignment::Vertical::Center,
+                    ..canvas::Text::default()
+                });
+            }
         }
         vec![frame.into_geometry()]
     }
+}
+
+/// A label's full size, the smallest it shrinks to before it gives up
+/// on saying what the box is, and its lines' spacing (times the size).
+const LABEL_MAX: f32 = 13.0;
+const LABEL_MIN: f32 = 7.0;
+const LINE_HEIGHT: f32 = 1.25;
+
+/// How a box `room` big shows its label ("P1 - Top screen"): on one
+/// line at full size when it fits, else whose box over what it is on
+/// two, else whichever of the two fits larger, shrunk as far as needed;
+/// only a box too small for that says whose it is alone ("P1"). The
+/// text size and its lines, or `None` for a box too small for any.
+fn fit_label(label: &str, room: Size) -> Option<(f32, Vec<String>)> {
+    // Room inside the outline, and the width a line takes per point of
+    // text size (an average character's).
+    let (w, h) = (room.width - 6.0, room.height - 4.0);
+    let fits = |s: &str| w / (s.chars().count().max(1) as f32 * 0.6);
+    let one = LABEL_MAX.min(fits(label)).min(h / LINE_HEIGHT);
+    let parts: Vec<&str> = label.splitn(2, " - ").collect();
+    let two = (parts.len() == 2).then(|| LABEL_MAX.min(fits(parts[0])).min(fits(parts[1])).min(h / (2.0 * LINE_HEIGHT)));
+    let lines = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    if one >= LABEL_MAX - 1e-3 {
+        return Some((LABEL_MAX, vec![label.to_string()]));
+    }
+    match two {
+        Some(two) if two >= one && two >= LABEL_MIN => return Some((two, lines(&parts))),
+        _ if one >= LABEL_MIN => return Some((one, vec![label.to_string()])),
+        _ => {}
+    }
+    let short = parts[0];
+    let alone = LABEL_MAX.min(fits(short)).min(h / LINE_HEIGHT);
+    (alone >= LABEL_MIN).then(|| (alone, vec![short.to_string()]))
 }
 
 /// The corner handle's size (logical pixels) that resizes an overlay.
@@ -517,5 +542,20 @@ mod tests {
         // Unmoved, beside the main top screen, their tops lined up.
         assert_eq!(b[2].rect.y, b[0].rect.y);
         assert!(b[2].rect.x >= b[0].rect.x + b[0].rect.width);
+    }
+
+    /// A label that doesn't fit on one line goes on two before it
+    /// shrinks, and only a box too small for that says whose it is alone.
+    #[test]
+    fn labels_wrap_before_they_shrink() {
+        let label = "P1 - Bottom screen";
+        let (size, lines) = fit_label(label, Size::new(400.0, 100.0)).unwrap();
+        assert_eq!((size, lines.len()), (LABEL_MAX, 1));
+        let (size, lines) = fit_label(label, Size::new(90.0, 60.0)).unwrap();
+        assert_eq!(lines, vec!["P1".to_string(), "Bottom screen".to_string()]);
+        assert!(size <= LABEL_MAX && size >= LABEL_MIN);
+        let (_, lines) = fit_label(label, Size::new(30.0, 60.0)).unwrap();
+        assert_eq!(lines, vec!["P1".to_string()]);
+        assert!(fit_label(label, Size::new(8.0, 8.0)).is_none());
     }
 }
