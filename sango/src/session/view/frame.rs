@@ -303,7 +303,7 @@ pub(crate) fn live_custom_screens_hidden(state: &State) -> bool {
 /// haven't picked a view by hand this match: the stack, side by side or
 /// one over the other, that draws the screens bigger in this window.
 /// With the touch screens hidden, both top screens laid out as one
-/// console's (only a Natural layout follows the stacking); with them
+/// console's (every layout but Custom follows the stacking); with them
 /// shown, the whole console, so side by side only where the window is
 /// wide enough for that (one over the other on a tie).
 pub(crate) fn live_opponent_view(
@@ -426,15 +426,19 @@ pub(crate) fn joint_view(
 }
 
 /// [`pick_stack`] for both top screens as one console's two (see
-/// [`ds_layout::Layout::joint_part`]) in a `window` (logical px): only a
-/// Natural layout follows the stacking; any other draws the same either
-/// way.
+/// [`ds_layout::Layout::joint_part`]) in a `window` (logical px):
+/// Natural, Horizontal and Vertical follow the stacking; Custom draws the
+/// same either way.
 fn pick_joint_view(
     chosen: crate::config::OpponentView,
     d: crate::config::DsDisplay,
     (w, h): (f32, f32),
 ) -> crate::config::OpponentView {
-    if d.layout != ds_layout::LayoutType::Natural {
+    // Only Custom keeps its places whatever the window.
+    if !matches!(
+        d.layout,
+        ds_layout::LayoutType::Natural | ds_layout::LayoutType::Horizontal | ds_layout::LayoutType::Vertical
+    ) {
         return chosen;
     }
     let area = |view, aw: f32, ah: f32, extra: f32| {

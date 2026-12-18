@@ -78,7 +78,11 @@ pub fn joint_params(display: DsDisplay, view: OpponentView, fractional_scaling: 
     // No bottom screens to copy.
     params.hybrid = false;
     let unplaced = params.layout == LayoutType::Custom && display.placements.joint().is_none();
-    if params.layout == LayoutType::Natural || unplaced {
+    // Natural, Horizontal and Vertical all follow the stacking (the
+    // window's shape, while the view is picked for the viewer): two top
+    // screens side by side or one over the other is the stacking itself.
+    let follows = matches!(params.layout, LayoutType::Natural | LayoutType::Horizontal | LayoutType::Vertical);
+    if follows || unplaced {
         params.layout = if view == OpponentView::StackHorizontally {
             LayoutType::Horizontal
         } else {
