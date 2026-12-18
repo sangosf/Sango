@@ -809,7 +809,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     // Only as tall as the 5 slots; the Noise Hand under them takes the rest.
     let slots_pane = container(column![
         container(header).width(Fill).padding(style::HEADER_PADDING),
-        drag_scrolling(scrollable(slots).style(widgets::chunky_scrollable).width(Fill))
+        drag_scrolling(scrollable(widgets::scroll_snap(slots)).style(widgets::chunky_scrollable).width(Fill))
     ])
     .width(Fill)
     .height(Length::Shrink)

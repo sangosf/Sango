@@ -393,7 +393,7 @@ pub fn render<'a>(
     .width(Fill);
     // The rows scroll on their own and the rankings / times pane stays in
     // view beside them, scrolling inside itself when it doesn't fit.
-    let list = scrollable(container(list).padding(iced::Padding { right: 14.0, ..Default::default() }))
+    let list = scrollable(widgets::scroll_snap(container(list).padding(iced::Padding { right: 14.0, ..Default::default() })))
         .style(widgets::chunky_scrollable)
         .width(Length::FillPortion(1))
         .height(Fill);
@@ -438,7 +438,7 @@ pub fn render<'a>(
                 .on_press(Action::Game(Arc::new(SetAllBossTimes(records, 0)))),
         );
     }
-    let side = scrollable(container(side).padding(iced::Padding { right: 14.0, ..Default::default() }))
+    let side = scrollable(widgets::scroll_snap(container(side).padding(iced::Padding { right: 14.0, ..Default::default() })))
         .style(widgets::chunky_scrollable)
         .width(Length::FillPortion(1))
         .height(Fill);

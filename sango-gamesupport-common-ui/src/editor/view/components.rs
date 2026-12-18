@@ -257,7 +257,7 @@ pub fn editor_pane<'a>(
     container(column![
         header.into(),
         super::drag_scroll::drag_scrolling(
-            scrollable(body.into())
+            scrollable(crate::widgets::scroll_snap(body))
                 .style(crate::widgets::chunky_scrollable)
                 .height(Fill)
                 .width(Fill)

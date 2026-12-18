@@ -1659,7 +1659,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         ),
         // The editor gets the whole height with no scrollable around it
         // (unlike the view), so the screen brings its own.
-        None => iced::widget::scrollable(screen(lang, save, cart_of(loaded), true))
+        None => iced::widget::scrollable(widgets::scroll_snap(screen(lang, save, cart_of(loaded), true)))
             .style(widgets::chunky_scrollable)
             .spacing(style::PANE_GAP)
             .width(Fill)
@@ -1688,12 +1688,12 @@ fn server_screen<'a>(lang: &'a LanguageIdentifier, cart: Option<&'a rom::Assets>
         let (w, h) = server_preview_size(2);
         let (w, h) = (w + 2.0 * PAD, h + 2.0 * PAD);
         let scrollbar = iced::widget::scrollable::Scrollbar::new();
-        iced::widget::scrollable(
+        iced::widget::scrollable(widgets::scroll_snap(
             container(server_preview(cart, server, 2))
                 .padding(PAD)
                 .center_x(Length::Fixed(w.max(size.width)))
                 .center_y(Length::Fixed(h.max(size.height))),
-        )
+        ))
         .direction(iced::widget::scrollable::Direction::Both { vertical: scrollbar, horizontal: scrollbar })
         .style(widgets::chunky_scrollable)
         .width(Fill)

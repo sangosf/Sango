@@ -1649,14 +1649,14 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     if let Some(edit) = state.editing.as_ref().filter(|e| e.overview_hp_memory) {
         return hp_memory_page(lang, loaded, edit);
     }
-    let overview: Element<'a, Action> = scrollable(body(
+    let overview: Element<'a, Action> = scrollable(widgets::scroll_snap(body(
         lang,
         loaded,
         true,
         state.overview_abilities_shown,
         state.noise_card_inverted,
         state.overview_collapsed,
-    ))
+    )))
         .style(widgets::chunky_scrollable)
         .spacing(style::PANE_GAP)
         .width(Fill)

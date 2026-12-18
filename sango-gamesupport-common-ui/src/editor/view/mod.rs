@@ -497,7 +497,7 @@ pub fn view<'a>(
                 if fills {
                     (body, true)
                 } else {
-                    let body_scrollable = scrollable(body)
+                    let body_scrollable = scrollable(crate::widgets::scroll_snap(body))
                         .id(state.body_scroll_id.clone())
                         .style(crate::widgets::chunky_scrollable)
                         // Once it scrolls, the bar takes room of its own:

@@ -584,7 +584,7 @@ pub fn render_edit<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, state: &Sta
         RECORDS => return crate::boss_records::render(lang, loaded, save, cart_of(loaded), state.misc_boss, Some(edit)),
         _ => items(lang, loaded, save, Some(edit)),
     };
-    scrollable(body).style(widgets::chunky_scrollable).width(Fill).height(Fill).into()
+    scrollable(widgets::scroll_snap(body)).style(widgets::chunky_scrollable).width(Fill).height(Fill).into()
 }
 
 #[cfg(test)]

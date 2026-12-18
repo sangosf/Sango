@@ -1335,6 +1335,139 @@ impl<M> iced::advanced::Widget<M, Theme, iced::Renderer> for PixelSnap<'_, M> {
     }
 }
 
+/// A scrollable's content (`scrollable(scroll_snap(content))`) drawn so
+/// the scroll lands on whole screen pixels. iced rounds the offset to
+/// whole layout pixels, which at 125% or 175% are 1.25 or 1.75 screen
+/// pixels: every step left the list a different fraction of a pixel off,
+/// so text lines rounded to the pixel grid each their own way (lines
+/// dancing up and down while scrolling) and a [`pixel_snap`] picture,
+/// which aims at the grid from its layout spot, landed on half pixels
+/// (a row of its pixels doubled). Drawn here, the list moves in whole
+/// screen pixels and keeps its layout's fractions. Only the drawing
+/// moves, by under a screen pixel; layout, events and overlays stay.
+pub fn scroll_snap<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    Element::new(ScrollSnap { content: content.into() })
+}
+
+struct ScrollSnap<'a, M> {
+    content: Element<'a, M>,
+}
+
+impl<M> iced::advanced::Widget<M, Theme, iced::Renderer> for ScrollSnap<'_, M> {
+    fn children(&self) -> Vec<iced::advanced::widget::Tree> {
+        vec![iced::advanced::widget::Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut iced::advanced::widget::Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> iced::Size<iced::Length> {
+        self.content.as_widget().size()
+    }
+
+    fn size_hint(&self) -> iced::Size<iced::Length> {
+        self.content.as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        renderer: &iced::Renderer,
+        limits: &iced::advanced::layout::Limits,
+    ) -> iced::advanced::layout::Node {
+        self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &iced::advanced::widget::Tree,
+        renderer: &mut iced::Renderer,
+        theme: &Theme,
+        style: &iced::advanced::renderer::Style,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::mouse::Cursor,
+        viewport: &iced::Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let scale = pixel_scale();
+        // The scrollable hands its content the visible part in content
+        // coordinates: where it starts past the content's own corner is
+        // the scroll offset (plus any part of the scrollable cut off
+        // above or left of the screen, which stays put while scrolling).
+        let at = layout.bounds().position();
+        let off = |v: f32| v - (v * scale).round() / scale;
+        let shift = iced::Vector::new(off(viewport.x - at.x), off(viewport.y - at.y));
+        let seen = iced::Rectangle { x: viewport.x - shift.x, y: viewport.y - shift.y, ..*viewport };
+        renderer.with_translation(shift, |renderer| {
+            self.content
+                .as_widget()
+                .draw(&tree.children[0], renderer, theme, style, layout, cursor, &seen);
+        });
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        event: &iced::Event,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn iced::advanced::Clipboard,
+        shell: &mut iced::advanced::Shell<'_, M>,
+        viewport: &iced::Rectangle,
+    ) {
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::mouse::Cursor,
+        viewport: &iced::Rectangle,
+        renderer: &iced::Renderer,
+    ) -> iced::mouse::Interaction {
+        self.content
+            .as_widget()
+            .mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn iced::advanced::widget::Operation,
+    ) {
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &iced::Rectangle,
+        translation: iced::Vector,
+    ) -> Option<iced::advanced::overlay::Element<'b, M, Theme, iced::Renderer>> {
+        self.content
+            .as_widget_mut()
+            .overlay(&mut tree.children[0], layout, renderer, viewport, translation)
+    }
+}
+
 /// A dropdown's step through its entries for `event`, as sweeten's
 /// pick_list takes them (Sango's vendored copy): Up / Down over the field
 /// or with its menu open. Not the wheel, which changed them by accident

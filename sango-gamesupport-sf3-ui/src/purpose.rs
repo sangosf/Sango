@@ -807,7 +807,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         // Only as tall as the 7 places; the bonuses under it take the rest.
         let places_pane = container(column![
             edit_header(lang, save, &order),
-            drag_scrolling(scrollable(places).style(widgets::chunky_scrollable).width(Fill))
+            drag_scrolling(scrollable(widgets::scroll_snap(places)).style(widgets::chunky_scrollable).width(Fill))
         ])
         .width(Fill)
         .height(Length::Shrink)

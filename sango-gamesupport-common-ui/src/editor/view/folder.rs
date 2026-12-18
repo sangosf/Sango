@@ -1704,13 +1704,16 @@ pub fn detail_popover_with_issue<'a, M: 'a>(
     }
     let mut tip = column![].spacing(6);
     if let Some((w, h, h_handle)) = image_handle {
-        tip = tip.push(
+        // Snapped: the flyout sits wherever the pointer and its height
+        // put it, often between screen pixels, which doubled a row of
+        // the art's pixels.
+        tip = tip.push(crate::widgets::pixel_snap(
             Image::new(h_handle)
                 .width(Length::Fixed(w as f32 * popover_art_multiple() / crate::widgets::pixel_scale()))
                 .height(Length::Fixed(h as f32 * popover_art_multiple() / crate::widgets::pixel_scale()))
                 .filter_method(iced_image::FilterMethod::Nearest)
                 .content_fit(ContentFit::Contain),
-        );
+        ));
     }
     if let Some(desc) = description {
         // One text widget per line: a single widget can swallow the
