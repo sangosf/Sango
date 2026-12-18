@@ -301,6 +301,7 @@ impl ReplaySession {
             redraw_gen: Default::default(),
             capture_shown: Default::default(),
             display_applied: Arc::new(Mutex::new([None; 2])),
+            held_odd: Arc::new(AtomicU32::new(0)),
             native_size: layout.composite_size(),
             spare: Default::default(),
         };
@@ -825,6 +826,7 @@ impl ReplaySession {
             redraw_gen: self.perspective.redraw_gen.clone(),
             capture_shown: self.perspective.capture_shown.clone(),
             display_applied: self.perspective.display_applied.clone(),
+            held_odd: self.perspective.held_odd.clone(),
             native_size: self.layout.composite_size(),
             spare: self.perspective.spare.clone(),
         }
@@ -970,6 +972,11 @@ struct Perspective {
     /// Drawn again by the drive loop ([`Self::settle_needed`]).
     capture_shown: Arc<AtomicBool>,
     display_applied: Arc<Mutex<[Option<u32>; 2]>>,
+    /// Watching live: ticks in a row the main picture was held because
+    /// it came out at another size than its renderer draws at (a
+    /// console's native picture, the software renderer's, in its
+    /// place); see [`Self::publish_live`].
+    held_odd: Arc<AtomicU32>,
     /// One seat's composite frame size at native resolution.
     native_size: (u32, u32),
     /// The buffers the next live frames are read into (main, other),
@@ -1000,9 +1007,46 @@ impl Perspective {
         // native one, the software renderer's, for a few frames. Watching
         // live, the picture up stays instead (a replay's paused redraws
         // and seeks have their own settling, from captures).
-        let main = (!self.idle_hidden || pb.display_ready(shown) || ended)
+        let mut main = (!self.idle_hidden || pb.display_ready(shown) || ended)
             .then(|| pb.frame_scaled_shared(shown, main_buf).filter(|(_, f)| !f.is_empty()))
             .flatten();
+        // And whatever the reason, a frame at another size than the
+        // renderer it has reads back (a native one, the software
+        // renderer's look, in a display renderer's place) isn't put up
+        // either: the picture up stays, for at most a second (a size
+        // change shows from the next frame drawn), and it is logged, to
+        // find where it came from.
+        if self.idle_hidden && !ended {
+            let expected = self.display_applied.lock().unwrap()[shown]
+                .map(sango_match::DisplayRenderer::from_bits)
+                .filter(|r| r.kind != sango_match::DisplayRendererKind::Native)
+                .map(|r| match r.output_scale {
+                    0 => r.scale.max(1),
+                    o => o.min(r.scale.max(1)),
+                } as u32);
+            match (&main, expected) {
+                (Some((scale, _)), Some(want)) if *scale != want => {
+                    let held = self.held_odd.fetch_add(1, Ordering::Relaxed);
+                    if held == 0 {
+                        log::warn!(
+                            "replay: seat {shown}'s frame came out at {scale}x, its renderer reads back at {want}x (ready {}); the picture up stays",
+                            pb.display_ready(shown)
+                        );
+                    }
+                    if held < 60 {
+                        main = None;
+                    } else if held == 60 {
+                        log::warn!("replay: seat {shown} still at {scale}x after a second: shown as it is");
+                    }
+                }
+                _ => {
+                    let held = self.held_odd.swap(0, Ordering::Relaxed);
+                    if held > 0 {
+                        log::info!("replay: seat {shown}'s frames at their renderer's size again after {held} held");
+                    }
+                }
+            }
+        }
         // The inset once its console draws with the renderer it has now:
         // until then (just changed, or back from dark, whose last frame
         // may be minutes old) it keeps the picture it had.
