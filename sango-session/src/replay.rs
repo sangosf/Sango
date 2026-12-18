@@ -982,14 +982,22 @@ impl Perspective {
         // frame is megabytes, too big to allocate every tick.
         let mut spare = self.spare.lock().unwrap();
         let [main_buf, other_buf] = &mut *spare;
-        let main = pb.frame_scaled_shared(shown, main_buf).filter(|(_, f)| !f.is_empty());
+        // (At a finished recording's end nothing more will come to settle
+        // it: as it is.)
+        let ended = pb.at_end() && !pb.waiting_for_more();
+        // The main picture too: while its renderer settles after a change
+        // (another resolution: the opponent view turned on or off), the
+        // console has no frame drawn with it yet and would hand over its
+        // native one, the software renderer's, for a few frames. Watching
+        // live, the picture up stays instead (a replay's paused redraws
+        // and seeks have their own settling, from captures).
+        let main = (!self.idle_hidden || pb.display_ready(shown) || ended)
+            .then(|| pb.frame_scaled_shared(shown, main_buf).filter(|(_, f)| !f.is_empty()))
+            .flatten();
         // The inset once its console draws with the renderer it has now:
         // until then (just changed, or back from dark, whose last frame
         // may be minutes old) it keeps the picture it had.
         self.capture_shown.store(false, Ordering::Relaxed);
-        // (At a finished recording's end nothing more will come to settle
-        // it: as it is.)
-        let ended = pb.at_end() && !pb.waiting_for_more();
         let other = if self.surfaces.pip_visible() && (pb.display_ready(1 - shown) || ended) {
             pb.frame_scaled_shared(1 - shown, other_buf).filter(|(_, f)| !f.is_empty())
         } else {
