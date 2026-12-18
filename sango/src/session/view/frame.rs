@@ -317,6 +317,39 @@ pub(crate) fn live_opponent_view(
     if picked || !matches!(chosen, V::StackHorizontally | V::StackVertically) {
         return chosen;
     }
+    let most = std::cell::Cell::new(0.0f32);
+    let view = pick_live_stack(state, chosen, d, &most);
+    if most.get() > 0.0 {
+        *STACK_MOST.lock().unwrap_or_else(|e| e.into_inner()) = Some((most.get(), std::time::Instant::now()));
+    }
+    view
+}
+
+/// The most a screen is drawn at (logical px per DS pixel, at the smooth
+/// fit) in either stacking a live viewer's window picks between, when it
+/// last picked: the 3D resolution is held to that, not to the stacking
+/// drawn now, so a window that flips between them (a resize across the
+/// point where they tie) doesn't change the resolution each time, every
+/// change a shader rebuild and a held picture at the old size.
+static STACK_MOST: std::sync::Mutex<Option<(f32, std::time::Instant)>> = std::sync::Mutex::new(None);
+
+/// [`STACK_MOST`] if a live viewer's window picked a stacking just now.
+fn stack_most() -> Option<f32> {
+    STACK_MOST
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .filter(|(_, at)| at.elapsed() < std::time::Duration::from_secs(1))
+        .map(|(most, _)| most)
+}
+
+/// [`live_opponent_view`]'s pick, `most` raised to the most any screen is
+/// drawn at in either stacking.
+fn pick_live_stack(
+    state: &State,
+    chosen: crate::config::OpponentView,
+    d: crate::config::DsDisplay,
+    most: &std::cell::Cell<f32>,
+) -> crate::config::OpponentView {
     let Some((w, h)) = sango_ui::widgets::window_size() else {
         return chosen;
     };
@@ -334,7 +367,7 @@ pub(crate) fn live_opponent_view(
         if !two_screens(state) {
             return chosen;
         }
-        return pick_joint_view(chosen, d, (w, h));
+        return pick_joint_view(chosen, d, (w, h), most);
     }
     let reserve = bar_rest(crate::config::DsLayoutContext::Spectating);
     let Some(params) = ds_params(state, d, true, None, chosen) else {
@@ -344,7 +377,9 @@ pub(crate) fn live_opponent_view(
     // window's shape is what decides, not its whole-pixel steps).
     let area = |view, aw: f32, ah: f32, extra: f32| {
         let (pw, ph) = stack_pane(view, aw, ah, params, extra);
-        screens_size(&ds_layout::setup(pw, ph, params))
+        let laid = ds_layout::setup(pw, ph, params);
+        most.set(most.get().max(laid.max_screen_scale()));
+        screens_size(&laid)
     };
     pick_stack(w, h, reserve, area)
 }
@@ -430,7 +465,7 @@ pub(crate) fn joint_view(
         return chosen;
     }
     match sango_ui::widgets::window_size() {
-        Some(window) => pick_joint_view(chosen, d, window),
+        Some(window) => pick_joint_view(chosen, d, window, &std::cell::Cell::new(0.0)),
         None => chosen,
     }
 }
@@ -443,6 +478,7 @@ fn pick_joint_view(
     chosen: crate::config::OpponentView,
     d: crate::config::DsDisplay,
     (w, h): (f32, f32),
+    most: &std::cell::Cell<f32>,
 ) -> crate::config::OpponentView {
     // Only Custom keeps its places whatever the window.
     if !matches!(
@@ -454,7 +490,9 @@ fn pick_joint_view(
     let area = |view, aw: f32, ah: f32, extra: f32| {
         let params = crate::ui::layout_editor::joint_params(d, view, true);
         let (_, (pw, ph)) = ds_layout::joint_pane(aw, ah, params, extra);
-        screens_size(&ds_layout::setup_joint(pw, ph, params))
+        let laid = ds_layout::setup_joint(pw, ph, params);
+        most.set(most.get().max(laid.max_screen_scale()));
+        screens_size(&laid)
     };
     pick_stack(w, h, bar_rest(crate::config::DsLayoutContext::Spectating), area)
 }
@@ -715,7 +753,15 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
             let mut renderer = picked;
             let needed = needed_scale(ctx.state, ctx.opponent_view);
             let both = needed.is_some();
-            if let Some(needed) = needed {
+            if let Some(mut needed) = needed {
+                // A live viewer's window picking the stacking: as much as
+                // either stacking draws (see `STACK_MOST`; the screens
+                // are drawn smaller than that only by the read-back).
+                if let Some(most) = stack_most() {
+                    let dpi = ctx.state.ds_published[0].lock().unwrap().as_ref().map_or(1.0, |p| p.scale);
+                    let most = ((most * dpi - 0.001).ceil() as u8).clamp(1, 16);
+                    needed = needed.max(most);
+                }
                 // Each console to its own screens: the main one to the
                 // main view, the inset's to the inset (below).
                 renderer.scale = renderer.scale.min(needed);
@@ -1456,20 +1502,20 @@ mod tests {
             gap: 8,
             ..Default::default()
         };
-        assert_eq!(pick_joint_view(V::StackVertically, d, (1920.0, 1080.0)), V::StackHorizontally);
-        assert_eq!(pick_joint_view(V::StackHorizontally, d, (1080.0, 1920.0)), V::StackVertically);
+        assert_eq!(pick_joint_view(V::StackVertically, d, (1920.0, 1080.0), &std::cell::Cell::new(0.0)), V::StackHorizontally);
+        assert_eq!(pick_joint_view(V::StackHorizontally, d, (1080.0, 1920.0), &std::cell::Cell::new(0.0)), V::StackVertically);
         // Horizontal and Vertical follow the window too.
         for layout in [ds_layout::LayoutType::Horizontal, ds_layout::LayoutType::Vertical] {
             let d = crate::config::DsDisplay { layout, ..d };
-            assert_eq!(pick_joint_view(V::StackVertically, d, (1920.0, 1080.0)), V::StackHorizontally);
-            assert_eq!(pick_joint_view(V::StackHorizontally, d, (1080.0, 1920.0)), V::StackVertically);
+            assert_eq!(pick_joint_view(V::StackVertically, d, (1920.0, 1080.0), &std::cell::Cell::new(0.0)), V::StackHorizontally);
+            assert_eq!(pick_joint_view(V::StackHorizontally, d, (1080.0, 1920.0), &std::cell::Cell::new(0.0)), V::StackVertically);
         }
         // Custom keeps its places: the view as it was.
         let custom = crate::config::DsDisplay {
             layout: ds_layout::LayoutType::Custom,
             ..d
         };
-        assert_eq!(pick_joint_view(V::StackHorizontally, custom, (1080.0, 1920.0)), V::StackHorizontally);
+        assert_eq!(pick_joint_view(V::StackHorizontally, custom, (1080.0, 1920.0), &std::cell::Cell::new(0.0)), V::StackHorizontally);
     }
 
     /// The POV labels name the players where the joint layout puts
