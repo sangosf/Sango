@@ -1702,7 +1702,17 @@ pub fn detail_popover_with_issue<'a, M: 'a>(
     if description.is_none() && image_handle.is_none() && issue.is_none() {
         return inner;
     }
-    let mut tip = column![].spacing(6);
+    // Every line and gap a whole number of screen pixels, so each line
+    // sits the same fraction of a pixel from the flyout's corner. At 125%
+    // a caption line (11 x 1.3) and a 6 gap are 17.875 and 7.5 screen
+    // pixels: each line landed on its own fraction, and the ones near a
+    // half rounded up or down as the pointer moved (a line jiggling).
+    let whole = |v: f32| {
+        let scale = crate::widgets::pixel_scale();
+        (v * scale).round().max(1.0) / scale
+    };
+    let line = |s: String| text(s).size(TEXT_CAPTION).line_height(iced::Pixels(whole(TEXT_CAPTION * 1.3)));
+    let mut tip = column![].spacing(whole(6.0));
     if let Some((w, h, h_handle)) = image_handle {
         tip = tip.push(
             Image::new(h_handle)
@@ -1716,21 +1726,21 @@ pub fn detail_popover_with_issue<'a, M: 'a>(
         // One text widget per line: a single widget can swallow the
         // newlines depending on shaping, and a description's line
         // breaks are authored.
-        for line in desc.lines() {
-            tip = tip.push(text(line.to_string()).size(TEXT_CAPTION));
+        for line_text in desc.lines() {
+            tip = tip.push(line(line_text.to_string()));
         }
     }
     if let Some(issue) = issue {
         // Callers join distinct legality findings with newlines. Give each
         // finding its own dot, then wrap only that finding's text beneath it.
         for issue in issue.lines() {
-            let mut warning = column![].spacing(2);
-            for line in wrap_issue_line(issue) {
-                warning = warning.push(text(line).size(TEXT_CAPTION));
+            let mut warning = column![].spacing(whole(2.0));
+            for wrapped in wrap_issue_line(issue) {
+                warning = warning.push(line(wrapped));
             }
             tip = tip.push(
                 row![crate::widgets::error_dot::<M>(), warning]
-                    .spacing(6)
+                    .spacing(whole(6.0))
                     .align_y(Alignment::Start),
             );
         }
