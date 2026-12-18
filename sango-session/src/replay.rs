@@ -290,6 +290,7 @@ impl ReplaySession {
         let perspective = Perspective {
             shown_seat: shown_seat.clone(),
             displayed: Arc::new(AtomicUsize::new(local_player)),
+            published_seat: Arc::new(AtomicUsize::new(local_player)),
             idle_hidden: is_live,
             rendering: Default::default(),
             surfaces: surfaces.clone(),
@@ -812,6 +813,7 @@ impl ReplaySession {
         Perspective {
             shown_seat: Arc::new(AtomicUsize::new(snap.local_player)),
             displayed: self.perspective.displayed.clone(),
+            published_seat: self.perspective.published_seat.clone(),
             idle_hidden: self.perspective.idle_hidden,
             rendering: self.perspective.rendering.clone(),
             surfaces: self.surfaces.clone(),
@@ -938,6 +940,9 @@ struct Perspective {
     /// until the newly picked seat's display renderer has drawn (it
     /// takes a moment to start), so its native picture never shows.
     displayed: Arc<AtomicUsize>,
+    /// The seat the main screen was last published from: a swap shown
+    /// since (wherever `displayed` moved) is a change from it.
+    published_seat: Arc<AtomicUsize>,
     /// A live match being watched: a seat on screen neither as the main
     /// picture nor the opponent view isn't drawn (its display renderer
     /// kept, idle), so a high resolution costs one seat's drawing, not
@@ -978,6 +983,10 @@ impl Perspective {
     /// choice or the shown seat changed), the other seat native.
     fn publish_live(&self, pb: &mut sango_match::Replay) {
         let shown = self.settle_shown(pb);
+        // The main screen changed seats since the last publish (a swap
+        // shown, here or by the joining walk): the inset's last picture
+        // is the seat now up there, drawn at the inset's size.
+        let swapped = self.published_seat.swap(shown, Ordering::Relaxed) != shown;
         // Into buffers kept from the frames before: a display renderer's
         // frame is megabytes, too big to allocate every tick.
         let mut spare = self.spare.lock().unwrap();
@@ -998,7 +1007,11 @@ impl Perspective {
         // until then (just changed, or back from dark, whose last frame
         // may be minutes old) it keeps the picture it had.
         self.capture_shown.store(false, Ordering::Relaxed);
-        let other = if self.surfaces.pip_visible() && (pb.display_ready(1 - shown) || ended) {
+        // Its console, back to the inset's renderer after a swap, isn't
+        // settled for a few frames, but its last frame (the main screen's
+        // until now, at the main resolution) is the right console: up at
+        // once, then held until the inset's are ready.
+        let other = if self.surfaces.pip_visible() && (pb.display_ready(1 - shown) || ended || swapped) {
             pb.frame_scaled_shared(1 - shown, other_buf).filter(|(_, f)| !f.is_empty())
         } else {
             None
