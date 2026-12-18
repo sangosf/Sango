@@ -30,6 +30,15 @@
 //!         changes are written again. It then checks the package rebuilds
 //!         your edited ROMs, and says what it couldn't carry over.
 //!
+//!     sango_mod strip <folder> <clean.nds> [<clean.nds> ...]
+//!         Take the game's own bytes out of a package folder: every
+//!         `replace_file` from a file in the package becomes a BPS
+//!         `patch` against the clean ROM's copy, and every edit's
+//!         `original` becomes `original_sha256`. Give the clean ROM of
+//!         each version the package is for. `sango.toml` is written
+//!         again (its comments go) and the old files are left for you to
+//!         delete.
+//!
 //! Point Sango's "Mod list" setting at that folder (or its index.json,
 //! or the URL it's served from) and the packages show up in the Mod and
 //! Patch pickers.
@@ -49,7 +58,8 @@ fn pack(folder: &Path, out: Option<PathBuf>) -> Result<PathBuf, String> {
             Change::ReplaceFile {
                 from_package: Some(name),
                 ..
-            } => name,
+            }
+            | Change::ReplaceFile { patch: Some(name), .. } => name,
             Change::Bps { patch, .. } => patch,
             Change::AddFile { from_package, .. } | Change::AddOverlay { from_package, .. } => from_package,
             _ => continue,
@@ -120,6 +130,71 @@ fn extract(rom: &Path, region: &str, out: &Path) -> Result<(), String> {
     let data = cart.get(&region).ok_or_else(|| format!("the ROM has no {region}"))?;
     std::fs::write(out, data).map_err(|e| e.to_string())?;
     println!("wrote {} bytes of {region} to {}", data.len(), out.display());
+    Ok(())
+}
+
+fn strip(folder: &Path, roms: &[String]) -> Result<(), String> {
+    use sango_mods::RomTarget;
+    let toml_path = folder.join(sango_mods::manifest::FILE_NAME);
+    let raw = std::fs::read_to_string(&toml_path).map_err(|e| format!("{}: {e}", toml_path.display()))?;
+    let mut manifest = Manifest::parse(&raw).map_err(|e| e.to_string())?;
+    let mut carts: Vec<(RomTarget, sango_mods::Cart)> = Vec::new();
+    for rom in roms {
+        let raw = std::fs::read(rom).map_err(|e| format!("{rom}: {e}"))?;
+        let target = target_of(&raw);
+        carts.push((target, sango_mods::Cart::parse(raw).map_err(|e| format!("{rom}: {e}"))?));
+    }
+    let clean = |t: RomTarget| carts.iter().find(|(c, _)| *c == t).map(|(_, cart)| cart);
+    let mut changes = Vec::new();
+    for change in std::mem::take(&mut manifest.changes) {
+        let games: Vec<RomTarget> = change.games().map_or_else(|| manifest.games.clone(), <[_]>::to_vec);
+        match change {
+            Change::ReplaceFile { file, from_package: Some(path), games: filter, .. } => {
+                let region: sango_mods::Region = file.parse().map_err(|e: sango_mods::Error| e.to_string())?;
+                let new = std::fs::read(folder.join(&path)).map_err(|e| format!("{path}: {e}"))?;
+                // One patch per distinct clean copy.
+                let mut groups: Vec<(Vec<u8>, Vec<RomTarget>)> = Vec::new();
+                for g in &games {
+                    let cart = clean(*g).ok_or_else(|| format!("{file}: give the clean ROM for {g}"))?;
+                    let own = cart.get(&region).ok_or_else(|| format!("{g} has no {file}"))?.to_vec();
+                    match groups.iter_mut().find(|(o, _)| *o == own) {
+                        Some((_, list)) => list.push(*g),
+                        None => groups.push((own, vec![*g])),
+                    }
+                }
+                for (i, (own, list)) in groups.iter().enumerate() {
+                    let patch = sango_mods::bps_encode::encode(own, &new);
+                    let name = if groups.len() == 1 { format!("{path}.bps") } else { format!("{path}.{i}.bps") };
+                    let carried = sango_mods::bps_encode::new_bytes(&patch).map_err(|e| e.to_string())?;
+                    println!("{file} for {list:?}: {} bytes -> {name} ({} bytes, {carried} new)", new.len(), patch.len());
+                    std::fs::write(folder.join(&name), &patch).map_err(|e| format!("{name}: {e}"))?;
+                    changes.push(Change::ReplaceFile {
+                        file: file.clone(),
+                        from_rom: None,
+                        from_package: None,
+                        patch: Some(name),
+                        games: if groups.len() == 1 { filter.clone() } else { Some(list.clone()) },
+                    });
+                }
+            }
+            Change::Edit { file, offset, original: Some(original), original_sha256: None, bytes, games: filter } => {
+                let original = sango_mods::manifest::parse_hex(&original).map_err(|e| e.to_string())?;
+                changes.push(Change::Edit {
+                    file,
+                    offset,
+                    original: None,
+                    original_sha256: Some(sango_mods::index::sha256_hex(&original)),
+                    bytes,
+                    games: filter,
+                });
+            }
+            other => changes.push(other),
+        }
+    }
+    manifest.changes = changes;
+    manifest.validate().map_err(|e| e.to_string())?;
+    std::fs::write(&toml_path, manifest.to_toml().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    println!("wrote {}", toml_path.display());
     Ok(())
 }
 
@@ -266,8 +341,9 @@ fn main() {
         Some("apply") if args.len() >= 4 => apply(Path::new(&args[1]), Path::new(&args[2]), Path::new(&args[3]), &args[4..]),
         Some("files") if args.len() == 2 => files(Path::new(&args[1])),
         Some("diff") if args.len() >= 4 => diff(Path::new(&args[1]), &args[2..]),
+        Some("strip") if args.len() >= 3 => strip(Path::new(&args[1]), &args[2..]),
         Some("extract") if args.len() == 4 => extract(Path::new(&args[1]), &args[2], Path::new(&args[3])),
-        _ => Err("usage: sango_mod pack <folder> [out.sangomod] | index <folder> | apply <pkg> <rom> <out> [others] | files <rom.nds> | extract <rom.nds> <region> <out> | diff <folder> <clean.nds> <edited.nds> [...]".into()),
+        _ => Err("usage: sango_mod pack <folder> [out.sangomod] | index <folder> | apply <pkg> <rom> <out> [others] | files <rom.nds> | extract <rom.nds> <region> <out> | diff <folder> <clean.nds> <edited.nds> [...] | strip <folder> <clean.nds> [...]".into()),
     };
     if let Err(e) = result {
         eprintln!("{e}");

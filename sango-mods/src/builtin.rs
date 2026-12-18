@@ -33,6 +33,37 @@ file = "datbin/com/sound_data.sdat"
 from_rom = { games = ["CRRJ_01", "CRBJ_01"], file = "datbin/com/sound_data.sdat" }
 "#;
 
+/// The Japanese Rev 1 Red Joker and Black Ace with the US release's
+/// sound archive, read from the same edition's US cart, as the package
+/// always did. It was a
+/// bundled package of the same name and version; built in now, it
+/// carries no game data either way.
+///
+/// Vanilla, like [`JP_SOUND`].
+pub const US_SOUND: &str = r#"
+format = 1
+kind = "patch"
+name = "rnr3_us_sound"
+version = "1.0.0"
+title = "US sounds"
+description = "Plays the US release's music, sound effects and voices in the Japanese Rev 1 games. Requires the matching US ROM."
+authors = ["Sango"]
+netplay = "vanilla"
+games = ["CRRJ_01", "CRBJ_01"]
+
+[[changes]]
+type = "replace_file"
+file = "datbin/com/sound_data.sdat"
+games = ["CRRJ_01"]
+from_rom = { games = ["CRRE_00"], file = "datbin/com/sound_data.sdat" }
+
+[[changes]]
+type = "replace_file"
+file = "datbin/com/sound_data.sdat"
+games = ["CRBJ_01"]
+from_rom = { games = ["CRBE_00"], file = "datbin/com/sound_data.sdat" }
+"#;
+
 /// Star Force 3's "Faster battle input" for single player: the battle pad
 /// feed (ov008 +0x3ac in every version) stores this frame's pad into the
 /// console's own slot before the slots feed the pad objects, so a local
@@ -183,7 +214,7 @@ unobtainable_cards = true
 "#;
 
 pub fn all() -> Vec<Package> {
-    [JP_SOUND, UNOBTAINABLE_CARDS]
+    [JP_SOUND, UNOBTAINABLE_CARDS, US_SOUND]
         .into_iter()
         .map(|raw| Package::new(Manifest::parse(raw).expect("built-in manifests are valid")))
         .collect()

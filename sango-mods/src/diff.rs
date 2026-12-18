@@ -4,9 +4,13 @@
 //!
 //! - a new file or overlay becomes `add_file` / `add_overlay`;
 //! - a region whose size changed, or with many bytes changed, becomes a
-//!   `replace_file` with the edited copy;
+//!   `replace_file` with a BPS `patch` from the clean copy to the edited
+//!   one, so only the new bytes go in the package;
 //! - a region with a few bytes changed becomes `edit`s, each checked
-//!   against the clean bytes first.
+//!   against a hash of the clean bytes first.
+//!
+//! Nothing of the game itself goes in: a new file is all new, and the
+//! rest is new bytes plus what the player's own cart provides.
 //!
 //! Several versions can go in one package: a file that comes out the same
 //! in every version is stored once and changed in all of them, the rest
@@ -100,12 +104,12 @@ fn find(pair: &Pair, report: &mut Report) -> Result<Vec<Found>, Error> {
             continue;
         }
         if a.len() != b.len() {
-            found.push(Found::Replace(region.clone(), b.to_vec()));
+            found.push(Found::Replace(region.clone(), crate::bps_encode::encode(a, b)));
             continue;
         }
         let changed: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect();
         if changed.len() > MAX_EDIT_BYTES || changed.len() * 2 > a.len() {
-            found.push(Found::Replace(region.clone(), b.to_vec()));
+            found.push(Found::Replace(region.clone(), crate::bps_encode::encode(a, b)));
             continue;
         }
         let mut runs: Vec<(usize, usize)> = Vec::new();
@@ -179,8 +183,8 @@ pub fn package(name: &str, pairs: &[Pair]) -> Result<(Package, Report), Error> {
                         edits.push(Change::Edit {
                             file: r.to_string(),
                             offset: *offset as u32,
-                            original: Some(hex(original)),
-                            original_sha256: None,
+                            original: None,
+                            original_sha256: Some(crate::index::sha256_hex(original)),
                             bytes: hex(bytes),
                             games: (games.len() > 1).then(|| vec![*t]),
                         });
@@ -201,7 +205,10 @@ pub fn package(name: &str, pairs: &[Pair]) -> Result<(Package, Report), Error> {
             };
         for (filter, data, entry, version) in groups {
             let filter = filter.filter(|_| games.len() > 1);
-            let path = package_path(&region, version.filter(|_| games.len() > 1));
+            let mut path = package_path(&region, version.filter(|_| games.len() > 1));
+            if kind == 1 {
+                path.push_str(".bps");
+            }
             files.insert(path.clone(), data.clone());
             match (kind, &region) {
                 (0, Region::Overlay(id)) => {
@@ -225,7 +232,8 @@ pub fn package(name: &str, pairs: &[Pair]) -> Result<(Package, Report), Error> {
                 _ => replaces.push(Change::ReplaceFile {
                     file: region.to_string(),
                     from_rom: None,
-                    from_package: Some(path),
+                    from_package: None,
+                    patch: Some(path),
                     games: filter,
                 }),
             }

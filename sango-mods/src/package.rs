@@ -47,7 +47,7 @@ fn wanted_files(manifest: &Manifest) -> Vec<&str> {
         .changes
         .iter()
         .filter_map(|c| match c {
-            Change::ReplaceFile { from_package, .. } => from_package.as_deref(),
+            Change::ReplaceFile { from_package, patch, .. } => from_package.as_deref().or(patch.as_deref()),
             Change::Bps { patch, .. } => Some(patch.as_str()),
             Change::AddFile { from_package, .. } | Change::AddOverlay { from_package, .. } => {
                 Some(from_package.as_str())

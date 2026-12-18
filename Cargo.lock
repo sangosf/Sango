@@ -5568,6 +5568,7 @@ name = "sango-mods"
 version = "0.1.0"
 dependencies = [
  "bps",
+ "crc32fast",
  "semver",
  "serde",
  "serde_json",

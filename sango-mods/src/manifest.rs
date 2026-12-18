@@ -485,6 +485,11 @@ pub enum Change {
         /// A file inside the package.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from_package: Option<String>,
+        /// A BPS patch inside the package that turns the game's own copy
+        /// of the region (from the clean cart) into the new one, so the
+        /// package carries only the bytes that are new.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        patch: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         games: Option<Vec<RomTarget>>,
     },
@@ -622,18 +627,19 @@ impl Manifest {
                     file,
                     from_rom,
                     from_package,
+                    patch,
                     ..
                 } => {
                     file.parse::<Region>()?;
-                    match (from_rom, from_package) {
-                        (Some(from), None) => {
+                    match (from_rom, from_package, patch) {
+                        (Some(from), None, None) => {
                             from.file.parse::<Region>()?;
                             if from.games.is_empty() {
                                 return bad(format!("{file}: from_rom names no games"));
                             }
                         }
-                        (None, Some(_)) => {}
-                        _ => return bad(format!("{file}: give exactly one of from_rom and from_package")),
+                        (None, Some(_), None) | (None, None, Some(_)) => {}
+                        _ => return bad(format!("{file}: give exactly one of from_rom, from_package and patch")),
                     }
                 }
                 Change::Edit {

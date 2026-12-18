@@ -13,6 +13,7 @@
 //! the rules and [`apply::build`] for the load.
 
 pub mod apply;
+pub mod bps_encode;
 pub mod builtin;
 pub mod diff;
 pub mod footprint;

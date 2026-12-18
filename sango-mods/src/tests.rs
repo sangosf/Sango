@@ -449,6 +449,9 @@ fn built_ins_parse() {
     let cards = &all[1].manifest;
     assert_eq!(cards.name, "sf3_unobtainable_cards");
     assert!(cards.editor.unobtainable_cards && !cards.changes_rom());
+    let us = &all[2].manifest;
+    assert_eq!((us.name.as_str(), us.version.to_string().as_str()), ("rnr3_us_sound", "1.0.0"), "the bundled package's name and version");
+    assert_eq!(us.netplay, Netplay::Vanilla);
 }
 
 /// The real thing, when `SANGO_TEST_ROMS` names a folder holding the

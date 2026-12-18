@@ -100,8 +100,12 @@ pub fn build(
 ) -> Result<Built, Error> {
     let stack = order(stack)?;
     let mut sources: HashMap<RomTarget, Option<Cart>> = HashMap::new();
-    // The game's own cart, what a replacement is compared with.
-    let pristine = if stack.len() > 1 { Some(Cart::parse(clean.clone())?) } else { None };
+    // The game's own cart, what a replacement is compared with and what a
+    // replacement's patch applies to.
+    let patches = stack.iter().any(|p| {
+        p.manifest.changes.iter().any(|c| matches!(c, Change::ReplaceFile { patch: Some(_), .. }))
+    });
+    let pristine = if stack.len() > 1 || patches { Some(Cart::parse(clean.clone())?) } else { None };
     let mut rom = clean;
     let mut touched: Vec<(String, Vec<Touch>)> = Vec::new();
     // The cart before the first Patch: what Patch edits check against.
@@ -273,6 +277,7 @@ fn apply_one(
                 file,
                 from_rom,
                 from_package,
+                patch,
                 ..
             } => {
                 let region: Region = file.parse()?;
@@ -280,7 +285,7 @@ fn apply_one(
                     .get(&region)
                     .ok_or_else(|| Error::NoSuchRegion(region.clone()))?
                     .len();
-                let data = match (from_rom, from_package) {
+                let data = match (from_rom, from_package.as_ref().or(patch.as_ref())) {
                     (Some(from), _) => {
                         let from_region: Region = from.file.parse()?;
                         let mut found = None;
@@ -298,14 +303,24 @@ fn apply_one(
                             games: from.games.iter().map(|g| g.to_string()).collect::<Vec<_>>().join(", "),
                         })?
                     }
-                    (None, Some(path)) => package
-                        .files
-                        .get(path)
-                        .ok_or_else(|| Error::MissingPackageFile {
+                    (None, Some(path)) => {
+                        let raw = package.files.get(path).ok_or_else(|| Error::MissingPackageFile {
                             package: label.clone(),
                             file: path.clone(),
-                        })?
-                        .clone(),
+                        })?;
+                        if patch.is_some() {
+                            let own = pristine
+                                .as_ref()
+                                .and_then(|p| p.get(&region))
+                                .ok_or_else(|| Error::NoSuchRegion(region.clone()))?;
+                            bps::Patch::decode(raw)
+                                .map_err(|e| Error::Bps(label.clone(), e.to_string()))?
+                                .apply(own)
+                                .map_err(|e| Error::Bps(label.clone(), format!("{file}: {e}")))?
+                        } else {
+                            raw.clone()
+                        }
+                    }
                     (None, None) => unreachable!("validated"),
                 };
                 let mut data = data;
