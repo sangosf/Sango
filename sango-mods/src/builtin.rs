@@ -34,8 +34,8 @@ from_rom = { games = ["CRRJ_01", "CRBJ_01"], file = "datbin/com/sound_data.sdat"
 "#;
 
 /// The Japanese Rev 1 Red Joker and Black Ace with the US release's
-/// sound archive, read from the same edition's US cart, as the package
-/// always did. It was a
+/// sound archive, read from either US cart: both carry the same
+/// sound_data.sdat, as both Japanese carts do. It was a
 /// bundled package of the same name and version; built in now, it
 /// carries no game data either way.
 ///
@@ -46,7 +46,7 @@ kind = "patch"
 name = "rnr3_us_sound"
 version = "1.0.0"
 title = "US sounds"
-description = "Plays the US release's music, sound effects and voices in the Japanese Rev 1 games. Requires the matching US ROM."
+description = "Plays the US release's music, sound effects and voices in the Japanese Rev 1 games. Needs either US ROM (Red Joker or Black Ace) imported."
 authors = ["Sango"]
 netplay = "vanilla"
 games = ["CRRJ_01", "CRBJ_01"]
@@ -54,14 +54,7 @@ games = ["CRRJ_01", "CRBJ_01"]
 [[changes]]
 type = "replace_file"
 file = "datbin/com/sound_data.sdat"
-games = ["CRRJ_01"]
-from_rom = { games = ["CRRE_00"], file = "datbin/com/sound_data.sdat" }
-
-[[changes]]
-type = "replace_file"
-file = "datbin/com/sound_data.sdat"
-games = ["CRBJ_01"]
-from_rom = { games = ["CRBE_00"], file = "datbin/com/sound_data.sdat" }
+from_rom = { games = ["CRRE_00", "CRBE_00"], file = "datbin/com/sound_data.sdat" }
 "#;
 
 /// Star Force 3's "Faster battle input" for single player: the battle pad
