@@ -199,7 +199,7 @@ pub struct ReplaysState {
     pub export_closed: std::collections::HashSet<ExportSection>,
     pub export_custom_size: Option<(String, String)>,
     /// The "Skip Custom Screen" times as typed, once one is edited.
-    pub export_skip_fields: Option<[String; 2]>,
+    pub export_skip_fields: Option<[String; 3]>,
     /// What the last "Match the replay viewer" couldn't carry into the
     /// export's layout, said under its button until the layout changes.
     pub export_viewer_gaps: Vec<crate::config::ViewerGap>,

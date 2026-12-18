@@ -863,6 +863,14 @@ pub struct SkipCustomScreen {
     pub delay: f32,
     /// "Time left before Round start", in seconds.
     pub lead: f32,
+    /// "Delay before first cut": the same for a round's first Custom
+    /// Screen, which opens while the white transition into the round
+    /// may still be playing.
+    pub first_delay: f32,
+    /// "Wait for "OK" sound": the cut ends when the shown player presses
+    /// OK, keeps the OK sound, and cuts again (if there is still time) to
+    /// `lead` before the turn starts.
+    pub wait_ok: bool,
 }
 
 impl Default for SkipCustomScreen {
@@ -871,6 +879,8 @@ impl Default for SkipCustomScreen {
             on: false,
             delay: 1.0,
             lead: 1.0,
+            first_delay: 2.0,
+            wait_ok: false,
         }
     }
 }
@@ -879,21 +889,33 @@ impl SkipCustomScreen {
     /// The longest either time may be, in seconds.
     pub const MAX_SECONDS: f32 = 30.0;
 
-    /// The tick spans to cut out of a recording whose Custom Screens
-    /// stood open over `custom` (`[start, end)` ticks), at the DS's
-    /// frame rate; none with the option off.
-    pub fn cuts(&self, custom: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    /// How long the OK sound is kept after the shown player presses OK
+    /// ("Wait for "OK" sound"), in ticks: the sound effect's length.
+    pub const OK_SOUND_TICKS: u32 = 45;
+
+    /// The spans to cut out of a recording whose Custom Screens stood
+    /// open over `custom` (`[start, end)` ticks) and whose rounds start
+    /// at `round_starts`, at the DS's frame rate: each Custom Screen's
+    /// `(start, from, to)`, cut over `[from, to)` (from its delay, a
+    /// round's first one from the first delay); none with the option
+    /// off.
+    pub fn cuts(&self, custom: &[(u32, u32)], round_starts: &[u32]) -> Vec<(u32, u32, u32)> {
         if !self.on {
             return Vec::new();
         }
         const DS_FPS: f32 = 59.8261;
         let ticks = |s: f32| (s.clamp(0.0, Self::MAX_SECONDS) * DS_FPS).round() as u32;
-        let (delay, lead) = (ticks(self.delay), ticks(self.lead));
+        let (delay, first_delay, lead) = (ticks(self.delay), ticks(self.first_delay), ticks(self.lead));
+        let mut previous: Option<u32> = None;
         custom
             .iter()
             .filter_map(|&(start, end)| {
+                // A round's first: no Custom Screen since the round began.
+                let first = previous.is_none_or(|p| round_starts.iter().any(|&r| p < r && r <= start));
+                previous = Some(start);
+                let delay = if first { first_delay } else { delay };
                 let (from, to) = (start.saturating_add(delay), end.saturating_sub(lead));
-                (from < to).then_some((from, to))
+                (from < to).then_some((start, from, to))
             })
             .collect()
     }
@@ -1839,9 +1861,20 @@ mod tests {
     /// lead before it closes; one too short for both is left whole.
     #[test]
     fn skip_custom_screen_cuts_between_the_delay_and_the_lead() {
-        let skip = SkipCustomScreen { on: true, delay: 1.0, lead: 0.5 };
-        assert_eq!(skip.cuts(&[(100, 1000), (2000, 2080)]), vec![(160, 970)]);
-        assert!(SkipCustomScreen { on: false, ..skip }.cuts(&[(100, 1000)]).is_empty());
+        let skip = SkipCustomScreen {
+            on: true,
+            delay: 1.0,
+            lead: 0.5,
+            first_delay: 2.0,
+            wait_ok: false,
+        };
+        // The round's first one waits the first delay; a later round's
+        // first one too.
+        assert_eq!(
+            skip.cuts(&[(100, 1000), (1100, 2000), (2100, 2180), (5000, 6000)], &[0, 4000]),
+            vec![(100, 220, 970), (1100, 1160, 1970), (5000, 5120, 5970)]
+        );
+        assert!(SkipCustomScreen { on: false, ..skip }.cuts(&[(100, 1000)], &[0]).is_empty());
     }
 
     use super::*;
@@ -1938,7 +1971,7 @@ mod tests {
             "replay_export_input_players": [false, true],
             "replay_export_custom_speedup": true,
             "replay_export_no_battle_music": true,
-            "replay_export_skip_custom": { "on": true, "delay": 0.25, "lead": 2.5 },
+            "replay_export_skip_custom": { "on": true, "delay": 0.25, "lead": 2.5, "first_delay": 3.0, "wait_ok": true },
             "replay_export_pov": true,
             "replay_export_pads": [null, { "x": 0.25, "y": 0.75, "scale": 1.5 }],
             "replay_export_pov_place": { "x": 0.5, "y": 0.0, "scale": 1.0 },

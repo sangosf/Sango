@@ -481,7 +481,15 @@ impl App {
         // start rather than quietly leave them in.
         let cuts = if user_settings.skip_custom.on {
             match replays::load_match_stats(&self.config.cache_path(), &self.config.replays_path(), &replay_path) {
-                Some(stats) => user_settings.skip_custom.cuts(&stats.custom),
+                Some(stats) => {
+                    let starts: Vec<u32> = stats.rounds.iter().map(|r| r.start).collect();
+                    user_settings
+                        .skip_custom
+                        .cuts(&stats.custom, &starts)
+                        .into_iter()
+                        .map(|(open, from, to)| sango_replay_renderer::Cut { open, from, to })
+                        .collect()
+                }
                 None => return failed(replay_path, ExportError::NoAnalysis),
             }
         } else {
@@ -611,6 +619,8 @@ impl App {
             custom_screen_speedup: user_settings.custom_screen_speedup,
             keep_pitch: self.config.keep_audio_pitch,
             cuts,
+            ok_hold: (user_settings.skip_custom.on && user_settings.skip_custom.wait_ok)
+                .then_some(crate::config::SkipCustomScreen::OK_SOUND_TICKS),
         };
         iced::Task::stream(crate::replay_render::spawn(job, output_path, canceller)).map(move |event| {
             let replay = replay_path.clone();

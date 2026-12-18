@@ -97,6 +97,9 @@ pub struct CoreObs {
     /// screen open — the one reading a game may only know for its local
     /// side (bn1–3), hence the per-core shape.
     pub custom_self: bool,
+    /// This core's own player has pressed OK on the open custom screen
+    /// (Star Force); false where a game doesn't say.
+    pub custom_done_self: bool,
     /// This core's own player's gauge where the game has one it only
     /// knows for its local side (Star Force: the Noise Gauge, in tenths
     /// of a percent). For the spectating list, not the analysis.
@@ -281,6 +284,8 @@ impl<Core, F: FnMut(&mut Core) -> Option<CoreObs> + Clone + Send + 'static> Core
 pub struct BattleObs {
     pub units: [UnitObs; 2],
     pub custom: [bool; 2],
+    /// Each player's [`CoreObs::custom_done_self`].
+    pub custom_done: [bool; 2],
     /// Each player's [`CoreObs::gauge_self`].
     pub gauge: [Option<u16>; 2],
     /// [`CoreObs::custom_ready`], from player 0's core.
@@ -519,6 +524,7 @@ impl<Core> Telemetry<Core> {
                 // per-core custom answers pair up.
                 units: c0.units,
                 custom: [c0.custom_self, c1.custom_self],
+                custom_done: [c0.custom_done_self, c1.custom_done_self],
                 gauge: [c0.gauge_self, c1.gauge_self],
                 custom_ready: c0.custom_ready,
                 turn: c0.turn,

@@ -539,6 +539,12 @@ impl Playback {
         self.current_obs().map_or([false; 2], |obs| obs.custom)
     }
 
+    /// Who (P1, P2) had pressed OK on their open custom screen on the
+    /// current tick.
+    pub fn players_done_with_custom_screen(&mut self) -> [bool; 2] {
+        self.current_obs().map_or([false; 2], |obs| obs.custom_done)
+    }
+
     /// The Custom Gauge is full on the current tick (see
     /// [`CoreObs::custom_ready`](crate::telemetry::CoreObs::custom_ready)).
     pub fn custom_gauge_full(&mut self) -> bool {
@@ -840,6 +846,11 @@ impl Replay {
     /// Whose custom screen (P1, P2) was open on the current tick.
     pub fn players_in_custom_screen(&mut self) -> [bool; 2] {
         self.playback.lock().unwrap().players_in_custom_screen()
+    }
+
+    /// See [`Playback::players_done_with_custom_screen`].
+    pub fn players_done_with_custom_screen(&mut self) -> [bool; 2] {
+        self.playback.lock().unwrap().players_done_with_custom_screen()
     }
 
     /// See [`Playback::custom_gauge_full`].

@@ -439,6 +439,8 @@ impl sango_backend_melonds::GameSupport for Pvp {
                 Some(CoreObs {
                     units: [p0, p1],
                     custom_self: nds.read8(ram.battle + battle::CUSTOM) == CUSTOM_OPEN,
+                    custom_done_self: nds.read8(ram.battle + battle::CUSTOM) == CUSTOM_OPEN
+                        && crate::spectator::custom_ok_pressed(nds),
                     gauge_self: noise_of(nds),
                     custom_ready: custom_gauge_full(nds),
                     turn: nds.read8(ram.turn),

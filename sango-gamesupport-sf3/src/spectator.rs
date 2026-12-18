@@ -204,6 +204,15 @@ fn addrs_of(nds: &mut Nds) -> Option<&'static Addrs> {
     }
 }
 
+/// This console's player has pressed OK on the Custom Screen: the
+/// Custom Screen object's step 2 with sub-step 2 for a moment, then 7
+/// until it closes. Only meaningful while the Custom Screen is open.
+pub(crate) fn custom_ok_pressed(nds: &mut Nds) -> bool {
+    let Some(a) = addrs_of(nds) else { return false };
+    let step = nds.read8(a.custom + 0x04);
+    step == 7 || (step == 2 && nds.read8(a.custom + 0x05) == 2)
+}
+
 const FIGHTING: u8 = 1;
 /// The battle over (a player deleted): both consoles keep the battle's
 /// screens up for about 220 ticks, until the results, the touch screen's

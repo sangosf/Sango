@@ -609,6 +609,7 @@ mod tests {
                 UnitObs { hp: p1, max_hp: p1, hp_bug: 0, hp_bug_counter: 0, tile: (4, 2) },
             ],
             custom: [custom, custom],
+            custom_done: [false, false],
             gauge: [None, None],
             custom_ready: false,
             turn: 0,

@@ -481,11 +481,24 @@ pub struct Request<'a> {
     /// Speed that sound up keeping its pitch (time stretched) instead of
     /// an octave higher.
     pub keep_pitch: bool,
-    /// `[start, end)` tick spans left out of the video and its sound
-    /// ("Skip Custom Screen"): the round goes on through them (one
-    /// chapter), nothing of them is written, and the sound fades out
-    /// into each and back in after it so the cut doesn't click.
-    pub cuts: Vec<(u32, u32)>,
+    /// Stretches left out of the video and its sound ("Skip Custom
+    /// Screen"): the round goes on through them (one chapter), nothing
+    /// of them is written, and the sound fades out into each and back in
+    /// after it so the cut doesn't click.
+    pub cuts: Vec<Cut>,
+    /// "Wait for "OK" sound": a cut stops when the shown player presses
+    /// OK, this many ticks are kept (the sound), and it goes on after
+    /// them.
+    pub ok_hold: Option<u32>,
+}
+
+/// One Custom Screen's cut: `[from, to)`, the Custom Screen having
+/// opened at `open` (from when the shown player's OK counts).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Cut {
+    pub open: u32,
+    pub from: u32,
+    pub to: u32,
 }
 
 /// A sped-up stretch's state (see [`Request::custom_screen_speedup`]).
@@ -761,8 +774,11 @@ pub struct Render<W: Writer> {
     custom_screen_speedup: bool,
     fast: Fast,
     frame_size: (u32, u32),
-    /// [`Request::cuts`], sorted, and whether the last tick was in one.
-    cuts: Vec<(u32, u32)>,
+    /// [`Request::cuts`], sorted, each with the tick its shown player
+    /// pressed OK on (with [`Request::ok_hold`]), and whether the last
+    /// tick was in one.
+    cuts: Vec<(Cut, Option<u32>)>,
+    ok_hold: Option<u32>,
     in_cut: bool,
 
     scratch: Vec<i16>,
@@ -814,8 +830,10 @@ impl<W: Writer> Render<W> {
             custom_screen_speedup,
             keep_pitch,
             mut cuts,
+            ok_hold,
         } = request;
         cuts.sort_unstable();
+        let cuts = cuts.into_iter().map(|c| (c, None)).collect();
         canceller.check()?;
         let local_player = config.local_player;
         if local_player >= 2 {
@@ -1006,6 +1024,7 @@ impl<W: Writer> Render<W> {
             overlaid: Vec::new(),
             custom_screen_speedup,
             cuts,
+            ok_hold,
             in_cut: false,
             fast: Fast {
                 active: false,
@@ -1127,6 +1146,9 @@ impl<W: Writer> Render<W> {
         }
         // A cut ("Skip Custom Screen"): the round goes on, nothing of it
         // is written.
+        if self.ok_hold.is_some() {
+            self.note_ok(tick);
+        }
         let cut = should_write && self.cut_at(tick);
         let fade_in = std::mem::replace(&mut self.in_cut, cut) && !cut;
         let should_write = should_write && !cut;
@@ -1348,10 +1370,36 @@ impl<W: Writer> Render<W> {
         Ok(())
     }
 
-    /// Whether `tick` is in one of the [`Request::cuts`].
+    /// The Custom Screen `tick` falls in (from its opening to its cut's
+    /// end), if any.
+    fn cut_of(&self, tick: u32) -> Option<usize> {
+        let i = self.cuts.partition_point(|(c, _)| c.to <= tick);
+        self.cuts.get(i).is_some_and(|(c, _)| c.open <= tick).then_some(i)
+    }
+
+    /// With "Wait for "OK" sound": the tick the shown player is first
+    /// seen done with the Custom Screen `tick` falls in.
+    fn note_ok(&mut self, tick: u32) {
+        let Some(i) = self.cut_of(tick) else { return };
+        if self.cuts[i].1.is_none() && self.playback.players_done_with_custom_screen()[self.first_seat] {
+            self.cuts[i].1 = Some(tick);
+        }
+    }
+
+    /// Whether `tick` is cut: inside a cut, and with "Wait for "OK"
+    /// sound" not from the shown player's OK through its sound.
     fn cut_at(&self, tick: u32) -> bool {
-        let i = self.cuts.partition_point(|&(_, end)| end <= tick);
-        self.cuts.get(i).is_some_and(|&(start, _)| start <= tick)
+        let Some(i) = self.cut_of(tick) else { return false };
+        let (c, ok) = self.cuts[i];
+        if tick < c.from {
+            return false;
+        }
+        match (self.ok_hold, ok) {
+            (None, _) => true,
+            // Still choosing: cut until the OK.
+            (Some(_), None) => true,
+            (Some(hold), Some(ok)) => tick < ok || tick >= ok.saturating_add(hold),
+        }
     }
 
     fn close_chapter(&mut self, (round, start): (usize, u64)) {

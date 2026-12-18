@@ -108,9 +108,11 @@ pub enum ExportMessage {
     FitSize,
     /// "Skip Custom Screen" ticked or not.
     SetSkipCustom(bool),
-    /// Its "Delay before cut" (`false`) or "Time left before Round start"
-    /// (`true`) field, as typed (seconds).
-    SkipTimeInput(bool, String),
+    /// One of its time fields ([`SKIP_DELAY`], [`SKIP_LEAD`],
+    /// [`SKIP_FIRST_DELAY`]), as typed (seconds).
+    SkipTimeInput(usize, String),
+    /// Its "Wait for "OK" sound" ticked or not.
+    SetSkipWaitOk(bool),
     /// The custom video size's width (`false`) or height (`true`) field.
     CustomSizeInput(bool, String),
     /// The export's 3D renderer and its options.
@@ -439,7 +441,11 @@ impl ReplaysState {
                 self.export_settings.skip_custom.on = on;
                 Some(Effect::PersistExportSkipCustom(self.export_settings.skip_custom))
             }
-            ExportMessage::SkipTimeInput(lead, typed) => {
+            ExportMessage::SetSkipWaitOk(on) => {
+                self.export_settings.skip_custom.wait_ok = on;
+                Some(Effect::PersistExportSkipCustom(self.export_settings.skip_custom))
+            }
+            ExportMessage::SkipTimeInput(field, typed) => {
                 // Digits and one decimal point; a comma is taken as one.
                 let mut point = false;
                 let typed: String = typed
@@ -449,14 +455,16 @@ impl ReplaysState {
                     .take(6)
                     .collect();
                 let fields = self.export_skip_fields.get_or_insert_with(|| skip_fields(self.export_settings.skip_custom));
-                fields[lead as usize] = typed.clone();
+                if let Some(f) = fields.get_mut(field) {
+                    *f = typed.clone();
+                }
                 // Applied once it is a usable number of seconds.
                 let seconds = typed.parse::<f32>().ok().filter(|v| (0.0..=crate::config::SkipCustomScreen::MAX_SECONDS).contains(v))?;
                 let skip = &mut self.export_settings.skip_custom;
-                if lead {
-                    skip.lead = seconds;
-                } else {
-                    skip.delay = seconds;
+                match field {
+                    SKIP_DELAY => skip.delay = seconds,
+                    SKIP_LEAD => skip.lead = seconds,
+                    _ => skip.first_delay = seconds,
                 }
                 Some(Effect::PersistExportSkipCustom(*skip))
             }
@@ -1258,15 +1266,20 @@ pub(super) fn audio_row<'a>(
 }
 
 /// The "Skip Custom Screen" times as their fields show them.
-pub(super) fn skip_fields(skip: crate::config::SkipCustomScreen) -> [String; 2] {
-    [skip.delay, skip.lead].map(|v| format!("{}", (v * 100.0).round() / 100.0))
+/// The "Skip Custom Screen" time fields, by index.
+pub const SKIP_DELAY: usize = 0;
+pub const SKIP_LEAD: usize = 1;
+pub const SKIP_FIRST_DELAY: usize = 2;
+
+pub(super) fn skip_fields(skip: crate::config::SkipCustomScreen) -> [String; 3] {
+    [skip.delay, skip.lead, skip.first_delay].map(|v| format!("{}", (v * 100.0).round() / 100.0))
 }
 
 /// "Skip Custom Screen", and under it while it is ticked its two times.
 pub(super) fn skip_custom_rows<'a>(
     lang: &'a LanguageIdentifier,
     skip: crate::config::SkipCustomScreen,
-    typed: Option<&'a [String; 2]>,
+    typed: Option<&'a [String; 3]>,
 ) -> Element<'a, Message> {
     let mut col = column![iced::widget::checkbox(skip.on)
         .label(t!(lang, "replays-export-skip-custom"))
@@ -1278,16 +1291,17 @@ pub(super) fn skip_custom_rows<'a>(
         return col.into();
     }
     let shown = typed.cloned().unwrap_or_else(|| skip_fields(skip));
-    for (lead, label) in [
-        (false, t!(lang, "replays-export-skip-delay")),
-        (true, t!(lang, "replays-export-skip-lead")),
+    for (field, label) in [
+        (SKIP_FIRST_DELAY, t!(lang, "replays-export-skip-first-delay")),
+        (SKIP_DELAY, t!(lang, "replays-export-skip-delay")),
+        (SKIP_LEAD, t!(lang, "replays-export-skip-lead")),
     ] {
-        let value = shown[lead as usize].clone();
+        let value = shown[field].clone();
         let bad = value.parse::<f32>().ok().filter(|v| (0.0..=crate::config::SkipCustomScreen::MAX_SECONDS).contains(v)).is_none();
         let field = text_input("", &value)
             .size(TEXT_CAPTION)
             .width(Length::Fixed(64.0))
-            .on_input(move |s| Message::Export(ExportMessage::SkipTimeInput(lead, s)));
+            .on_input(move |s| Message::Export(ExportMessage::SkipTimeInput(field, s)));
         col = col.push(form_row(
             label,
             row![field, form_label(t!(lang, "replays-export-seconds"))]
@@ -1306,8 +1320,19 @@ pub(super) fn skip_custom_rows<'a>(
             );
         }
     }
-    col.push(text(t!(lang, "replays-export-skip-hint")).size(TEXT_CAPTION).style(widgets::muted_text_style))
-        .into()
+    col = col.push(
+        iced::widget::checkbox(skip.wait_ok)
+            .label(t!(lang, "replays-export-skip-wait-ok"))
+            .text_size(TEXT_CAPTION)
+            .style(widgets::chunky_checkbox)
+            .on_toggle(|b| Message::Export(ExportMessage::SetSkipWaitOk(b))),
+    );
+    let hint = if skip.wait_ok {
+        t!(lang, "replays-export-skip-hint-ok")
+    } else {
+        t!(lang, "replays-export-skip-hint")
+    };
+    col.push(text(hint).size(TEXT_CAPTION).style(widgets::muted_text_style)).into()
 }
 
 /// The sides a custom video size may have: x264's own ceiling for a

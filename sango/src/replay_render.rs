@@ -48,7 +48,9 @@ pub struct Job {
     pub custom_screen_speedup: bool,
     pub keep_pitch: bool,
     /// Tick spans left out of the video ("Skip Custom Screen").
-    pub cuts: Vec<(u32, u32)>,
+    pub cuts: Vec<sango_replay_renderer::Cut>,
+    /// Wait for the shown player's OK, keeping this many ticks of it.
+    pub ok_hold: Option<u32>,
 }
 
 /// Why a spawned render wrote no file.
@@ -144,6 +146,7 @@ pub fn spawn(
                 custom_screen_speedup,
                 keep_pitch,
                 cuts,
+                ok_hold,
             } = job;
             let request = Request {
                 backend: engine.backend,
@@ -163,6 +166,7 @@ pub fn spawn(
                 custom_screen_speedup,
                 keep_pitch,
                 cuts,
+                ok_hold,
             };
             // Below the app's own threads, so a render left running when
             // a match starts can't make its ticks late.
