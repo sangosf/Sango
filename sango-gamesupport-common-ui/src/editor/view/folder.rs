@@ -901,8 +901,8 @@ pub fn render_folder_edit<'a>(
                 .filter(blocks_adding)
                 .collect()
         } else {
-            // Every limit keeps the card out; only its own limits and a
-            // package's card type gray it, not a Mega or Giga total.
+            // Every limit keeps the card out; only its own limits gray
+            // it, not a Mega, Giga or package card type total.
             usage.chip_issues(loaded.assets.as_ref(), id, &limits, 1)
         };
         let addable = !full && issues.is_empty();
@@ -1591,16 +1591,17 @@ pub fn icon_cell<M: 'static>(loaded: &OpenSave, handle: Option<iced_image::Handl
 }
 
 /// Whether an issue one more copy of a card would have grays its library
-/// row out: the card's own copy limit or legality, or a package card
-/// type's folder limit (owner, 2026-12-11), not a Mega or Giga total
-/// (owner, 2026-12-05). Every issue keeps the card from being added
-/// (owner, 2026-12-14): a Mega or Giga at its limit stays in its colors,
-/// its tooltip saying why, as with a full folder.
+/// row out: the card's own copy limit or legality, not a Mega, Giga
+/// (owner, 2026-12-05) or package card type total (owner, 2026-12-18:
+/// a card of such a type grays at its own limit, not when the folder holds
+/// the type's limit). Every issue keeps the card from being added
+/// (owner, 2026-12-14): a card whose class is at its limit stays in its
+/// colors, its tooltip saying why, as with a full folder.
 fn blocks_adding(kind: &crate::build::BuildViolationKind) -> bool {
     use crate::build::BuildViolationKind as K;
     match kind {
-        K::ChipIllegalForGame | K::TooManyCopiesOfChip { .. } | K::TooManyCustomCards { .. } => true,
-        K::TooManyMegaChips { .. } | K::TooManyGigaChips { .. } => false,
+        K::ChipIllegalForGame | K::TooManyCopiesOfChip { .. } => true,
+        K::TooManyMegaChips { .. } | K::TooManyGigaChips { .. } | K::TooManyCustomCards { .. } => false,
     }
 }
 

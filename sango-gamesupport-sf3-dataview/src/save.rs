@@ -3412,8 +3412,10 @@ impl save::NaviView for NaviView<'_> {
                 sango_gamesupport_common_dataview::rom::ChipClass::Mega
                 | sango_gamesupport_common_dataview::rom::ChipClass::Giga => 1,
                 sango_gamesupport_common_dataview::rom::ChipClass::Custom => {
+                    // Never past the type's folder limit: one card that
+                    // fills it is at its own limit too.
                     match card.card_type() {
-                        Some(t) if t.copies => t.copy_limit.unwrap_or(5),
+                        Some(t) if t.copies => t.copy_limit.unwrap_or(5).min(t.folder_limit.unwrap_or(usize::MAX)),
                         _ => 1,
                     }
                 }
