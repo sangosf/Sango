@@ -216,3 +216,22 @@ cargo run -q -p sango-mods --example sango_mod -- apply my_patch-1.0.0.sangomod 
 `index` writes `index.json`, the mod list, describing every package under that folder with its size and hash. Then press **Reload** on the Patches tab (or Settings → Mods and Patches). Your patch shows on the Patches tab and in the Play tab's Patch dropdown for the versions it supports.
 
 A `.sangomod` dropped into `%APPDATA%\Sango\mods` loads even without an index entry. To share a list, put the folder anywhere (or on a web server) and set **Mod list** in Settings to its path or URL.
+
+### 7. Publish it on Sango's mod list
+
+Every copy of Sango reads Sango's main mod list, so a package listed there is available to every player. You host the package and your own list. The main list only points at your list, so you can publish new versions without asking us.
+
+1. Make a folder on any website you control, for example `https://example.com/sango/`. Put your `.sangomod` files in it, and run `sango_mod index` on that folder to write its `index.json`. That `index.json` lists every version, with each file's size and hash. Upload it with the packages.
+2. Ask us to add your package. We add one line to the main list that hands your package name to your list's address:
+
+   ```json
+   "sources": { "my_patch": "https://example.com/sango/index.json" }
+   ```
+
+3. From then on you publish by uploading files: a new version is a new `.sangomod` plus a fresh `index.json`. Players see it within 15 minutes, and opponents and replays download it when they need it.
+
+The rules:
+
+- Your list can only publish the package name we gave you. Any other name on it is ignored, so a new package needs a new entry from us.
+- A published version never changes. Sango remembers each version's hash the first time it sees it, and refuses a different file under the same version. Fixing something always means a new version number.
+- Removing a version from your list stops new downloads, but players who already have it keep it, and their replays keep playing.

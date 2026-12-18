@@ -51,6 +51,10 @@ pub struct Config {
     /// the local list in the data folder, a path to a list or its
     /// folder, or a URL.
     pub mod_list: String,
+    /// Sango's main mod list, read on top of `mod_list`: blank for
+    /// `mods::MAIN_LIST`, `off` for none (tests, local-only setups), or
+    /// another address (trying a list before it goes up).
+    pub main_mod_list: String,
 
     pub last_game: Option<(String, u8)>,
     /// Last selected game *family* (region-specific gamedb family string,
@@ -132,6 +136,7 @@ impl Default for Config {
             matchmaking_endpoint: default_matchmaking_endpoint(),
             spectate_endpoint: default_spectate_endpoint(),
             mod_list: String::new(),
+            main_mod_list: String::new(),
             last_game: None,
             last_family: None,
             last_save_per_family: std::collections::BTreeMap::new(),

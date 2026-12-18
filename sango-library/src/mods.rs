@@ -2,15 +2,20 @@
 //! packages exist, which a game can use, and applying a chosen stack to
 //! a clean ROM.
 //!
-//! Packages come from three places, first one wins on a name+version:
+//! Packages come from these places, first one wins on a name+version:
 //!
 //! 1. the built-ins, which carry no game data (whatever they need is
 //!    read from the player's other imported ROMs);
-//! 2. the mod list ([`Source`]): Tango's patch `index.json`, Sango's
-//!    way — a local file or folder, or a URL whose list and packages
-//!    are fetched into `<data>/mods/remote`;
-//! 3. any other `.sangomod` dropped into `<data>/mods`;
-//! 4. the packages that ship with the program (`Config::bundled_mods_dir`,
+//! 2. Sango's main mod list ([`MAIN_LIST`]), fetched into
+//!    `<data>/mods/sango`: mostly entries that hand a package to its
+//!    author's own list, so adding a package goes through us and its
+//!    versions don't (see `sango_mods::index`);
+//! 3. the player's mod list ([`Source`]): Tango's patch `index.json`,
+//!    Sango's way — a local file or folder, or a URL whose list and
+//!    packages are fetched into `<data>/mods/remote`;
+//! 4. any other `.sangomod` dropped into `<data>/mods`, which includes
+//!    a downloaded version its list no longer has;
+//! 5. the packages that ship with the program (`Config::bundled_mods_dir`,
 //!    the `mods` folder the installer puts beside the exe).
 //!
 //! [`scan`] reads them all into the process-wide catalog the pickers,
@@ -108,6 +113,46 @@ pub fn remote_dir(config: &Config) -> PathBuf {
     config.mods_path().join("remote")
 }
 
+/// Sango's main mod list, read by every install on top of the player's
+/// own (`Config::main_mod_list` overrides it). Unlisted until release
+/// day, when it moves to the public repo's site.
+pub const MAIN_LIST: &str = "https://sango.f-00.xyz/mods/index.json";
+
+/// A mod list fetched from the web, and the folder it's kept in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Remote {
+    pub url: String,
+    pub dir: PathBuf,
+}
+
+/// Every mod list read from the web: Sango's main one, then the
+/// player's when that is a URL.
+pub fn remotes(config: &Config) -> Vec<Remote> {
+    let mut out = Vec::new();
+    let main = config.main_mod_list.trim();
+    if !main.eq_ignore_ascii_case("off") {
+        out.push(Remote {
+            url: if main.is_empty() { MAIN_LIST.to_owned() } else { main.to_owned() },
+            dir: config.mods_path().join("sango"),
+        });
+    }
+    if let Source::Remote(url) = Source::from_setting(config) {
+        if out.iter().all(|r| r.url != url) {
+            out.push(Remote { url, dir: remote_dir(config) });
+        }
+    }
+    out
+}
+
+/// Each package version's hash the first time a list gave it, so an
+/// author can't swap a published version for a different file: two
+/// players with "the same" version would run different games.
+fn pins_path(config: &Config) -> PathBuf {
+    config.mods_path().join("pins.json")
+}
+
+type Pins = std::collections::BTreeMap<String, std::collections::BTreeMap<semver::Version, String>>;
+
 /// Everything [`scan`] reads, for the listing the rescan gates on.
 pub fn scan_roots(config: &Config) -> Vec<PathBuf> {
     let mut roots = vec![config.mods_path()];
@@ -174,72 +219,23 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
         }
     };
 
-    // The list, and where its packages are.
-    let (list_path, base) = match Source::from_setting(config) {
-        Source::Local(path) => {
-            let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
-            (path, base)
-        }
-        Source::Remote(_) => {
-            let dir = remote_dir(config);
-            (dir.join(sango_mods::index::FILE_NAME), dir)
-        }
-    };
-    if Source::from_setting(config) == Source::Local(config.mods_path().join(sango_mods::index::FILE_NAME))
-        && !storage.is_file(&list_path)
-    {
-        // The default local list: start one, so there's a file to add to.
-        let _ = storage.create_dir_all(&config.mods_path());
-        let _ = storage.write(&list_path, Index::default().to_json().as_bytes());
-    }
     let mut listed_files = std::collections::HashSet::new();
-    match crate::storage::read_opt(storage, &list_path) {
-        Ok(Some(raw)) => match Index::parse(&String::from_utf8_lossy(&raw)) {
-            Ok(index) => {
-                let remote = matches!(Source::from_setting(config), Source::Remote(_));
-                // Sango's own list in the mods folder follows its files: a
-                // package swapped in by hand under the same name and
-                // version (one a friend sent) is listed as it is now.
-                let own = list_path == config.mods_path().join(sango_mods::index::FILE_NAME);
-                let mut refreshed = index.clone();
-                let mut changed = false;
-                for (name, version, entry) in index.entries() {
-                    // A remote list's packages, and a local list's entries
-                    // at a full address, are kept as `<name>-<version>`.
-                    let file = if remote || entry.is_url() {
-                        base.join(format!("{name}-{version}.{}", sango_mods::package::EXTENSION))
-                    } else {
-                        base.join(&entry.path)
-                    };
-                    listed_files.insert(file.clone());
-                    match read_package(storage, &file, Some((name, version, entry))) {
-                        Ok(p) => push(&mut packages, p),
-                        // Only a file the list points at can be swapped by
-                        // hand; a package at a full address is the site's.
-                        Err(e) => match (own && !entry.is_url())
-                            .then(|| replaced_package(storage, &file, name, version, entry))
-                            .flatten()
-                        {
-                            Some((p, fresh)) => {
-                                log::info!("mods: {name} {version} was replaced; listing it as it is now");
-                                refreshed.insert(name.clone(), version.clone(), fresh);
-                                changed = true;
-                                push(&mut packages, p);
-                            }
-                            None => problems.push(e),
-                        },
-                    }
-                }
-                if changed {
-                    if let Err(e) = crate::storage::write_atomic(storage, &list_path, refreshed.to_json().as_bytes()) {
-                        problems.push(format!("{}: {e}", list_path.display()));
-                    }
-                }
-            }
-            Err(e) => problems.push(format!("{}: {e}", list_path.display())),
-        },
-        Ok(None) => problems.push(format!("{}: mod list not found", list_path.display())),
-        Err(e) => problems.push(format!("{}: {e}", list_path.display())),
+    // The lists fetched from the web, each kept with its packages.
+    for remote in remotes(config) {
+        let list_path = remote.dir.join(sango_mods::index::FILE_NAME);
+        // Not fetched yet (offline since install): nothing to say.
+        if storage.is_file(&list_path) {
+            read_list(storage, config, &list_path, &remote.dir, true, &mut packages, &mut problems, &mut listed_files);
+        }
+    }
+    if let Source::Local(list_path) = Source::from_setting(config) {
+        let base = list_path.parent().map(Path::to_path_buf).unwrap_or_default();
+        if list_path == config.mods_path().join(sango_mods::index::FILE_NAME) && !storage.is_file(&list_path) {
+            // The default local list: start one, so there's a file to add to.
+            let _ = storage.create_dir_all(&config.mods_path());
+            let _ = storage.write(&list_path, Index::default().to_json().as_bytes());
+        }
+        read_list(storage, config, &list_path, &base, false, &mut packages, &mut problems, &mut listed_files);
     }
 
     // Loose packages anywhere under the mods folder.
@@ -276,6 +272,80 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
     problems
 }
 
+/// Read one mod list's packages into `packages`. A remote list's
+/// packages, and a local list's entries at a full address, are kept in
+/// `base` as `<name>-<version>`.
+#[allow(clippy::too_many_arguments)]
+fn read_list(
+    storage: &dyn Storage,
+    config: &Config,
+    list_path: &Path,
+    base: &Path,
+    remote: bool,
+    packages: &mut Vec<Arc<Package>>,
+    problems: &mut Vec<String>,
+    listed_files: &mut std::collections::HashSet<PathBuf>,
+) {
+    let push = |packages: &mut Vec<Arc<Package>>, p: Package| {
+        let dup = packages
+            .iter()
+            .any(|q| q.manifest.name == p.manifest.name && q.manifest.version == p.manifest.version);
+        if !dup {
+            packages.push(Arc::new(p));
+        }
+    };
+    let raw = match crate::storage::read_opt(storage, list_path) {
+        Ok(Some(raw)) => raw,
+        Ok(None) => return problems.push(format!("{}: mod list not found", list_path.display())),
+        Err(e) => return problems.push(format!("{}: {e}", list_path.display())),
+    };
+    let index = match Index::parse(&String::from_utf8_lossy(&raw)) {
+        Ok(index) => index,
+        Err(e) => return problems.push(format!("{}: {e}", list_path.display())),
+    };
+    // Sango's own list in the mods folder follows its files: a package
+    // swapped in by hand under the same name and version (one a friend
+    // sent) is listed as it is now.
+    let own = list_path == config.mods_path().join(sango_mods::index::FILE_NAME);
+    let mut refreshed = index.clone();
+    let mut changed = false;
+    for (name, version, entry) in index.entries() {
+        let file = if remote || entry.is_url() {
+            base.join(format!("{name}-{version}.{}", sango_mods::package::EXTENSION))
+        } else {
+            base.join(&entry.path)
+        };
+        listed_files.insert(file.clone());
+        // A remote list names every package it has; only the ones
+        // fetched so far are here.
+        if remote && !storage.is_file(&file) {
+            continue;
+        }
+        match read_package(storage, &file, Some((name, version, entry))) {
+            Ok(p) => push(packages, p),
+            // Only a file the list points at can be swapped by hand; a
+            // package at a full address is the site's.
+            Err(e) => match (own && !entry.is_url())
+                .then(|| replaced_package(storage, &file, name, version, entry))
+                .flatten()
+            {
+                Some((p, fresh)) => {
+                    log::info!("mods: {name} {version} was replaced; listing it as it is now");
+                    refreshed.insert(name.clone(), version.clone(), fresh);
+                    changed = true;
+                    push(packages, p);
+                }
+                None => problems.push(e),
+            },
+        }
+    }
+    if changed {
+        if let Err(e) = crate::storage::write_atomic(storage, list_path, refreshed.to_json().as_bytes()) {
+            problems.push(format!("{}: {e}", list_path.display()));
+        }
+    }
+}
+
 /// Whether two reads of a package are the same package: manifest, files,
 /// texts and where it was read from.
 fn same_package(a: &Package, b: &Package) -> bool {
@@ -286,40 +356,63 @@ fn same_package(a: &Package, b: &Package) -> bool {
         && a.files == b.files
 }
 
-/// Bring a remote mod list up to date: the list (when it changed, by
-/// ETag) and every package it names that isn't here yet or no longer
-/// matches. Does nothing for a local list. Call [`scan`] after.
+/// Bring every web mod list up to date: each list and its authors'
+/// lists (when they changed, by ETag) and every package they name that
+/// isn't here yet. Call [`scan`] after.
 pub async fn fetch_remote(
     http: &dyn crate::http::Http,
     storage: &dyn Storage,
     config: &Config,
 ) -> Result<(), String> {
-    if !fetch_list(http, storage, config).await? {
-        return Ok(());
+    let mut errors = Vec::new();
+    for remote in remotes(config) {
+        let fetched = match fetch_one(http, storage, config, &remote).await {
+            Ok(()) => fetch_packages(http, storage, &remote).await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = fetched {
+            errors.push(e);
+        }
     }
-    let Source::Remote(url) = Source::from_setting(config) else {
-        return Ok(());
-    };
-    let dir = remote_dir(config);
-    let list_path = dir.join(sango_mods::index::FILE_NAME);
-    fetch_packages(http, storage, &url, &dir, &list_path).await
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
+    }
 }
 
-/// Bring a remote mod list itself up to date (by ETag), without its
-/// packages. `false` for a local list: nothing to fetch.
+/// Bring every web mod list itself up to date, without packages.
+/// `false` when there are none.
 pub async fn fetch_list(
     http: &dyn crate::http::Http,
     storage: &dyn Storage,
     config: &Config,
 ) -> Result<bool, String> {
-    let Source::Remote(url) = Source::from_setting(config) else {
-        return Ok(false);
-    };
-    let dir = remote_dir(config);
-    storage.create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let list_path = dir.join(sango_mods::index::FILE_NAME);
-    let etag_path = dir.join("index.etag");
-    let etag = if storage.is_file(&list_path) {
+    let remotes = remotes(config);
+    let mut errors = Vec::new();
+    for remote in &remotes {
+        if let Err(e) = fetch_one(http, storage, config, remote).await {
+            errors.push(e);
+        }
+    }
+    if errors.is_empty() {
+        Ok(!remotes.is_empty())
+    } else {
+        Err(errors.join("; "))
+    }
+}
+
+/// GET `url` into `path` unless it's unchanged since the copy there (by
+/// ETag, kept beside it as `<path>.etag`). The body must parse as a
+/// list; a bad one leaves the old copy.
+async fn fetch_cached(
+    http: &dyn crate::http::Http,
+    storage: &dyn Storage,
+    url: &str,
+    path: &Path,
+) -> Result<(), String> {
+    let etag_path = path.with_extension("etag");
+    let etag = if storage.is_file(path) {
         crate::storage::read_opt(storage, &etag_path)
             .ok()
             .flatten()
@@ -329,7 +422,7 @@ pub async fn fetch_list(
     };
     let fetched = http
         .get(crate::http::Request {
-            url: &url,
+            url,
             if_none_match: etag.as_deref(),
             max_len: Some(16 * 1024 * 1024),
             on_progress: None,
@@ -338,7 +431,10 @@ pub async fn fetch_list(
         .map_err(|e| format!("{url}: {e}"))?;
     if let crate::http::Fetch::Body { etag, body } = fetched {
         Index::parse(&String::from_utf8_lossy(&body)).map_err(|e| format!("{url}: {e}"))?;
-        crate::storage::write_atomic(storage, &list_path, &body).map_err(|e| e.to_string())?;
+        if let Some(dir) = path.parent() {
+            storage.create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        crate::storage::write_atomic(storage, path, &body).map_err(|e| e.to_string())?;
         match etag {
             Some(etag) => {
                 let _ = storage.write(&etag_path, etag.as_bytes());
@@ -348,22 +444,96 @@ pub async fn fetch_list(
             }
         }
     }
-    Ok(true)
+    Ok(())
 }
 
-/// Every package `list_path` names that isn't in `dir` yet or no longer
-/// matches the list.
-async fn fetch_packages(
+fn read_index(storage: &dyn Storage, path: &Path) -> Option<Index> {
+    let raw = crate::storage::read_opt(storage, path).ok().flatten()?;
+    Index::parse(&String::from_utf8_lossy(&raw)).ok()
+}
+
+/// One web list: the list as served (`list.json`), each author's list it
+/// names (`sources/<name>.json`, the last good copy when the author's
+/// site is down), merged into the `index.json` the scan and downloads
+/// read. A version whose hash differs from the one first seen is left
+/// out (see [`pins_path`]).
+async fn fetch_one(
     http: &dyn crate::http::Http,
     storage: &dyn Storage,
-    url: &str,
-    dir: &Path,
-    list_path: &Path,
+    config: &Config,
+    remote: &Remote,
 ) -> Result<(), String> {
-    let raw = storage.read(list_path).map_err(|e| e.to_string())?;
-    let index = Index::parse(&String::from_utf8_lossy(&raw)).map_err(|e| e.to_string())?;
+    storage.create_dir_all(&remote.dir).map_err(|e| e.to_string())?;
+    let list_path = remote.dir.join("list.json");
+    fetch_cached(http, storage, &remote.url, &list_path).await?;
+    let mut merged = read_index(storage, &list_path).ok_or_else(|| format!("{}: unreadable", list_path.display()))?;
+    let sources = std::mem::take(&mut merged.sources);
+    for (name, url) in &sources {
+        let path = remote.dir.join("sources").join(format!("{name}.json"));
+        if let Err(e) = fetch_cached(http, storage, url, &path).await {
+            log::warn!("mods: {name}'s list: {e}");
+        }
+        if let Some(author) = read_index(storage, &path) {
+            for skipped in merged.merge_source(name, url, &author) {
+                log::warn!("mods: {skipped}");
+            }
+        }
+    }
+
+    let pins_path = pins_path(config);
+    let mut pins: Pins = crate::storage::read_opt(storage, &pins_path)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_slice(&raw).ok())
+        .unwrap_or_default();
+    let mut pinned = false;
+    let mut swapped = Vec::new();
+    for (name, version, entry) in merged.entries() {
+        let Some(sha256) = &entry.sha256 else { continue };
+        match pins.entry(name.clone()).or_default().entry(version.clone()) {
+            std::collections::btree_map::Entry::Vacant(v) => {
+                v.insert(sha256.to_ascii_lowercase());
+                pinned = true;
+            }
+            std::collections::btree_map::Entry::Occupied(o) => {
+                if !o.get().eq_ignore_ascii_case(sha256) {
+                    swapped.push((name.clone(), version.clone()));
+                }
+            }
+        }
+    }
+    for (name, version) in swapped {
+        log::warn!("mods: {name} {version} was replaced by a different file under the same version; ignoring it");
+        if let Some(versions) = merged.packages.get_mut(&name) {
+            versions.remove(&version);
+            if versions.is_empty() {
+                merged.packages.remove(&name);
+            }
+        }
+    }
+    if pinned {
+        let raw = serde_json::to_vec_pretty(&pins).expect("pins serialize");
+        crate::storage::write_atomic(storage, &pins_path, &raw).map_err(|e| e.to_string())?;
+    }
+
+    let index_path = remote.dir.join(sango_mods::index::FILE_NAME);
+    let json = merged.to_json();
+    if crate::storage::read_opt(storage, &index_path).ok().flatten().as_deref() != Some(json.as_bytes()) {
+        crate::storage::write_atomic(storage, &index_path, json.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    // From before the list was kept as served.
+    let _ = storage.remove_file(&remote.dir.join("index.etag"));
+    Ok(())
+}
+
+/// Every package a web list names that isn't in its folder yet or no
+/// longer matches the list.
+async fn fetch_packages(http: &dyn crate::http::Http, storage: &dyn Storage, remote: &Remote) -> Result<(), String> {
+    let Some(index) = read_index(storage, &remote.dir.join(sango_mods::index::FILE_NAME)) else {
+        return Ok(());
+    };
     for (name, version, entry) in index.entries() {
-        let file = dir.join(format!("{name}-{version}.{}", sango_mods::package::EXTENSION));
+        let file = remote.dir.join(format!("{name}-{version}.{}", sango_mods::package::EXTENSION));
         let current = crate::storage::read_opt(storage, &file)
             .ok()
             .flatten()
@@ -371,7 +541,7 @@ async fn fetch_packages(
         if current {
             continue;
         }
-        let package_url = entry.package_url(url);
+        let package_url = entry.package_url(&remote.url);
         let body = match http
             .get(crate::http::Request {
                 url: &package_url,
@@ -724,6 +894,7 @@ mod tests {
         let storage = crate::test_support::Memory::default();
         let mut config = crate::config::Config::default();
         config.data_path = std::path::PathBuf::from("/data");
+        config.main_mod_list = "off".into();
 
         let pack = |name: &str| {
             let raw = format!(

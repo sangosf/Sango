@@ -1876,6 +1876,7 @@ mod tests {
             "spectate_noise_ranges": true,
             "spectate_public_shown": 1023,
             "mod_list": "",
+            "main_mod_list": "off",
             "enable_patch_autoupdate": false,
             "video_filter": "hq3x",
             "fractional_scaling": true,

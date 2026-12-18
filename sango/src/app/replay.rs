@@ -58,14 +58,11 @@ impl App {
     }
 
     /// The first Mod or Patch a replay needs that isn't here, when the
-    /// mod list is a URL to download it from. `None` when playback can
+    /// mod list on the web to download it from. `None` when playback can
     /// go ahead, or when there's nowhere to get it, which fails at
     /// playback as before.
     fn replay_missing_package(&self, path: &std::path::Path) -> Option<download::VersionKey> {
-        if !matches!(
-            crate::library::mods::Source::from_setting(&self.config),
-            crate::library::mods::Source::Remote(_)
-        ) {
+        if crate::library::mods::remotes(&self.config).is_empty() {
             return None;
         }
         // The replay scanner already parsed every metadata header, so

@@ -519,15 +519,10 @@ impl App {
         if self.auto_scan_targets() != (false, false) {
             subs.push(iced::time::every(std::time::Duration::from_secs(2)).map(|_| Message::AutoScan));
         }
-        // A URL mod list is looked at again every 15 minutes, so a
-        // package published meanwhile shows up without a restart.
-        if main_ready
-            && self.config.enable_patch_autoupdate
-            && matches!(
-                crate::library::mods::Source::from_setting(&self.config),
-                crate::library::mods::Source::Remote(_)
-            )
-        {
+        // The web mod lists (Sango's main one, the player's URL) are
+        // looked at again every 15 minutes, so a package published
+        // meanwhile shows up without a restart.
+        if main_ready && self.config.enable_patch_autoupdate && !crate::library::mods::remotes(&self.config).is_empty() {
             subs.push(iced::time::every(MOD_LIST_REFRESH).map(|_| Message::RefreshModList));
         }
         if anim::any_active() || waiting_pulse_on_screen || input_pane_on_screen {

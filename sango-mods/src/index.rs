@@ -29,6 +29,24 @@
 //! the package the list means. Otherwise `size` and `sha256` are what a
 //! client checks a package against; a list written by hand for local use
 //! may leave them out.
+//!
+//! A list may also hand a package name to its author: `sources` maps the
+//! name to the address of the author's own list, which the author keeps
+//! up to date with every version of that one package, hosted wherever
+//! they like. Sango's main list is mostly such entries: adding a package
+//! goes through us, its versions don't.
+//!
+//! ```json
+//! {
+//!   "format": 1,
+//!   "sources": {
+//!     "sf3_example": "https://example.invalid/sango/sf3_example.json"
+//!   }
+//! }
+//! ```
+//!
+//! [`Index::merge_source`] takes the author's list in: only that name,
+//! and only versions with `size` and `sha256`.
 
 use crate::manifest::{Kind, Manifest, Netplay, RomTarget};
 use crate::Error;
@@ -45,6 +63,9 @@ pub struct Index {
     /// Package name → version → entry.
     #[serde(default)]
     pub packages: BTreeMap<String, BTreeMap<semver::Version, Entry>>,
+    /// Package name → the address of its author's own list.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: BTreeMap<String, String>,
 }
 
 impl Default for Index {
@@ -52,6 +73,7 @@ impl Default for Index {
         Index {
             format: FORMAT,
             packages: BTreeMap::new(),
+            sources: BTreeMap::new(),
         }
     }
 }
@@ -169,6 +191,12 @@ impl Index {
         for name in index.packages.keys() {
             tango_patch::validate_name(name).map_err(|e| Error::Invalid(format!("mod list: {name}: {e}")))?;
         }
+        for (name, url) in &index.sources {
+            tango_patch::validate_name(name).map_err(|e| Error::Invalid(format!("mod list: {name}: {e}")))?;
+            if !is_url(url) {
+                return Err(Error::Invalid(format!("mod list: {name}: its source must be a full http(s) address")));
+            }
+        }
         for (name, version, entry) in index.entries() {
             if entry.is_url() && (entry.size.is_none() || entry.sha256.is_none()) {
                 return Err(Error::Invalid(format!(
@@ -185,6 +213,34 @@ impl Index {
 
     pub fn insert(&mut self, name: String, version: semver::Version, entry: Entry) {
         self.packages.entry(name).or_default().insert(version, entry);
+    }
+
+    /// Take in `author`, the list fetched from `list_url` for the package
+    /// `name` this list hands to its author: every version of `name` it
+    /// has with `size` and `sha256`, at full addresses, except versions
+    /// this list gives itself. Returns what was left out and why.
+    pub fn merge_source(&mut self, name: &str, list_url: &str, author: &Index) -> Vec<String> {
+        let mut skipped = Vec::new();
+        for (n, version, entry) in author.entries() {
+            if n != name {
+                skipped.push(format!("{list_url}: lists {n}, but it may only list {name}"));
+                continue;
+            }
+            if entry.size.is_none() || entry.sha256.is_none() {
+                skipped.push(format!("{list_url}: {n} {version} needs size and sha256"));
+                continue;
+            }
+            if self.packages.get(n).is_some_and(|v| v.contains_key(version)) {
+                continue;
+            }
+            let mut entry = entry.clone();
+            entry.path = entry.package_url(list_url);
+            self.insert(n.clone(), version.clone(), entry);
+        }
+        if !author.sources.is_empty() {
+            skipped.push(format!("{list_url}: an author's list can't hand packages on"));
+        }
+        skipped
     }
 
     /// Every `(name, version, entry)`.
@@ -220,5 +276,34 @@ mod tests {
         let (_, _, e) = index.entries().next().unwrap();
         assert!(!e.is_url());
         assert_eq!(e.package_url("https://list.example.invalid/mods/index.json"), "https://list.example.invalid/mods/p/p-1.0.0.sangomod");
+    }
+
+    #[test]
+    fn an_author_list_adds_only_its_own_package() {
+        let main = Index::parse(r#"{"format":1,"sources":{"p":"https://author.example.invalid/sango/p.json"}}"#).unwrap();
+        assert!(Index::parse(r#"{"format":1,"sources":{"p":"p.json"}}"#).is_err(), "a source is a full address");
+        assert!(Index::parse(r#"{"format":1,"sources":{"Bad Name":"https://x.invalid/a.json"}}"#).is_err());
+
+        let e = |path: &str, hashed: bool| {
+            let check = if hashed { r#","size":1,"sha256":"00""# } else { "" };
+            format!(r#"{{"kind":"patch","title":"p","games":["CRBE_00"],"path":"{path}"{check}}}"#)
+        };
+        let author = Index::parse(&format!(
+            r#"{{"format":1,"packages":{{"p":{{"1.0.0":{},"1.1.0":{}}},"q":{{"1.0.0":{}}}}}}}"#,
+            e("p-1.0.0.sangomod", true),
+            e("p-1.1.0.sangomod", false),
+            e("q-1.0.0.sangomod", true),
+        ))
+        .unwrap();
+        let mut merged = main.clone();
+        let skipped = merged.merge_source("p", "https://author.example.invalid/sango/p.json", &author);
+        assert_eq!(skipped.len(), 2, "{skipped:?}");
+        let listed: Vec<_> = merged.entries().map(|(n, v, e)| (n.clone(), v.to_string(), e.path.clone())).collect();
+        assert_eq!(
+            listed,
+            vec![("p".into(), "1.0.0".into(), "https://author.example.invalid/sango/p-1.0.0.sangomod".into())]
+        );
+        // The merged list is a list like any other.
+        Index::parse(&merged.to_json()).unwrap();
     }
 }
