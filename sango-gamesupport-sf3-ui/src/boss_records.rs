@@ -70,11 +70,12 @@ fn card_art<'a>(loaded: &OpenSave, card: usize) -> Element<'a, Action> {
             // One screen pixel per picture pixel, two from 175% up.
             let times = if widgets::pixel_scale() >= 1.75 { 2.0 } else { 1.0 };
             let width = w as f32 * times / widgets::pixel_scale();
-            image(handle)
-                .width(Length::Fixed(width))
-                .height(Length::Fixed(width * h as f32 / w as f32))
-                .filter_method(image::FilterMethod::Nearest)
-                .into()
+            widgets::pixel_snap(
+                image(handle)
+                    .width(Length::Fixed(width))
+                    .height(Length::Fixed(width * h as f32 / w as f32))
+                    .filter_method(image::FilterMethod::Nearest),
+            )
         }
         None => Space::new().width(Length::Fixed(72.0)).height(Length::Fixed(56.0)).into(),
     }

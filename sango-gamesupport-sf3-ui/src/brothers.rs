@@ -248,11 +248,12 @@ pub(crate) fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f3
         })
         .clone();
     let (width, height) = sized(w, h);
-    image(handle)
-        .width(Length::Fixed(width))
-        .height(Length::Fixed(height))
-        .filter_method(image::FilterMethod::Nearest)
-        .into()
+    widgets::pixel_snap(
+        image(handle)
+            .width(Length::Fixed(width))
+            .height(Length::Fixed(height))
+            .filter_method(image::FilterMethod::Nearest),
+    )
 }
 
 /// The DS menu icon of a game version, 32x32, at `times` screen pixels
@@ -325,7 +326,7 @@ pub(crate) fn team_logo<'a>(save: &Save, cart: Option<&rom::Assets>, profile: us
         .entry(key)
         .or_insert_with(|| image::Handle::from_rgba(w, h, picture.into_raw()))
         .clone();
-    image(handle).width(width).height(height).filter_method(image::FilterMethod::Nearest).into()
+    widgets::pixel_snap(image(handle).width(width).height(height).filter_method(image::FilterMethod::Nearest))
 }
 
 /// The team logo picker: the profile's own picture, then the ten teams'
@@ -653,15 +654,16 @@ fn draw_cart_handle<'a>(made: Option<(u32, u32, image::Handle)>, size: (u32, u32
     // Whole screen pixels, so a picture drawn at a fractional `times`
     // doesn't leave the next one at a fractional position.
     let whole = |n: u32| (n as f32 * times).round() / widgets::pixel_scale();
-    image(handle)
-        .width(Length::Fixed(whole(w)))
-        .height(Length::Fixed(whole(h)))
-        .filter_method(if times < 1.0 {
-            image::FilterMethod::Linear
-        } else {
-            image::FilterMethod::Nearest
-        })
-        .into()
+    widgets::pixel_snap(
+        image(handle)
+            .width(Length::Fixed(whole(w)))
+            .height(Length::Fixed(whole(h)))
+            .filter_method(if times < 1.0 {
+                image::FilterMethod::Linear
+            } else {
+                image::FilterMethod::Nearest
+            }),
+    )
 }
 
 /// The Brother screen's cards for slots that hold no Brother.

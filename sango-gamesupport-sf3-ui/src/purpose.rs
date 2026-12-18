@@ -621,13 +621,12 @@ fn version_art<'a>(cart: &rom::Assets, key: u8, picture: impl FnOnce(&rom::Asset
         })
         .clone()?;
     let scale = version_art_times(key >= 2) / widgets::pixel_scale();
-    Some(
+    Some(widgets::pixel_snap(
         iced::widget::image(handle)
             .width(Length::Fixed(w as f32 * scale))
             .height(Length::Fixed(h as f32 * scale))
-            .filter_method(iced::widget::image::FilterMethod::Nearest)
-            .into(),
-    )
+            .filter_method(iced::widget::image::FilterMethod::Nearest),
+    ))
 }
 
 pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {

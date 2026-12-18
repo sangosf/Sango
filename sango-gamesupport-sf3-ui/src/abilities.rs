@@ -262,13 +262,12 @@ pub(crate) fn ability_card<'a>(loaded: &OpenSave, cart: &rom::Assets, small: boo
     }
     let scale = widgets::pixel_scale();
     let times = if scale >= 1.75 - 1e-3 { 2.0 } else { 1.0 };
-    Some(
+    Some(widgets::pixel_snap(
         iced::widget::image(full)
             .width(Length::Fixed(w as f32 * times / scale))
             .height(Length::Fixed(h as f32 * times / scale))
-            .filter_method(iced::widget::image::FilterMethod::Nearest)
-            .into(),
-    )
+            .filter_method(iced::widget::image::FilterMethod::Nearest),
+    ))
 }
 
 /// "Remaining" (white, as the title) and the Link Power the equipped

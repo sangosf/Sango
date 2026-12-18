@@ -1885,12 +1885,13 @@ pub(crate) fn title_mark<'a>(cart: Option<&rom::Assets>, star: MainMenuStar, lit
         })
         .clone();
     let scale = 1.0 / widgets::pixel_scale();
-    image(handle)
-        .width(Length::Fixed(w as f32 * scale))
-        .height(Length::Fixed(h as f32 * scale))
-        .filter_method(image::FilterMethod::Nearest)
-        .opacity(if lit { 1.0 } else { MARK_DIMMED })
-        .into()
+    widgets::pixel_snap(
+        image(handle)
+            .width(Length::Fixed(w as f32 * scale))
+            .height(Length::Fixed(h as f32 * scale))
+            .filter_method(image::FilterMethod::Nearest)
+            .opacity(if lit { 1.0 } else { MARK_DIMMED }),
+    )
 }
 
 /// A picture cut to the box of its non-transparent pixels.

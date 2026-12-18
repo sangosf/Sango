@@ -78,7 +78,12 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for IconCell {
         };
         let at = layout.bounds();
         let centre = at.y + at.height / 2.0;
-        let bounds = Rectangle::new(Point::new(at.x, centre - self.size.height / 2.0), self.size);
+        // Its corner 1/8 screen pixel past a whole one, as
+        // `pixel_snap` places pictures: from exactly half a pixel off the
+        // renderer's snap could drop a row of the icon and double another.
+        let scale = sango_ui::widgets::pixel_scale();
+        let grid = |v: f32| ((v * scale).round() + 0.125) / scale;
+        let bounds = Rectangle::new(Point::new(grid(at.x), grid(centre - self.size.height / 2.0)), self.size);
         renderer.draw_image(
             iced::advanced::image::Image {
                 handle: handle.clone(),
