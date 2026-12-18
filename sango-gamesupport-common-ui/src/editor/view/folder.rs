@@ -1704,16 +1704,13 @@ pub fn detail_popover_with_issue<'a, M: 'a>(
     }
     let mut tip = column![].spacing(6);
     if let Some((w, h, h_handle)) = image_handle {
-        // Snapped: the flyout sits wherever the pointer and its height
-        // put it, often between screen pixels, which doubled a row of
-        // the art's pixels.
-        tip = tip.push(crate::widgets::pixel_snap(
+        tip = tip.push(
             Image::new(h_handle)
                 .width(Length::Fixed(w as f32 * popover_art_multiple() / crate::widgets::pixel_scale()))
                 .height(Length::Fixed(h as f32 * popover_art_multiple() / crate::widgets::pixel_scale()))
                 .filter_method(iced_image::FilterMethod::Nearest)
                 .content_fit(ContentFit::Contain),
-        ));
+        );
     }
     if let Some(desc) = description {
         // One text widget per line: a single widget can swallow the
@@ -1742,7 +1739,15 @@ pub fn detail_popover_with_issue<'a, M: 'a>(
         inner,
         // In a layer of its own, so an open dropdown's text doesn't show
         // through it (see `on_top`).
-        super::on_top::on_top(container(tip).padding(8).style(chip_tooltip_style(accent))),
+        // Snapped whole: the flyout sits wherever the pointer and its
+        // height put it, between screen pixels, so its text, frame and
+        // art each rounded to the grid their own way as the pointer
+        // moved (a jiggle, and a doubled row of art pixels). The padding
+        // is whole screen pixels at every scale, so the art lands on the
+        // grid too.
+        crate::widgets::pixel_snap(super::on_top::on_top(
+            container(tip).padding(8).style(chip_tooltip_style(accent)),
+        )),
         tooltip::Position::FollowCursor,
     )
     .gap(8)
