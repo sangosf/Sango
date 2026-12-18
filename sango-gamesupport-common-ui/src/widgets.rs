@@ -48,22 +48,25 @@ pub fn tab_button<'a, M: Clone + 'a>(
         return button;
     };
     let button = pill_tab_badge(button, |theme| theme.palette().danger);
-    let mut error_list = column![].spacing(5);
+    // Follows the pointer: snapped whole, its lines and gaps whole screen
+    // pixels, so no line jiggles against the others as it moves.
+    let mut error_list = column![].spacing(whole_pixels(5.0));
     for error in errors {
         error_list = error_list.push(
             row![
                 error_dot::<M>(),
                 text(error.clone())
                     .size(crate::style::TEXT_CAPTION)
+                    .line_height(whole_line_height(crate::style::TEXT_CAPTION))
                     .width(Length::Fixed(360.0)),
             ]
-            .spacing(6)
+            .spacing(whole_pixels(6.0))
             .align_y(Alignment::Start),
         );
     }
     tooltip(
         button,
-        container(error_list).padding(8).style(tooltip_chrome),
+        pixel_snap(container(error_list).padding(8).style(tooltip_chrome)),
         tooltip::Position::FollowCursor,
     )
     .gap(8)

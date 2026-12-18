@@ -211,6 +211,17 @@ pub fn unobtainable_reason(lang: &LanguageIdentifier, loaded: &OpenSave, folder_
         .then(|| t!(lang, "sf3-card-version-only", version = crate::brothers::version_label(lang, version)))
 }
 
+/// A tooltip that follows the pointer: snapped whole, its wrapped lines
+/// whole screen pixels apart, so none jiggles against the others as it
+/// moves (the card flyout's fix).
+fn follow_tip<'a>(tip: String) -> Element<'a, Action> {
+    widgets::pixel_snap(
+        container(text(tip).size(TEXT_CAPTION).line_height(widgets::whole_line_height(TEXT_CAPTION)))
+            .padding(8)
+            .style(widgets::tooltip_chrome),
+    )
+}
+
 pub fn switch_control<'a>(
     label: String,
     on: bool,
@@ -228,7 +239,7 @@ pub fn switch_control<'a>(
     }
     tooltip(
         tick,
-        container(text(tip).size(TEXT_CAPTION)).padding(8).style(widgets::tooltip_chrome),
+        follow_tip(tip),
         tooltip::Position::FollowCursor,
     )
     .gap(8)
@@ -259,7 +270,7 @@ pub fn brother_team_control<'a>(lang: &LanguageIdentifier, save: &Save, editing:
         .on_press_maybe((has_team && !off_team.is_empty()).then(|| Action::Game(Arc::new(PutBrothersOnTeam))));
     let put = tooltip(
         put,
-        container(text(tip).size(TEXT_CAPTION)).padding(8).style(widgets::tooltip_chrome),
+        follow_tip(tip),
         tooltip::Position::FollowCursor,
     )
     .gap(8);
@@ -418,9 +429,7 @@ pub fn controls<'a>(
                         .size(TEXT_BODY)
                         .text_size(TEXT_BODY)
                         .style(widgets::chunky_checkbox),
-                    container(text(t!(lang, "sf3-folder-transformation-archive-tip")).size(TEXT_CAPTION))
-                        .padding(8)
-                        .style(widgets::tooltip_chrome),
+                    follow_tip(t!(lang, "sf3-folder-transformation-archive-tip")),
                     tooltip::Position::FollowCursor,
                 )
                 .gap(8),

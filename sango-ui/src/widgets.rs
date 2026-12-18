@@ -1262,6 +1262,21 @@ pub fn whole_pixel_size(source: u32, target: f32) -> f32 {
     (target * scale / source - 1e-3).ceil().max(1.0) * source / scale
 }
 
+/// `v` layout pixels rounded to whole screen pixels (at least one).
+pub fn whole_pixels(v: f32) -> f32 {
+    let scale = pixel_scale();
+    (v * scale).round().max(1.0) / scale
+}
+
+/// A text line height for `size` (iced's 1.3 x size) rounded to whole
+/// screen pixels. In something that moves with the pointer, lines 1.3 x
+/// size apart (17.875 screen pixels for a caption at 125%) each sit their
+/// own fraction of a pixel off, and one near a half rounds up or down as
+/// it moves (a line jiggling); whole-pixel lines all sit alike.
+pub fn whole_line_height(size: f32) -> iced::Pixels {
+    iced::Pixels(whole_pixels(size * 1.3))
+}
+
 /// Draws `content` moved by under a screen pixel so its top left corner
 /// sits 1/8 screen pixel past a whole one. The GPU snaps an image's
 /// corners to the pixel grid but samples it from the unsnapped spot;
