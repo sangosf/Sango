@@ -78,6 +78,15 @@ impl Capture {
         matches!(self.state, CaptureState::Packed(_))
     }
 
+    /// The link snapshot inside, for the next capture to write into
+    /// ([`Playback::capture_recycled`]). `None` for a packed one.
+    pub fn into_snapshot(self) -> Option<crate::Snapshot> {
+        match self.state {
+            CaptureState::Live(s) => Some(s),
+            CaptureState::Packed(_) => None,
+        }
+    }
+
     /// This capture packed: `None` when it is packed already or the link
     /// can't encode its snapshots.
     fn pack(&self, link: &dyn Link) -> Option<Capture> {
@@ -273,6 +282,40 @@ impl<T> RewindRing<T> {
             } else {
                 entries.pop_last();
             }
+        }
+    }
+
+    /// Take out the entry that an [`insert`](Self::insert) at `tick`
+    /// would drop first, if there is one, so the capture for `tick` can
+    /// be written into its buffers ([`Capture::into_snapshot`]) instead
+    /// of holding one more pair state while it is made: the entry
+    /// already at `tick`, else the oldest one behind the window, else
+    /// the end the size cap would cut. The insert at `tick` that follows
+    /// (under the same hold of the pair, so nothing re-anchors the ring
+    /// in between) leaves the ring exactly as it would have been without
+    /// this.
+    pub fn take_doomed(&self, tick: u32) -> Option<Arc<T>> {
+        let anchor = self.0.anchor.load(Ordering::Acquire).max(tick);
+        let keep_from = anchor.saturating_sub(REWIND_FRAMES);
+        let mut entries = self.0.entries.lock().unwrap();
+        if let Some(replaced) = entries.remove(&tick) {
+            return Some(replaced);
+        }
+        let (&lo, _) = entries.first_key_value()?;
+        if lo < keep_from {
+            return entries.pop_first().map(|(_, s)| s);
+        }
+        // Nothing falls behind the window, so only the cap can drop one:
+        // the far end of the ring with `tick` in it, once full (unless
+        // `tick` itself is behind the window, or is that end).
+        if tick < keep_from || entries.len() != REWIND_MAX_ENTRIES {
+            return None;
+        }
+        let (&hi, _) = entries.last_key_value().unwrap();
+        if lo.min(tick).abs_diff(anchor) >= hi.max(tick).abs_diff(anchor) {
+            (lo < tick).then(|| entries.pop_first()).flatten().map(|(_, s)| s)
+        } else {
+            (hi > tick).then(|| entries.pop_last()).flatten().map(|(_, s)| s)
         }
     }
 
@@ -633,7 +676,14 @@ impl Playback {
 
     /// Capture the pair (with both frames) at the current cursor.
     pub fn capture(&mut self) -> Result<Arc<Capture>, crate::Error> {
-        let snap = self.link.snapshot(None)?;
+        self.capture_recycled(None)
+    }
+
+    /// [`capture`](Self::capture) into `recycled`'s allocations (a
+    /// retired capture's [`Capture::into_snapshot`]): the same state,
+    /// without a fresh whole-pair buffer.
+    pub fn capture_recycled(&mut self, recycled: Option<crate::Snapshot>) -> Result<Arc<Capture>, crate::Error> {
+        let snap = self.link.snapshot(recycled)?;
         let f0 = self.native_frame(0);
         let f1 = self.native_frame(1);
         Ok(Arc::new(Capture {
@@ -643,6 +693,14 @@ impl Playback {
                 frames: [f0, f1],
             },
         }))
+    }
+
+    /// A live capture's pair state as the bytes
+    /// [`export_state`](Self::export_state) gives, for a harness checking
+    /// captures against each other. `None` for a packed capture or where
+    /// the engine can't encode one.
+    pub fn encode_capture(&self, capture: &Capture) -> Option<Vec<u8>> {
+        self.link.encode_snapshot(capture.snapshot()?)
     }
 
     /// Restore the pair to `capture` and move the cursor there.
@@ -754,7 +812,15 @@ impl Replay {
         let started = std::time::Instant::now();
         pb.step();
         let stepped = std::time::Instant::now();
-        let captured = pb.capture();
+        // The capture this tick pushes out of the rewind ring lends this
+        // one its buffers, unless something still holds it (a keyframe
+        // in the store, a preview, a seek's landing).
+        let recycled = self
+            .rewind
+            .take_doomed(pb.cursor())
+            .and_then(|old| Arc::try_unwrap(old).ok())
+            .and_then(Capture::into_snapshot);
+        let captured = pb.capture_recycled(recycled);
         let took = [stepped - started, stepped.elapsed()];
         match captured {
             Ok(snap) => {
@@ -1542,5 +1608,74 @@ mod tests {
         // The oldest entries fell out as the anchor (dragged by the
         // inserts) moved past them.
         assert_eq!(ring.best_at_or_before(horizon - 1).map(|s| s.tick()), None);
+    }
+
+    /// Taking out what an insert would drop, then inserting, leaves the
+    /// ring exactly as the insert alone does, and what is taken is
+    /// always something the insert alone dropped: through forward play,
+    /// seeks back and forth (re-anchoring, re-capturing ticks already
+    /// held), and long walks that fill the cap from the far side.
+    #[test]
+    fn taking_the_doomed_entry_first_changes_nothing() {
+        let plain: RewindRing<u64> = RewindRing::new();
+        let early: RewindRing<u64> = RewindRing::new();
+        let contents = |ring: &RewindRing<u64>| -> Vec<(u32, u64)> {
+            ring.0.entries.lock().unwrap().iter().map(|(&t, v)| (t, **v)).collect()
+        };
+        let mut id = 0u64;
+        let (mut taken, mut capped) = (0, 0);
+        let mut insert = |tick: u32| {
+            id += 1;
+            let before = contents(&early);
+            let keep_from = early.0.anchor.load(Ordering::Acquire).max(tick).saturating_sub(REWIND_FRAMES);
+            let doomed = early.take_doomed(tick);
+            plain.insert(tick, Arc::new(id));
+            early.insert(tick, Arc::new(id));
+            let now = contents(&plain);
+            assert_eq!(contents(&early), now, "after inserting tick {tick}");
+            if let Some(doomed) = doomed {
+                assert!(now.iter().all(|&(_, v)| v != *doomed), "tick {tick} took a survivor");
+                taken += 1;
+                // Neither replaced nor behind the window: the cap's cut.
+                let (at, _) = before.iter().find(|&&(_, v)| v == *doomed).unwrap();
+                if *at != tick && *at >= keep_from {
+                    capped += 1;
+                }
+            }
+        };
+        // A small deterministic generator (xorshift) picks the moves.
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move |n: u32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as u32
+        };
+        let mut cursor = 0u32;
+        for _ in 0..4000 {
+            match next(10) {
+                // A seek: re-anchor, land on a held capture or a
+                // keyframe, and walk (capturing) up to the target.
+                0 => {
+                    let target = (cursor + 200).saturating_sub(next(400));
+                    plain.set_anchor(target);
+                    early.set_anchor(target);
+                    let from = target.saturating_sub(next(150));
+                    insert(from);
+                    for tick in from + 1..=target {
+                        if target - tick <= REWIND_FRAMES || next(3) == 0 {
+                            insert(tick);
+                        }
+                    }
+                    cursor = target;
+                }
+                _ => {
+                    cursor += 1;
+                    insert(cursor);
+                }
+            }
+        }
+        assert!(taken > 1000, "only {taken} entries were taken early");
+        assert!(capped > 10, "only {capped} taken entries were the cap's");
     }
 }
