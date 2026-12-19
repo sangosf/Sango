@@ -1106,6 +1106,22 @@ pub enum BrotherSlot {
     Other(u8),
 }
 
+// The Brother slot kind bytes: byte +0 of each Brother slot, the byte
+// [`BrotherSlot`] decodes (RE notes `docs/save.md`, "Brother slots").
+/// Kind 0: an empty slot.
+pub const SLOT_EMPTY: u8 = 0;
+/// Kind 1: a Wi-Fi Brother Band waiting for the other player's data.
+/// Only the game makes it.
+pub const SLOT_PENDING: u8 = 1;
+/// Kind 2: a real Brother, the only kind that gives Link Power, a Mega
+/// and Giga card, a Purpose and boss times.
+pub const SLOT_REAL_BROTHER: u8 = 2;
+/// Kind 3: a BCD Access Port server (1-56, the byte at +6).
+pub const SLOT_SERVER: u8 = 3;
+/// Kind 4: an Opponent Noise record (item 0x100e + n, the u16 at +6),
+/// which lends its Noise form and White Card.
+pub const SLOT_OPPONENT_NOISE: u8 = 4;
+
 /// A Wi-Fi opponent beaten, kept for an Opponent Noise Brother slot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpponentNoise {
@@ -1583,7 +1599,7 @@ impl Save {
     /// count as stored (an edited save may hold more, and the game's max
     /// HP counts all of them).
     pub fn base_hp(&self) -> u32 {
-        let count = |item: usize| self.data[HP_MEMORY_COUNTS + item] as u32;
+        let count = |item: usize| self.hp_memories(item) as u32;
         (100 + 10 * count(0) + 20 * count(1)).min(MAX_BASE_HP)
     }
 
@@ -1859,7 +1875,7 @@ impl Save {
 
     /// [`Save::computed_link_power`]'s parts.
     pub fn link_power_parts(&self) -> LinkPowerParts {
-        let real = (1..=6).filter(|&slot| self.brother_kind(slot) == 2);
+        let real = self.slots_of_kind(SLOT_REAL_BROTHER);
         let brothers: u16 = real
             .clone()
             .map(|slot| {
@@ -2270,6 +2286,12 @@ impl Save {
         self.data[Self::brother_slot_at(slot)]
     }
 
+    /// The Brother slots (1-6) whose kind byte is `kind` ([`SLOT_REAL_BROTHER`]
+    /// ...), in slot order.
+    pub fn slots_of_kind(&self, kind: u8) -> impl Iterator<Item = usize> + Clone + '_ {
+        (1..=6).filter(move |&slot| self.brother_kind(slot) == kind)
+    }
+
     fn brother_slot_at(slot: usize) -> usize {
         BROTHER_SLOTS + (slot - 1) * BROTHER_SLOT_SIZE
     }
@@ -2284,11 +2306,11 @@ impl Save {
     pub fn brother_slot(&self, slot: usize) -> BrotherSlot {
         let at = Self::brother_slot_at(slot);
         match self.data[at] {
-            0 => BrotherSlot::Empty,
-            1 => BrotherSlot::Pending,
-            2 => BrotherSlot::Brother,
-            3 => BrotherSlot::Server(self.data[at + SLOT_HOLDS]),
-            4 => BrotherSlot::OpponentNoise(
+            SLOT_EMPTY => BrotherSlot::Empty,
+            SLOT_PENDING => BrotherSlot::Pending,
+            SLOT_REAL_BROTHER => BrotherSlot::Brother,
+            SLOT_SERVER => BrotherSlot::Server(self.data[at + SLOT_HOLDS]),
+            SLOT_OPPONENT_NOISE => BrotherSlot::OpponentNoise(
                 u16_at(&self.data, at + SLOT_HOLDS).wrapping_sub(FIRST_OPPONENT_NOISE_ITEM) as usize,
             ),
             kind => BrotherSlot::Other(kind),
@@ -2337,7 +2359,7 @@ impl Save {
     /// The profiles whose times count (`func_02029a30`): Mega Man's, and
     /// the Brother slots holding a real Brother.
     pub fn boss_time_profiles(&self) -> Vec<usize> {
-        std::iter::once(0).chain((1..=6).filter(|&slot| self.brother_kind(slot) == 2)).collect()
+        std::iter::once(0).chain(self.slots_of_kind(SLOT_REAL_BROTHER)).collect()
     }
 
     /// The best time for boss `record` among [`Save::boss_time_profiles`]
@@ -2458,11 +2480,24 @@ impl Save {
     /// The kind of slot to make, in [`Save::set_brother_kind`].
     fn kind_byte(kind: BrotherSlot) -> Option<u8> {
         match kind {
-            BrotherSlot::Empty => Some(0),
-            BrotherSlot::Brother => Some(2),
-            BrotherSlot::Server(_) => Some(3),
-            BrotherSlot::OpponentNoise(_) => Some(4),
+            BrotherSlot::Empty => Some(SLOT_EMPTY),
+            BrotherSlot::Brother => Some(SLOT_REAL_BROTHER),
+            BrotherSlot::Server(_) => Some(SLOT_SERVER),
+            BrotherSlot::OpponentNoise(_) => Some(SLOT_OPPONENT_NOISE),
             BrotherSlot::Pending | BrotherSlot::Other(_) => None,
+        }
+    }
+
+    /// The kind [`Save::set_brother_kind`] makes for kind byte `kind`, holding
+    /// nothing yet (the setter picks the server or record): the inverse of
+    /// [`Save::kind_byte`]. `None` for a kind only the game makes.
+    pub fn settable_kind(kind: u8) -> Option<BrotherSlot> {
+        match kind {
+            SLOT_EMPTY => Some(BrotherSlot::Empty),
+            SLOT_REAL_BROTHER => Some(BrotherSlot::Brother),
+            SLOT_SERVER => Some(BrotherSlot::Server(0)),
+            SLOT_OPPONENT_NOISE => Some(BrotherSlot::OpponentNoise(0)),
+            _ => None,
         }
     }
 
@@ -2498,18 +2533,13 @@ impl Save {
         }
         let at = Self::brother_slot_at(slot);
         if let BrotherSlot::Server(server) = self.brother_slot(slot) {
-            if (1..=NUM_SERVERS).contains(&server) {
-                self.set_flag(SERVER_IN_SLOT_FLAG + server as usize, false);
-            }
+            self.release_server(server);
         }
         self.data[at] = byte;
         match kind {
             BrotherSlot::Brother => {
-                let profile = Self::profile(slot);
-                if self.data[profile + PROFILE_BROTHER_MARK] == 0 {
-                    self.data[profile + PROFILE_BROTHER_MARK] = 1;
-                }
-                self.data[profile + PROFILE_TEAM_BONUS] = 1;
+                self.mark_brother(slot);
+                self.set_profile_team_bonus(slot, true);
                 let mut order = self.purpose_order();
                 if !order.contains(&slot) {
                     order.push(slot);
@@ -2521,12 +2551,12 @@ impl Save {
                 let server = (1..=NUM_SERVERS).find(|s| !taken.contains(s)).unwrap_or(1);
                 self.data[at + SLOT_HOLDS] = server;
                 self.set_flag(SERVER_IN_SLOT_FLAG + server as usize, true);
-                self.data[Self::profile(slot) + PROFILE_TEAM_BONUS] = 0;
+                self.set_profile_team_bonus(slot, false);
             }
             BrotherSlot::OpponentNoise(_) => {
                 put_u16(&mut self.data, at + SLOT_HOLDS, NO_OPPONENT_NOISE);
                 let profile = Self::profile(slot);
-                self.data[profile + PROFILE_TEAM_BONUS] = 0;
+                self.set_profile_team_bonus(slot, false);
                 if !OPPONENT_NOISE_FORMS.contains(&self.data[profile + PROFILE_NOISE]) {
                     self.data[profile + PROFILE_NOISE] = *OPPONENT_NOISE_FORMS.start();
                 }
@@ -2535,17 +2565,26 @@ impl Save {
             // card's order, and the game goes on counting that Purpose
             // while the team byte is set (it doesn't look at the slot):
             // out of the team, as a server or an Opponent Noise.
-            BrotherSlot::Empty => self.data[Self::profile(slot) + PROFILE_TEAM_BONUS] = 0,
+            BrotherSlot::Empty => self.set_profile_team_bonus(slot, false),
             _ => {}
         }
         let card = Self::brother_card_at(slot);
-        if byte == 0 {
+        if byte == SLOT_EMPTY {
             self.data[card..card + 4].fill(0);
         } else {
             put_u16(&mut self.data, card, BROTHER_CARD_BASE);
             self.data[card + 2] = 1;
         }
         self.edited = true;
+    }
+
+    /// Mark profile `profile` (1-6) as a Brother's (+0x64 = 1), unless it
+    /// is marked already.
+    fn mark_brother(&mut self, profile: usize) {
+        let at = Self::profile(profile) + PROFILE_BROTHER_MARK;
+        if self.data[at] == 0 {
+            self.data[at] = 1;
+        }
     }
 
     /// Where Brother slot `slot`'s (1-6) Brother card entry is
@@ -2578,15 +2617,22 @@ impl Save {
     /// Whether Brother slot `slot` (1-6) can be a server slot: it is one,
     /// or fewer than [`MAX_SERVER_SLOTS`] other slots are.
     pub fn server_slot_free(&self, slot: usize) -> bool {
-        self.brother_kind(slot) == 3
-            || (1..=6).filter(|&s| s != slot && self.brother_kind(s) == 3).count() < MAX_SERVER_SLOTS
+        self.brother_kind(slot) == SLOT_SERVER
+            || self.slots_of_kind(SLOT_SERVER).filter(|&s| s != slot).count() < MAX_SERVER_SLOTS
     }
 
     /// Whether Brother slot `slot` can be made a real Brother (kind 2) or
     /// an Opponent Noise (kind 4): it is one already, or Mega Man doesn't
     /// have Rogue Noise, which the game allows neither with.
     pub fn brother_slot_allowed(&self, slot: usize) -> bool {
-        matches!(self.brother_kind(slot), 2 | 4) || self.profile_noise(0) != NOISE_ROGUE
+        self.brother_or_opponent(slot) || self.profile_noise(0) != NOISE_ROGUE
+    }
+
+    /// Whether Brother slot `slot` holds a real Brother or an Opponent
+    /// Noise: the two kinds whose profile the game reads, and the two a
+    /// Rogue Mega Man can't have.
+    pub fn brother_or_opponent(&self, slot: usize) -> bool {
+        matches!(self.brother_kind(slot), SLOT_REAL_BROTHER | SLOT_OPPONENT_NOISE)
     }
 
     /// A copy of profile `profile` (0 Mega Man's, 1-6 a Brother slot's)
@@ -2594,7 +2640,7 @@ impl Save {
     /// (Mega Man's as a real Brother's), then the whole profile.
     pub fn copy_brother(&self, profile: usize) -> Vec<u8> {
         let (kind, holds) = if profile == 0 {
-            (2, 0)
+            (SLOT_REAL_BROTHER, 0)
         } else {
             let at = Self::brother_slot_at(profile);
             (self.data[at], u16_at(&self.data, at + SLOT_HOLDS))
@@ -2613,8 +2659,8 @@ impl Save {
         copy.len() == COPY_HEADER + PROFILE_SIZE
             && (slot == 0
                 || (1..=6).contains(&slot)
-                    && (copy[0] != 3 || self.server_slot_free(slot))
-                    && (!matches!(copy[0], 2 | 4) || self.brother_slot_allowed(slot)))
+                    && (copy[0] != SLOT_SERVER || self.server_slot_free(slot))
+                    && (!matches!(copy[0], SLOT_REAL_BROTHER | SLOT_OPPONENT_NOISE) || self.brother_slot_allowed(slot)))
     }
 
     /// Write a copy's profile over profile `profile`, keeping the
@@ -2670,23 +2716,14 @@ impl Save {
             return true;
         }
         let holds = u16::from_le_bytes([copy[1], copy[2]]);
-        let kind = match copy[0] {
-            0 => Some(BrotherSlot::Empty),
-            2 => Some(BrotherSlot::Brother),
-            3 => Some(BrotherSlot::Server(0)),
-            4 => Some(BrotherSlot::OpponentNoise(0)),
-            _ => None,
-        };
+        let kind = Self::settable_kind(copy[0]);
         if let Some(kind) = kind {
             self.set_brother_kind(slot, kind);
         }
-        let at = Self::profile(slot);
         self.paste_profile(slot, copy, &[(PROFILE_PLAYER_ID, PLAYER_ID_SIZE)]);
         if copy[3] != 0 {
-            self.data[at + PROFILE_TEAM_BONUS] = 1;
-            if self.data[at + PROFILE_BROTHER_MARK] == 0 {
-                self.data[at + PROFILE_BROTHER_MARK] = 1;
-            }
+            self.set_profile_team_bonus(slot, true);
+            self.mark_brother(slot);
         }
         match self.brother_slot(slot) {
             BrotherSlot::Server(_) => {
@@ -2709,24 +2746,24 @@ impl Save {
 
     /// The servers the Brother slots other than `slot` hold.
     pub fn servers_in_slots(&self, slot: usize) -> Vec<u8> {
-        (1..=6)
-            .filter(|&s| s != slot)
-            .filter_map(|s| match self.brother_slot(s) {
-                BrotherSlot::Server(server) => Some(server),
-                _ => None,
-            })
-            .collect()
+        self.held_by_other_slots(slot, |held| match held {
+            BrotherSlot::Server(server) => Some(server),
+            _ => None,
+        })
     }
 
     /// The Opponent Noise records the Brother slots other than `slot` hold.
     pub fn opponent_noise_in_slots(&self, slot: usize) -> Vec<usize> {
-        (1..=6)
-            .filter(|&s| s != slot)
-            .filter_map(|s| match self.brother_slot(s) {
-                BrotherSlot::OpponentNoise(n) => Some(n),
-                _ => None,
-            })
-            .collect()
+        self.held_by_other_slots(slot, |held| match held {
+            BrotherSlot::OpponentNoise(n) => Some(n),
+            _ => None,
+        })
+    }
+
+    /// What `holds` finds in each Brother slot other than `slot`, in slot
+    /// order.
+    fn held_by_other_slots<T>(&self, slot: usize, holds: impl Fn(BrotherSlot) -> Option<T>) -> Vec<T> {
+        (1..=6).filter(|&s| s != slot).filter_map(|s| holds(self.brother_slot(s))).collect()
     }
 
     /// Put server `server` (1-56) in server slot `slot`, moving the
@@ -2739,12 +2776,17 @@ impl Save {
         if !(1..=NUM_SERVERS).contains(&server) || old == server {
             return;
         }
-        if (1..=NUM_SERVERS).contains(&old) {
-            self.set_flag(SERVER_IN_SLOT_FLAG + old as usize, false);
-        }
+        self.release_server(old);
         self.data[Self::slot_holds_at(slot)] = server;
         self.set_flag(SERVER_IN_SLOT_FLAG + server as usize, true);
         self.edited = true;
+    }
+
+    /// Clear server `server`'s in-a-slot flag, if it is a server (1-56).
+    fn release_server(&mut self, server: u8) {
+        if (1..=NUM_SERVERS).contains(&server) {
+            self.set_flag(SERVER_IN_SLOT_FLAG + server as usize, false);
+        }
     }
 
     /// Put Opponent Noise record `n` in Opponent Noise slot `slot` the
@@ -2923,8 +2965,7 @@ impl Save {
         let bytes = encode_emblem(rgba)?;
         let at = Self::profile(profile) + PROFILE_EMBLEM;
         self.data[at..at + bytes.len()].copy_from_slice(&bytes);
-        self.data[Self::profile(profile) + PROFILE_LOGO] = 0;
-        self.data[Self::profile(profile) + PROFILE_CUSTOM] |= CUSTOM_EMBLEM;
+        self.set_profile_logo(profile, 0);
         self.edited = true;
         Ok(())
     }
@@ -2948,10 +2989,9 @@ impl Save {
     /// own marks: the team byte, or a team name other than his.
     pub fn brothers_off_team(&self) -> Vec<usize> {
         let team = self.profile_text(0, ProfileText::Team);
-        (1..NUM_PROFILES)
-            .filter(|&slot| self.brother_kind(slot) == 2)
+        self.slots_of_kind(SLOT_REAL_BROTHER)
             .filter(|&slot| {
-                self.data[Self::profile(slot) + PROFILE_TEAM_BONUS] == 0
+                !self.profile_team_bonus(slot)
                     || self.profile_text(slot, ProfileText::Team) != team
             })
             .collect()
@@ -2977,7 +3017,7 @@ impl Save {
         }
         let team = self.profile_text(0, ProfileText::Team);
         u16_at(&self.data, TEAM_FLAG) & 0x8000 != 0
-            && self.data[Self::profile(profile) + PROFILE_TEAM_BONUS] != 0
+            && self.profile_team_bonus(profile)
             && !team.is_empty()
             && self.profile_text(profile, ProfileText::Team) == team
     }
@@ -4468,14 +4508,14 @@ mod tests {
         let flag = |data: &[u8], f: usize| u16_at(data, FLAGS + 2 * (f >> 4)) & 1 << (f & 15) != 0;
         data[profile(0) + PROFILE_VERSION] = 1;
         // A real Brother "A" in slot 1 with White Card 7, in the order.
-        data[slot(1)] = 2;
+        data[slot(1)] = SLOT_REAL_BROTHER;
         data[PURPOSE_ORDER..PURPOSE_ORDER + NUM_PROFILES].copy_from_slice(&[1, 0, 0xff, 0xff, 0xff, 0xff, 0xff]);
         put_u16(&mut data, profile(1), 0xff21);
         data[profile(1) + PROFILE_WHITE_CARD] = 7;
         data[profile(1) + PROFILE_TEAM_BONUS] = 1;
         data[profile(3) + PROFILE_TEAM_BONUS] = 1;
         // Server 1 in slot 2, with its flag.
-        data[slot(2)] = 3;
+        data[slot(2)] = SLOT_SERVER;
         data[slot(2) + SLOT_HOLDS] = 1;
         put_u16(&mut data, FLAGS + 2 * (0x17c0 >> 4), 1 << (0x17c0 & 15));
         // Opponent Noise record 3, owned: "AB", Crown, White Card 0x4f.
@@ -4494,7 +4534,7 @@ mod tests {
         // The Brother becomes an Opponent Noise slot: the profile stays
         // until a record is picked.
         save.set_brother_kind(1, BrotherSlot::OpponentNoise(0));
-        assert_eq!(save.brother_kind(1), 4);
+        assert_eq!(save.brother_kind(1), SLOT_OPPONENT_NOISE);
         assert_eq!(save.profile_noise(1), 1, "no Noise becomes Libra");
         assert_eq!(save.profile_text(1, ProfileText::Name), "A");
         assert_eq!(save.profile_white_card(1), 7);
@@ -4550,11 +4590,11 @@ mod tests {
         let profile = |p: usize| PROFILES + p * PROFILE_SIZE;
         let slot = |n: usize| BROTHER_SLOTS + (n - 1) * BROTHER_SLOT_SIZE;
         // Brother "A" in slot 1, in a team; slots 2-4 servers 1-3.
-        data[slot(1)] = 2;
+        data[slot(1)] = SLOT_REAL_BROTHER;
         put_u16(&mut data, profile(1), 0xff21);
         data[profile(1) + PROFILE_TEAM_BONUS] = 1;
         for (n, server) in [(2, 1), (3, 2), (4, 3)] {
-            data[slot(n)] = 3;
+            data[slot(n)] = SLOT_SERVER;
             data[slot(n) + SLOT_HOLDS] = server;
         }
         for p in 0..NUM_PROFILES {
@@ -4668,9 +4708,9 @@ mod tests {
         put_u16(&mut data, LINK_POWER, 1900);
         let profile = |p: usize| PROFILES + p * PROFILE_SIZE;
         // Two real Brothers giving 100 and 200 (counted as 130); a server.
-        data[BROTHER_SLOTS] = 2;
-        data[BROTHER_SLOTS + BROTHER_SLOT_SIZE] = 2;
-        data[BROTHER_SLOTS + 2 * BROTHER_SLOT_SIZE] = 3;
+        data[BROTHER_SLOTS] = SLOT_REAL_BROTHER;
+        data[BROTHER_SLOTS + BROTHER_SLOT_SIZE] = SLOT_REAL_BROTHER;
+        data[BROTHER_SLOTS + 2 * BROTHER_SLOT_SIZE] = SLOT_SERVER;
         put_u16(&mut data, profile(1) + 0x62, 100);
         put_u16(&mut data, profile(2) + 0x62, 200);
         put_u16(&mut data, profile(3) + 0x62, 130);

@@ -22,11 +22,11 @@ use sango_gamesupport_common_ui::t;
 use sango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use sango_gamesupport_sf3_dataview::edit::SetWhiteCards;
 use sango_gamesupport_sf3_dataview::rom;
-use sango_gamesupport_sf3_dataview::save::{Save, NUM_PROFILES};
+use sango_gamesupport_sf3_dataview::save::{Save, NUM_PROFILES, SLOT_EMPTY, SLOT_SERVER};
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
-use crate::brothers::{kind_label, OPPONENT_NOISE, REAL_BROTHER, SERVER};
+use crate::brothers::kind_label;
 use crate::purpose::owner_label;
 
 /// "Brother 6" as a caption, kept on one line (the Purpose Card's).
@@ -265,7 +265,7 @@ fn set_cards_or_none<'a>(
 pub(crate) fn holds_profile(save: &Save, profile: usize) -> bool {
     match profile {
         0 => save.player_white_card_on(),
-        _ => matches!(save.brother_kind(profile), REAL_BROTHER | OPPONENT_NOISE),
+        _ => save.brother_or_opponent(profile),
     }
 }
 
@@ -275,11 +275,8 @@ pub(crate) fn holds_profile(save: &Save, profile: usize) -> bool {
 /// Access Port slot's or an empty slot's for when the slot holds a
 /// Brother again.
 fn editable_profile(save: &Save, profile: usize) -> bool {
-    profile == 0 || holds_profile(save, profile) || matches!(save.brother_kind(profile), SERVER | EMPTY_SLOT)
+    profile == 0 || holds_profile(save, profile) || matches!(save.brother_kind(profile), SLOT_SERVER | SLOT_EMPTY)
 }
-
-/// An empty Brother slot's kind byte.
-const EMPTY_SLOT: u8 = 0;
 
 /// `content` washed out the way a set row nothing can take is.
 fn washed_out<'a>(content: Element<'a, Action>) -> Element<'a, Action> {

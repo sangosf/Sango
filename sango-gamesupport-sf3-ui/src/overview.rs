@@ -30,12 +30,12 @@ use sango_gamesupport_sf3_dataview::rom::{self, FIRST_MEGA_WEAPON, NUM_MEGA_WEAP
 use sango_gamesupport_sf3_dataview::save::{
     BrotherSlot, MainMenuStar, Param, ProfileText, Save, Version, FIRST_BROTHER_FOLDER, MAIN_MENU_STARS, MAX_PLAY_TIME,
     PLAY_TIME_TICKS_PER_SECOND, FIRST_METEOR_SERVER, FOLDER_SIZE, HP_MEMORY_HP,
-    MAX_HP_MEMORIES, NO_PURPOSE, NUM_FOLDERS, NUM_HP_MEMORY_KINDS,
+    MAX_HP_MEMORIES, NO_PURPOSE, NUM_FOLDERS, NUM_HP_MEMORY_KINDS, SLOT_REAL_BROTHER,
 };
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{self, cart_of, save_of};
-use crate::brothers::{self, Art, REAL_BROTHER};
+use crate::brothers::{self, Art};
 use crate::noise_cards::Art as NoiseArt;
 use crate::rich_pick_list::rich_pick_list_down;
 use crate::{folders, noise_cards, purpose, white_cards};
@@ -1248,11 +1248,8 @@ fn class_cards(loaded: &OpenSave, save: &Save, slot: usize) -> Vec<u16> {
 }
 
 pub(crate) fn brother_look(loaded: &OpenSave, save: &Save, cart: &rom::Assets, slot: usize) -> BrotherLook {
-    let real = save.brother_kind(slot) == REAL_BROTHER;
-    let with_profile = matches!(
-        save.brother_slot(slot),
-        BrotherSlot::Brother | BrotherSlot::OpponentNoise(_)
-    );
+    let real = save.brother_kind(slot) == SLOT_REAL_BROTHER;
+    let with_profile = save.brother_or_opponent(slot);
     BrotherLook {
         slot: save.brother_slot(slot),
         noise: if with_profile { save.profile_noise(slot) } else { 0 },
@@ -1978,7 +1975,7 @@ pub fn as_text(lang: &LanguageIdentifier, loaded: &OpenSave) -> Option<String> {
         out.push_str(&format!(
             "{}\t{}\t{}\n",
             t!(lang, "brother-slot", slot = slot as i64),
-            if save.brother_kind(slot) == REAL_BROTHER {
+            if save.brother_kind(slot) == SLOT_REAL_BROTHER {
                 name
             } else {
                 brothers::kind_label(lang, save.brother_kind(slot))

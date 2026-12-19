@@ -29,7 +29,7 @@ use sango_gamesupport_common_ui::t;
 use sango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use sango_gamesupport_sf3_dataview::edit::{SetProfilePurpose, SetProfilePurposes, SetPurposeOrder};
 use sango_gamesupport_sf3_dataview::rom::{self, PURPOSE_LABEL_ACCESS, PURPOSE_LABEL_TURN};
-use sango_gamesupport_sf3_dataview::save::{Save, Version, NO_PURPOSE, NUM_PROFILES, NUM_PURPOSES};
+use sango_gamesupport_sf3_dataview::save::{Save, Version, NO_PURPOSE, NUM_PROFILES, NUM_PURPOSES, SLOT_REAL_BROTHER};
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
@@ -288,7 +288,7 @@ pub(crate) fn washed_out<'a>(content: Element<'a, Action>) -> Element<'a, Action
 /// Opponent Noise, a BCD Access Port) keeps its place and Purpose in the
 /// save, dimmed.
 fn counts(save: &Save, profile: usize) -> bool {
-    profile == 0 || save.brother_kind(profile) == crate::brothers::REAL_BROTHER
+    profile == 0 || save.brother_kind(profile) == SLOT_REAL_BROTHER
 }
 
 /// A profile missing from the card's order: its place's cells, then

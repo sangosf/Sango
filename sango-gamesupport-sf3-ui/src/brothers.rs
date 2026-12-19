@@ -27,7 +27,7 @@ use sango_gamesupport_sf3_dataview::edit::{
 use sango_gamesupport_sf3_dataview::rom::{self, SERVER_COLUMNS};
 use sango_gamesupport_sf3_dataview::save::{
     encode_emblem, BrotherSlot, EmblemError, ProfileNumber, ProfileText, Save, Version, EMBLEM_SIZE, FIRST_METEOR_SERVER, MAX_SERVER_SLOTS, NUM_NOISE_FORMS, NUM_OPPONENT_NOISE,
-    NUM_SERVERS, OPPONENT_NOISE_FORMS,
+    NUM_SERVERS, OPPONENT_NOISE_FORMS, SLOT_EMPTY, SLOT_OPPONENT_NOISE, SLOT_PENDING, SLOT_REAL_BROTHER, SLOT_SERVER,
 };
 use sango_gamesupport_sf3_dataview::version_icons;
 use unic_langid::LanguageIdentifier;
@@ -41,7 +41,7 @@ const ROGUE: u8 = 11;
 /// Whether a Brother slot's profile has Rogue Noise, which a Brother
 /// can't normally have.
 pub(crate) fn rogue_brother(save: &Save, profile: usize) -> bool {
-    profile != 0 && save.brother_kind(profile) == REAL_BROTHER && save.profile_noise(profile) == ROGUE
+    profile != 0 && save.brother_kind(profile) == SLOT_REAL_BROTHER && save.profile_noise(profile) == ROGUE
 }
 
 /// The small warning sign beside a Rogue Brother, its reason on hover.
@@ -63,7 +63,7 @@ fn no_noise_warning<'a>(lang: &LanguageIdentifier) -> Element<'a, Action> {
 /// Whether a slot holds a real Brother or an Opponent Noise, which Mega
 /// Man can't have with Rogue Noise.
 fn brother_or_opponent(save: &Save, slot: usize) -> bool {
-    matches!(save.brother_kind(slot), REAL_BROTHER | OPPONENT_NOISE)
+    save.brother_or_opponent(slot)
 }
 
 /// Whether Mega Man has Rogue Noise and still a real Brother or an
@@ -121,7 +121,7 @@ fn caption_with_signs<'a>(caption_text: String, signs: Vec<Element<'a, Action>>)
 /// [`MAX_SERVER_SLOTS`] (Sango won't add one past it, but a save can be
 /// edited by hand).
 fn too_many_servers(save: &Save) -> bool {
-    (1..=6).filter(|&s| matches!(save.brother_slot(s), BrotherSlot::Server(_))).count() > MAX_SERVER_SLOTS
+    save.slots_of_kind(SLOT_SERVER).count() > MAX_SERVER_SLOTS
 }
 
 /// A small red warning sign, `reason` on hover.
@@ -146,13 +146,6 @@ fn noise_forms(save: &Save, profile: usize) -> Vec<u8> {
         (0..NUM_NOISE_FORMS).collect()
     }
 }
-
-/// The slot kind of a real Brother; only these give Link Power.
-pub(crate) const REAL_BROTHER: u8 = 2;
-/// The slot kind of a BCD Access Port server.
-pub(crate) const SERVER: u8 = 3;
-/// The slot kind of an Opponent Noise, which lends its White Card too.
-pub(crate) const OPPONENT_NOISE: u8 = 4;
 
 const CARD_WIDTH: f32 = 300.0;
 /// A card's least height, and its padding top and bottom.
@@ -880,10 +873,10 @@ fn name<'a>(lang: &LanguageIdentifier, name: String) -> Element<'a, Action> {
 /// What a slot that holds no real Brother says instead of a profile.
 pub(crate) fn kind_label(lang: &LanguageIdentifier, kind: u8) -> String {
     match kind {
-        1 => t!(lang, "brother-slot-pending"),
-        2 => t!(lang, "brother-slot-brother"),
-        3 => t!(lang, "brother-slot-server"),
-        4 => t!(lang, "brother-slot-opponent-noise"),
+        SLOT_PENDING => t!(lang, "brother-slot-pending"),
+        SLOT_REAL_BROTHER => t!(lang, "brother-slot-brother"),
+        SLOT_SERVER => t!(lang, "brother-slot-server"),
+        SLOT_OPPONENT_NOISE => t!(lang, "brother-slot-opponent-noise"),
         _ => t!(lang, "brother-slot-empty"),
     }
 }
@@ -1726,11 +1719,11 @@ fn noise_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize, width
 /// What a Brother slot can be made to hold, in the picker's order. A
 /// pending or unknown kind only the game makes is listed while the slot
 /// holds it.
-const SLOT_KINDS: [u8; 4] = [0, 2, 3, 4];
+const SLOT_KINDS: [u8; 4] = [SLOT_EMPTY, SLOT_REAL_BROTHER, SLOT_SERVER, SLOT_OPPONENT_NOISE];
 
 fn slot_kind_label(lang: &LanguageIdentifier, kind: u8) -> String {
     match kind {
-        0 | 1 | 2 | 3 | 4 => kind_label(lang, kind),
+        SLOT_EMPTY | SLOT_PENDING | SLOT_REAL_BROTHER | SLOT_SERVER | SLOT_OPPONENT_NOISE => kind_label(lang, kind),
         _ => t!(lang, "brother-slot-other", kind = kind as i64),
     }
 }
@@ -1755,12 +1748,12 @@ fn slot_kind_input<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> E
     let current = save.brother_kind(slot);
     let mut kinds = SLOT_KINDS.to_vec();
     if !save.server_slot_free(slot) {
-        kinds.retain(|&k| k != SERVER);
+        kinds.retain(|&k| k != SLOT_SERVER);
     }
     // A Rogue Mega Man can't have Brothers or Opponent Noise: neither is
     // offered, but a slot that already is one keeps its own, in its place.
     if rogue_player(save) {
-        kinds.retain(|&k| k == current || (k != REAL_BROTHER && k != OPPONENT_NOISE));
+        kinds.retain(|&k| k == current || (k != SLOT_REAL_BROTHER && k != SLOT_OPPONENT_NOISE));
     }
     if !kinds.contains(&current) {
         kinds.push(current);
@@ -1768,13 +1761,7 @@ fn slot_kind_input<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> E
     let labels = kinds.iter().map(|&k| slot_kind_label(lang, k)).collect();
     let selected = kinds.iter().position(|&k| k == current).unwrap_or(0);
     edit_choice(labels, selected, Length::Fixed(TEXT_FIELD_WIDTH), move |i| {
-        let to = match kinds[i] {
-            0 => BrotherSlot::Empty,
-            2 => BrotherSlot::Brother,
-            3 => BrotherSlot::Server(0),
-            4 => BrotherSlot::OpponentNoise(0),
-            k => BrotherSlot::Other(k),
-        };
+        let to = Save::settable_kind(kinds[i]).unwrap_or(BrotherSlot::Other(kinds[i]));
         Action::Game(Arc::new(SetBrotherKind(slot, to)))
     })
 }
@@ -2253,7 +2240,7 @@ pub fn as_text(loaded: &OpenSave) -> Option<String> {
         save.link_power()
     );
     for slot in 1..=6 {
-        if save.brother_kind(slot) == REAL_BROTHER {
+        if save.brother_kind(slot) == SLOT_REAL_BROTHER {
             out.push_str(&format!(
                 "{slot}\t{}\t{}\t+{} LP\n",
                 save.profile_text(slot, ProfileText::Name),
