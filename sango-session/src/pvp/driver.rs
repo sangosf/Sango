@@ -532,9 +532,8 @@ fn describe_console_checks(c: &sango_match::split::SplitCheck) -> String {
     what
 }
 
-/// A per-tick timing log for latency work, written only when the
-/// directory in `SANGO_DIAG_DIR` is set, or a file `sango-log.on` sits
-/// beside the executable (then into `logs/` there). Each line, times in
+/// A per-tick timing log for latency work, written only while the
+/// diagnostics logs are on ([`crate::diag::log_dir`]). Each line, times in
 /// µs on the process's diagnostics clock: the tick's start, its input
 /// tick, the local keys, when the advance returned, when the frame was
 /// handed over, the rollback depth, local lead, skew, the pacer's target
@@ -549,16 +548,7 @@ struct TimingLog {
 
 impl TimingLog {
     fn open(local_player: usize) -> Option<TimingLog> {
-        let dir: std::path::PathBuf = match std::env::var_os("SANGO_DIAG_DIR") {
-            Some(dir) => dir.into(),
-            None => {
-                let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-                if !exe_dir.join("sango-log.on").exists() {
-                    return None;
-                }
-                exe_dir.join("logs")
-            }
-        };
+        let dir = crate::diag::log_dir()?;
         std::fs::create_dir_all(&dir).ok()?;
         let path = dir.join(format!("timing_{}_p{local_player}.log", std::process::id()));
         let file = std::fs::File::create(&path).ok()?;
