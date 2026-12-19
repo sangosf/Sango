@@ -516,8 +516,8 @@ const FOLDER_TAGS: usize = 0x4e;
 const FOLDER_DEFAULT: usize = 0x50;
 const NO_SLOT: u8 = 0xff;
 pub const NUM_FOLDERS: usize = 4;
-/// The folders that can hold a Transformation Archive: the three
-/// all four. The game's Folder screen only adds one to Folders 1-3
+/// The folders that can hold a Transformation Archive: all four. The
+/// game's Folder screen only adds one to Folders 1-3
 /// (`func_0202c958`), but the load (`func_0202a2d0`) reloads an archive on
 /// any folder, Folder 4 (XtraFldr) too, and battle uses it there.
 pub const NUM_ARCHIVE_FOLDERS: usize = 4;
@@ -1181,8 +1181,6 @@ const SUB_CARD_LIST_TOTAL: usize = SUB_CARD_LIST + 8;
 pub const NUM_SUB_CARDS: usize = SUB_CARD_LIST_COUNTS;
 /// The most of one Sub Card the game keeps.
 pub const MAX_SUB_CARD_COUNT: u8 = 99;
-/// Two bytes the game sets to 1 when it catches a mismatch: see
-/// [`SaveCheck`].
 /// Each profile's boss times (profile +0x460): a u32 per boss record
 /// from 0x81, `hours << 24 | minutes << 16 | seconds << 8 | hundredths`,
 /// [`NO_BOSS_TIME`] none. The game only ever writes Mega Man's
@@ -1193,6 +1191,8 @@ pub const NO_BOSS_TIME: u32 = 0xffff_ffff;
 /// The GA+ abilities' effects, by element (NrmlGA+ ... WoodGA+): the
 /// Galaxy Advances of that element do their top damage.
 const GA_PLUS_EFFECT: u16 = 0x3842;
+/// Two bytes the game sets to 1 when it catches a mismatch: see
+/// [`SaveCheck`].
 const MYSTERY_DATA_CHEATED: usize = 0x3d18;
 const CODE_MISMATCH: usize = 0x3d1a;
 /// The battle camera mode picked on the battle pause screen (Left/Right
@@ -1525,11 +1525,6 @@ impl Save {
         u16_at(&self.data, MAX_HP)
     }
 
-    /// Max HP before the abilities and Noise Cards: 100, plus 10 per HP
-    /// Memory and 20 per item 0x2801, at most 1000 (`Player_ComputeMaxHp`).
-    /// The item code keeps each count at 30 or less, but this reads the
-    /// count as stored (an edited save may hold more, and the game's max
-    /// HP counts all of them).
     /// How many HP Memories of `kind` (0 HPMem10, 1 HPMem20) are
     /// collected, as stored.
     pub fn hp_memories(&self, kind: usize) -> u8 {
@@ -1545,6 +1540,11 @@ impl Save {
         }
     }
 
+    /// Max HP before the abilities and Noise Cards: 100, plus 10 per HP
+    /// Memory and 20 per item 0x2801, at most 1000 (`Player_ComputeMaxHp`).
+    /// The item code keeps each count at 30 or less, but this reads the
+    /// count as stored (an edited save may hold more, and the game's max
+    /// HP counts all of them).
     pub fn base_hp(&self) -> u32 {
         let count = |item: usize| self.data[HP_MEMORY_COUNTS + item] as u32;
         (100 + 10 * count(0) + 20 * count(1)).min(MAX_BASE_HP)
@@ -1625,8 +1625,8 @@ impl Save {
         self.folder_archive_loaded(self.equipped_folder()).map(|a| a.noise).filter(|&n| n != 0)
     }
 
-    /// Put archive `id` on the folder, or take it off with 0. Only the
-    /// any of the four folders loads one ([`NUM_ARCHIVE_FOLDERS`]).
+    /// Put archive `id` on the folder, or take it off with 0. Any of the
+    /// four folders can hold one ([`NUM_ARCHIVE_FOLDERS`]).
     pub fn set_folder_archive(&mut self, folder: usize, id: u16) {
         if folder < NUM_ARCHIVE_FOLDERS {
             put_u16(&mut self.data, FOLDER_ENTRIES + folder * 4 + 2, id);
@@ -2001,7 +2001,6 @@ impl Save {
         self.edited = true;
     }
 
-    /// A profile's Noise form (0 none, 1 Libra ... 11 Rogue).
     /// The card a file (`data`, its `gSaveData`) leads with in the save
     /// picker: the one with the most copies in the equipped folder (a
     /// Transformation Archive's cards when it holds one), Mega Man's own
@@ -2054,6 +2053,7 @@ impl Save {
             .or_else(|| tied.first().copied())
     }
 
+    /// A profile's Noise form (0 none, 1 Libra ... 11 Rogue).
     pub fn profile_noise(&self, profile: usize) -> u8 {
         self.data[Self::profile(profile) + PROFILE_NOISE]
     }
@@ -2105,7 +2105,7 @@ impl Save {
                 for slot in 0..FOLDER_SIZE {
                     let at = Self::folder_card_at(folder, slot);
                     let id = swap(u16_at(&self.data, at));
-                put_u16(&mut self.data, at, id);
+                    put_u16(&mut self.data, at, id);
                 }
             }
             for slot in 0..FOLDER_SIZE {

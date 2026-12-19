@@ -209,14 +209,14 @@ impl OpponentView {
     }
 }
 
-/// Read the old `show_opponent_pip: bool` setting as well as the new
-/// four-way enum. The field itself carries a serde alias below, so an
-/// existing `true` becomes picture-in-picture without invalidating the
-/// user's whole config file.
 fn default_live_opponent_view() -> OpponentView {
     OpponentView::StackVertically
 }
 
+/// Read the old `show_opponent_pip: bool` setting as well as the new
+/// four-way enum. The field itself carries a serde alias below, so an
+/// existing `true` becomes picture-in-picture without invalidating the
+/// user's whole config file.
 fn de_opponent_view<'de, D: serde::Deserializer<'de>>(d: D) -> Result<OpponentView, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]

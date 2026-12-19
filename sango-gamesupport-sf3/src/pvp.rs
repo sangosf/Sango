@@ -70,8 +70,8 @@ pub fn direct_input() -> bool {
     DIRECT_INPUT.load(Ordering::Relaxed)
 }
 
-/// Sim 15's longer CPU slices for matches started from here on (a
-/// Debug toggle). Like the feed, both peers must agree, so it is part of
+/// Sim 15's longer CPU slices for matches started from here on (the
+/// Settings > Netplay toggle). Like the feed, both peers must agree, so it is part of
 /// the sim version and the lobby turns away a peer on the other one. Off
 /// by default: sim 14.
 static LONG_SLICES: AtomicBool = AtomicBool::new(false);
@@ -249,8 +249,8 @@ impl sango_backend_melonds::GameSupport for Pvp {
     /// 11: 10 with the CPUs in slices of up to 1024 system cycles instead
     ///    of 256 (~14% less to run a frame). DEPRECATED (2026-12-11): a
     ///    match on it split the two consoles' own link (replayed exactly,
-    ///    so the simulation, not the network). Kept as a Debug toggle and
-    ///    for its recordings; it never becomes the default.
+    ///    so the simulation, not the network). Kept only for its
+    ///    recordings; no setting picks it.
     ///
     ///    (That split was the round-opening gap 12 fixes, not the slices:
     ///    it shows on 10 the same way.)
@@ -261,13 +261,14 @@ impl sango_backend_melonds::GameSupport for Pvp {
     ///    counts every battle frame, then ran a frame apart for the
     ///    whole next round. Both pad objects are also cleared at each
     ///    round's start, so nothing from before it can carry over.
-    /// 13: 12 with 11's CPU slices (a Debug toggle until 15 replaced it).
+    /// 13: 12 with 11's CPU slices (picked by the slices toggle until 15
+    ///    replaced it).
     /// 14: 12 with fighting frames waiting for their DataSharing set: a
     ///    console that ran one without it (its partner's frame had run
     ///    long) was a set behind for the rest of the match, so the next
     ///    round's Custom Screen took its OK a frame apart on the two
     ///    consoles and the round went on from there apart.
-    /// 15: 14 with 11's CPU slices (the Debug toggle).
+    /// 15: 14 with 11's CPU slices (the Settings > Netplay toggle).
     ///
     /// The next simulation revision is 16.
     ///
@@ -2611,7 +2612,7 @@ mod tests {
         assert_eq!(super::US_RJ.sim_version(), 14);
         assert_eq!(super::US_RJ_DIRECT.sim_version(), 14);
         assert_eq!(super::US_RJ_DATASHARING.sim_version(), 8);
-        // The Debug tab's longer slices: sim 15, never 11 or 13 any more.
+        // The Netplay setting's longer slices: sim 15, never 11 or 13 any more.
         super::set_long_slices(true);
         assert_eq!(super::US_RJ.sim_version(), 15);
         super::set_long_slices(false);
