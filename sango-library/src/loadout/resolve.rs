@@ -84,9 +84,10 @@ impl Resolver<'_> {
         };
         let save = game.parse_save(&bytes)?;
         let rom = rom::load(self.roms, game, selection.mods())?;
+        // The session keeps the ROM itself (below); the assets parse a copy.
         let prepared = sango_gamesupport_common_dataview::model::prepare(
             game,
-            &rom,
+            rom.clone(),
             selection.save.clone().unwrap_or_default(),
             save,
             crate::mods::display(selection.mods()),
@@ -141,7 +142,7 @@ impl Resolver<'_> {
             }
             Err(e) => return Err(e),
         };
-        let prepared = sango_gamesupport_common_dataview::model::prepare(game, &rom, save_path, save, display);
+        let prepared = sango_gamesupport_common_dataview::model::prepare(game, rom, save_path, save, display);
         *cached = Some(PreviewAssets {
             roms: self.roms.clone(),
             generation,

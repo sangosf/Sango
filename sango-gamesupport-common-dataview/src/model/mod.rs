@@ -57,7 +57,7 @@ pub fn probe_editability(
 
 pub fn prepare(
     game: GameRef,
-    rom: &[u8],
+    rom: Vec<u8>,
     save_path: std::path::PathBuf,
     save: sango_gamesupport::BoxedSave,
     display: sango_gamesupport::AssetDisplay,

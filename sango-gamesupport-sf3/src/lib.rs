@@ -95,7 +95,7 @@ pub static SF3_RJ_US: Game = Game {
     parse_save_fn: parse_save_red_joker,
     // Everything comes off the cart image itself.
     load_rom_assets_fn: Some(|rom, _wram, _charset, display| {
-        sango_gamesupport_common_dataview::wrap_assets(Box::new(dataview::rom::Assets::new_with(&dataview::rom::CRRE_00, rom.to_vec(), display)))
+        sango_gamesupport_common_dataview::wrap_assets(Box::new(dataview::rom::Assets::new_with(&dataview::rom::CRRE_00, rom, display)))
     }),
 
     pvp: &ENGINE_PVP_CRRE_00,
@@ -115,7 +115,7 @@ pub static SF3_BA_US: Game = Game {
 
     parse_save_fn: parse_save_black_ace,
     load_rom_assets_fn: Some(|rom, _wram, _charset, display| {
-        sango_gamesupport_common_dataview::wrap_assets(Box::new(dataview::rom::Assets::new_with(&dataview::rom::CRBE_00, rom.to_vec(), display)))
+        sango_gamesupport_common_dataview::wrap_assets(Box::new(dataview::rom::Assets::new_with(&dataview::rom::CRBE_00, rom, display)))
     }),
 
     pvp: &ENGINE_PVP_CRBE_00,
@@ -137,7 +137,7 @@ pub static RNR3_RJ: Game = Game {
 
     parse_save_fn: parse_save_red_joker,
     load_rom_assets_fn: Some(|rom, _wram, _charset, display| {
-        sango_gamesupport_common_dataview::wrap_assets(Box::new(dataview::rom::Assets::new_with(&dataview::rom::CRRJ_01, rom.to_vec(), display)))
+        sango_gamesupport_common_dataview::wrap_assets(Box::new(dataview::rom::Assets::new_with(&dataview::rom::CRRJ_01, rom, display)))
     }),
 
     pvp: &ENGINE_PVP_CRRJ_01,
@@ -157,7 +157,7 @@ pub static RNR3_BA: Game = Game {
 
     parse_save_fn: parse_save_black_ace,
     load_rom_assets_fn: Some(|rom, _wram, _charset, display| {
-        sango_gamesupport_common_dataview::wrap_assets(Box::new(dataview::rom::Assets::new_with(&dataview::rom::CRBJ_01, rom.to_vec(), display)))
+        sango_gamesupport_common_dataview::wrap_assets(Box::new(dataview::rom::Assets::new_with(&dataview::rom::CRBJ_01, rom, display)))
     }),
 
     pvp: &ENGINE_PVP_CRBJ_01,

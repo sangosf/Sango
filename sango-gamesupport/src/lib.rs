@@ -192,9 +192,10 @@ pub struct Game {
     pub parse_save_fn: fn(&[u8]) -> Result<BoxedSave, Error>,
     /// Build the ROM Assets for this game. `charset` overrides the
     /// per-game default character set; pass `None` for the default.
-    /// `None` when this game has no save/ROM model.
+    /// `None` when this game has no save/ROM model. Takes the ROM by
+    /// value, so a parser that wants an owned image makes no copy of it.
     pub load_rom_assets_fn:
-        Option<fn(rom: &[u8], wram: &[u8], charset: Option<&[&str]>, display: AssetDisplay) -> BoxedAssets>,
+        Option<fn(rom: Vec<u8>, wram: &[u8], charset: Option<&[&str]>, display: AssetDisplay) -> BoxedAssets>,
     /// How this game starts a match, plays on its own, and replays a
     /// recording — all on whatever emulator it runs, which nothing
     /// outside the game's own crate ever learns. Also how this build
@@ -237,7 +238,7 @@ impl Game {
 
     pub fn load_rom_assets(
         &self,
-        rom: &[u8],
+        rom: Vec<u8>,
         wram: &[u8],
         charset: Option<&[&str]>,
         display: AssetDisplay,
