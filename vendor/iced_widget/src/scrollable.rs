@@ -2126,9 +2126,9 @@ impl Scrollbars {
                 height: (bounds.height - x_scrollbar_height).max(0.0),
             };
 
-            // Sango: a page arrow at each end, as wide as the bar, a gap,
-            // and the rail between.
-            let (arrow, gap) = arrow_metrics(
+            // Sango: a little space at each end, a page arrow as wide as
+            // the bar, a gap, and the rail between.
+            let (end, arrow, gap) = arrow_metrics(
                 arrows && width > 0.0,
                 total_scrollbar_width,
                 total_scrollbar_bounds.height,
@@ -2139,11 +2139,11 @@ impl Scrollbars {
                 x: bounds.x + bounds.width
                     - total_scrollbar_width / 2.0
                     - width / 2.0,
-                y: bounds.y + arrow + gap,
+                y: bounds.y + end + arrow + gap,
                 width,
                 height: (bounds.height
                     - x_scrollbar_height
-                    - 2.0 * (arrow + gap))
+                    - 2.0 * (end + arrow + gap))
                     .max(0.0),
             };
 
@@ -2182,12 +2182,14 @@ impl Scrollbars {
                 arrows: (arrow > 0.0).then(|| {
                     [
                         Rectangle {
+                            y: total_scrollbar_bounds.y + end,
                             height: arrow,
                             ..total_scrollbar_bounds
                         },
                         Rectangle {
                             y: total_scrollbar_bounds.y
                                 + total_scrollbar_bounds.height
+                                - end
                                 - arrow,
                             height: arrow,
                             ..total_scrollbar_bounds
@@ -2224,9 +2226,9 @@ impl Scrollbars {
                 height: total_scrollbar_height,
             };
 
-            // Sango: a page arrow at each end, as tall as the bar, a gap,
-            // and the rail between.
-            let (arrow, gap) = arrow_metrics(
+            // Sango: a little space at each end, a page arrow as tall as
+            // the bar, a gap, and the rail between.
+            let (end, arrow, gap) = arrow_metrics(
                 arrows && width > 0.0,
                 total_scrollbar_height,
                 total_scrollbar_bounds.width,
@@ -2234,11 +2236,11 @@ impl Scrollbars {
 
             // Bounds of just the scrollbar
             let scrollbar_bounds = Rectangle {
-                x: bounds.x + arrow + gap,
+                x: bounds.x + end + arrow + gap,
                 y: bounds.y + bounds.height
                     - total_scrollbar_height / 2.0
                     - width / 2.0,
-                width: (bounds.width - scrollbar_y_width - 2.0 * (arrow + gap))
+                width: (bounds.width - scrollbar_y_width - 2.0 * (end + arrow + gap))
                     .max(0.0),
                 height: width,
             };
@@ -2277,12 +2279,14 @@ impl Scrollbars {
                 arrows: (arrow > 0.0).then(|| {
                     [
                         Rectangle {
+                            x: total_scrollbar_bounds.x + end,
                             width: arrow,
                             ..total_scrollbar_bounds
                         },
                         Rectangle {
                             x: total_scrollbar_bounds.x
                                 + total_scrollbar_bounds.width
+                                - end
                                 - arrow,
                             width: arrow,
                             ..total_scrollbar_bounds
@@ -2468,15 +2472,17 @@ enum ArrowDirection {
     Right,
 }
 
-/// Sango: the page arrow's length along the rail and the gap between it
-/// and the rail, for a bar `width` wide along a `length` long side; none
-/// on a side too short to hold them and some rail.
-fn arrow_metrics(arrows: bool, width: f32, length: f32) -> (f32, f32) {
-    let (arrow, gap) = (width * 0.8, width * 0.5);
-    if arrows && length > 2.0 * (arrow + gap) + 2.0 * width {
-        (arrow, gap)
+/// Sango: the space between each end of the scroll area and its page
+/// arrow (as browsers leave it), the arrow's length along the rail and
+/// the gap between it and the rail, for a bar `width` wide along a
+/// `length` long side; none on a side too short to hold them and some
+/// rail.
+fn arrow_metrics(arrows: bool, width: f32, length: f32) -> (f32, f32, f32) {
+    let (end, arrow, gap) = (width * 0.4, width * 0.8, width * 0.5);
+    if arrows && length > 2.0 * (end + arrow + gap) + 2.0 * width {
+        (end, arrow, gap)
     } else {
-        (0.0, 0.0)
+        (0.0, 0.0, 0.0)
     }
 }
 
