@@ -113,6 +113,24 @@ impl FolderExtra {
     }
 }
 
+/// Whether `extras` hold White Cards (cards by ID) and Brother cards
+/// (pictures): which of the Show ticks the folder has.
+fn extra_kinds(extras: &[FolderExtra]) -> (bool, bool) {
+    let has_white_cards = extras.iter().any(|e| matches!(e.item, StripItem::Card(..)));
+    let has_brother_cards = extras.iter().any(|e| matches!(e.item, StripItem::Picture { .. }));
+    (has_white_cards, has_brother_cards)
+}
+
+/// The `extras` the Show White Cards and Show Brother cards ticks in
+/// `state` leave in, in their order.
+fn shown_extras(mut extras: Vec<FolderExtra>, state: &State) -> Vec<FolderExtra> {
+    extras.retain(|e| match e.item {
+        StripItem::Card(..) => state.folder_show_white_cards,
+        StripItem::Picture { .. } => state.folder_show_brother_cards,
+    });
+    extras
+}
+
 /// `extras` side by side as the folder lists them, with how many each
 /// row stands for: grouped, the same card with the same mark and switch
 /// one row (the White Cards a set holds twice); a picture is its own.
@@ -182,32 +200,19 @@ pub fn render_folder_read_only_edit<'a>(
     let Some((body, visible_idx, folder_idx)) = view_card_rows::<Action>(lang, loaded, opts, true) else {
         return placeholder(t!(lang, "save-empty"));
     };
-    let has_white_cards = extras.iter().any(|e| matches!(e.item, StripItem::Card(..)));
-    let has_brother_cards = extras.iter().any(|e| matches!(e.item, StripItem::Picture { .. }));
+    let (has_white_cards, has_brother_cards) = extra_kinds(&extras);
     let mut rows: Vec<Element<'a, Action>> = vec![body.into()];
     // Laid out and grouped as the cards above them are, the White Cards
     // stacking with Group by card (owner, 2026-12-16); a click switches
     // one on or off, as its edit row's does.
-    let shown: Vec<FolderExtra> = extras
-        .into_iter()
-        .filter(|e| match e.item {
-            StripItem::Card(..) => state.folder_show_white_cards,
-            StripItem::Picture { .. } => state.folder_show_brother_cards,
-        })
-        .collect();
+    let shown = shown_extras(extras, state);
     for (i, (extra, count)) in extra_rows(shown, opts.folder_grouped).into_iter().enumerate() {
         let switch = extra.switch.clone();
         // Its edit button at the end, in the room the cards above keep
         // for it (owner, 2026-12-16).
         let edit = extra.edit.clone().map(|(action, tip)| edit_button(action, tip));
         let row = extra_view_row(lang, loaded, extra, count, opts.folder_grouped, visible_idx + i, folder_idx, edit);
-        rows.push(match switch {
-            Some(action) => iced::widget::mouse_area(row)
-                .on_press(action)
-                .interaction(iced::mouse::Interaction::Pointer)
-                .into(),
-            None => row,
-        });
+        rows.push(clickable(row, switch, None));
     }
     let list = crate::widgets::hover_gaps(
         iced::widget::Column::with_children(rows)
@@ -260,63 +265,9 @@ fn view_card_rows<M: 'static>(
     let chips_view = loaded.save.view_chips()?;
     let assets = loaded.assets.as_ref();
     let folder_idx = crate::dataview::save::shown_folder(&*chips_view, opts.folder);
-    // Read-only display treats "unsupported" and "unset" the same —
-    // flatten the outer Option away.
-    let regular_idx = chips_view.regular_chip_index(folder_idx).flatten();
-    let tag_idxs = chips_view.tag_chip_indexes(folder_idx).flatten();
     let limits = crate::dataview::build::folder_limits(loaded.save.as_ref(), assets, folder_idx);
     let usage = FolderUsage::scan(loaded.save.as_ref(), loaded.assets.as_ref(), folder_idx);
-
-    // Pull the 30-chip folder. The Regular chip is stored at its real
-    // grid slot in every game that has one, so `regular_idx` already is
-    // its display position.
-    let folder_size = chips_view.folder_size();
-    let chips: Vec<Option<crate::dataview::save::Chip>> =
-        (0..folder_size).map(|i| chips_view.chip(folder_idx, i)).collect();
-
-    // Build display items: either grouped (collapsed by chip identity)
-    // or per-slot (one row per slot, possibly empty).
-    type Item = (Option<crate::dataview::save::Chip>, GroupedChip);
-    let items: Vec<Item> = if grouped {
-        let mut grouped_map: indexmap::IndexMap<Option<crate::dataview::save::Chip>, GroupedChip> =
-            indexmap::IndexMap::new();
-        for (i, chip) in chips.iter().enumerate() {
-            let g = grouped_map.entry(chip.clone()).or_default();
-            g.count += 1;
-            g.slots.push(i);
-            if regular_idx == Some(i) {
-                g.is_regular = true;
-            }
-            if let Some(t) = tag_idxs {
-                if t[0] == i {
-                    g.has_tag1 = true;
-                }
-                if t[1] == i {
-                    g.has_tag2 = true;
-                }
-            }
-        }
-        grouped_map.into_iter().collect()
-    } else {
-        chips
-            .into_iter()
-            .enumerate()
-            .map(|(i, c)| {
-                let [t1, t2] = tag_idxs.map(|t| [t[0] == i, t[1] == i]).unwrap_or([false, false]);
-                (
-                    c,
-                    GroupedChip {
-                        count: 1,
-                        is_regular: regular_idx == Some(i),
-                        has_tag1: t1,
-                        has_tag2: t2,
-                        slots: vec![i],
-                        ..Default::default()
-                    },
-                )
-            })
-            .collect()
-    };
+    let items = folder_items(&*chips_view, folder_idx, grouped);
 
     // No column header. The rows themselves carry enough visual info
     // (icon, name, element icon, ATK value) that a label
@@ -355,6 +306,68 @@ fn view_card_rows<M: 'static>(
         visible_idx += 1;
     }
     Some((body, visible_idx, folder_idx))
+}
+
+/// The folder's cards as the read-only list and the clipboard show them:
+/// grouped, one item per card (collapsed by card identity, the empty
+/// slots one item too) with its count, slots and marks; else one item
+/// per slot, empty or not.
+fn folder_items(
+    chips_view: &dyn crate::dataview::save::ChipsView,
+    folder_idx: usize,
+    grouped: bool,
+) -> Vec<(Option<crate::dataview::save::Chip>, GroupedChip)> {
+    // Read-only display treats "unsupported" and "unset" the same —
+    // flatten the outer Option away.
+    let regular_idx = chips_view.regular_chip_index(folder_idx).flatten();
+    let tag_idxs = chips_view.tag_chip_indexes(folder_idx).flatten();
+
+    // Pull the 30-chip folder. The Regular chip is stored at its real
+    // grid slot in every game that has one, so `regular_idx` already is
+    // its display position.
+    let chips: Vec<Option<crate::dataview::save::Chip>> =
+        (0..chips_view.folder_size()).map(|i| chips_view.chip(folder_idx, i)).collect();
+
+    if grouped {
+        let mut grouped_map: indexmap::IndexMap<Option<crate::dataview::save::Chip>, GroupedChip> =
+            indexmap::IndexMap::new();
+        for (i, chip) in chips.iter().enumerate() {
+            let g = grouped_map.entry(chip.clone()).or_default();
+            g.count += 1;
+            g.slots.push(i);
+            if regular_idx == Some(i) {
+                g.is_regular = true;
+            }
+            if let Some(t) = tag_idxs {
+                if t[0] == i {
+                    g.has_tag1 = true;
+                }
+                if t[1] == i {
+                    g.has_tag2 = true;
+                }
+            }
+        }
+        grouped_map.into_iter().collect()
+    } else {
+        chips
+            .into_iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let [t1, t2] = tag_idxs.map(|t| [t[0] == i, t[1] == i]).unwrap_or([false, false]);
+                (
+                    c,
+                    GroupedChip {
+                        count: 1,
+                        is_regular: regular_idx == Some(i),
+                        has_tag1: t1,
+                        has_tag2: t2,
+                        slots: vec![i],
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect()
+    }
 }
 
 /// A mark over or under a card of an [`icon_strip`]: its words, its
@@ -474,7 +487,6 @@ pub fn icon_strip<'a, M: 'a>(
 
 /// [`icon_strip`]'s lines for `width` logical pixels.
 fn strip_lines<'a, M: 'a>(loaded: &'a OpenSave, items: Vec<StripItem>, width: f32) -> Element<'a, M> {
-    let assets = loaded.assets.as_ref();
     // Every card a whole number of screen pixels wide and 2 logical
     // pixels apart, rounded to whole screen pixels too, so the gaps
     // don't alternate at a fractional display scale.
@@ -482,21 +494,13 @@ fn strip_lines<'a, M: 'a>(loaded: &'a OpenSave, items: Vec<StripItem>, width: f3
     let whole = |v: f32| (v * scale).round().max(1.0) / scale;
     let fit = chip_icon_box(loaded);
     let fit = (whole(fit.0), whole(fit.1));
-    let cell_width = fit.0;
     // The gaps between the cards and between the lines are their hover
     // areas, half to each side, so the flyout goes straight from one card
     // to the next instead of dropping in between.
     let gap = strip_gap_pixels(scale);
     let before = (gap / 2.0).floor();
     let (before, after) = (before / scale, (gap - before) / scale);
-    let mark_height = 16.0;
-    // As many cards to a line as fit, the lines as even as they go; two
-    // at the least.
-    let gap_width = gap / scale;
-    let fitting = (((width + gap_width) / (cell_width + gap_width)).floor() as usize).max(1);
-    let lines_count = items.len().div_ceil(fitting).max(2).min(items.len().max(1));
-    let per_line = items.len().div_ceil(lines_count).max(1);
-    let lines_count = items.len().div_ceil(per_line);
+    let (per_line, lines_count) = strip_line_lengths(items.len(), width, fit.0, gap / scale);
     let mut lines = column![];
     let mark_gap = whole(4.0);
     let mut items = items.into_iter().peekable();
@@ -508,134 +512,143 @@ fn strip_lines<'a, M: 'a>(loaded: &'a OpenSave, items: Vec<StripItem>, width: f3
         let mut r = row![].align_y(if above { Alignment::End } else { Alignment::Start });
         let count = line.len();
         for (i, item) in line.into_iter().enumerate() {
-            type Flyout = (Option<(u32, u32, iced_image::Handle)>, Option<String>, Option<iced::Color>);
-            let (picture, mark, width, flyout, off): (Element<'a, M>, Option<StripMark>, Length, Flyout, bool) = match item {
-                StripItem::Card(id, mark, off) => {
-                    let info = assets.chip(id);
-                    let tint = chip_tint(info.as_deref());
-                    let description = card_description(info.as_ref().and_then(|i| i.description()), id);
-                    let image = loaded.chip_images.get(id).cloned().flatten();
-                    // The bare picture in the card's box, without the
-                    // 28 px minimum a list row's icon cell keeps.
-                    let icon: Element<'a, M> = match chip_icon_handle(loaded, id) {
-                        Some(h) => crate::widgets::pixel_snap(
-                            Image::new(h.clone())
-                                .width(Length::Fixed(fit.0))
-                                .height(Length::Fixed(fit.1))
-                                .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), fit))
-                                .content_fit(ContentFit::Fill),
-                        ),
-                        None => Space::new().width(Length::Fixed(fit.0)).height(Length::Fixed(fit.1)).into(),
-                    };
-                    (icon, mark, Length::Fixed(cell_width), (image, description, tint), off)
-                }
-                // In a card's box, as a card's picture takes it.
-                StripItem::Picture {
-                    dimmed,
-                    picture,
-                    times,
-                    flyout,
-                    description,
-                } => (
-                    // Whole screen pixels, so the next card doesn't land
-                    // at a fractional position.
-                    container(match picture {
-                        Some((w, h, handle)) => {
-                            let whole = |n: u32| (n as f32 * times).round() / scale;
-                            crate::widgets::pixel_snap(
-                                Image::new(handle)
-                                    .width(Length::Fixed(whole(w)))
-                                    .height(Length::Fixed(whole(h)))
-                                    .filter_method(if times < 1.0 {
-                                        iced_image::FilterMethod::Linear
-                                    } else {
-                                        iced_image::FilterMethod::Nearest
-                                    }),
-                            )
-                        }
-                        None => Space::new().into(),
-                    })
-                        .center_x(Length::Fixed(fit.0))
-                        .center_y(Length::Fixed(fit.1))
-                        .into(),
-                    None,
-                    Length::Fixed(cell_width),
-                    (flyout, description, None),
-                    dimmed,
-                ),
-            };
-            // Switched off: the picture and its mark washed out, as the
-            // editor tabs wash out what is turned off.
-            let wash = |content: Element<'a, M>| -> Element<'a, M> {
-                if !off {
-                    return content;
-                }
-                stack![
-                    content,
-                    container(Space::new())
-                        .width(Fill)
-                        .height(Fill)
-                        .style(|theme: &iced::Theme| container::Style {
-                            background: Some(iced::Background::Color(iced::Color {
-                                a: 0.6,
-                                ..theme.palette().background
-                            })),
-                            ..Default::default()
-                        }),
-                ]
-                .into()
-            };
-            let picture = wash(picture);
-            let mut cell = column![].align_x(Alignment::Center).width(width).spacing(mark_gap);
-            let mark: Option<Element<'a, M>> = any_mark.then(|| {
-                let badge: Element<'a, M> = match mark {
-                    Some(m) => wash(container(text(m.label).size(10).color(m.text))
-                        .padding([1, 4])
-                        .style(move |_| container::Style {
-                            background: Some(iced::Background::Color(m.color)),
-                            border: iced::Border {
-                                radius: 3.0.into(),
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        })
-                        .into()),
-                    None => Space::new().into(),
-                };
-                container(badge)
-                    .height(Length::Fixed(mark_height))
-                    .center_x(width)
-                    .align_y(if above {
-                        iced::alignment::Vertical::Bottom
-                    } else {
-                        iced::alignment::Vertical::Top
-                    })
-                    .into()
-            });
-            if above {
-                if let Some(mark) = mark {
-                    cell = cell.push(mark);
-                }
-                cell = cell.push(picture);
-            } else {
-                cell = cell.push(picture);
-                if let Some(mark) = mark {
-                    cell = cell.push(mark);
-                }
-            }
             let padding = iced::Padding {
                 top: if line_idx > 0 { after } else { 0.0 },
                 bottom: if line_idx + 1 < lines_count { before } else { 0.0 },
                 left: if i > 0 { after } else { 0.0 },
                 right: if i + 1 < count { before } else { 0.0 },
             };
-            let (image, description, tint) = flyout;
-            r = r.push(chip_popover(container(cell).padding(padding).into(), image, description, tint));
+            r = r.push(strip_cell(loaded, item, fit, any_mark, above, mark_gap, padding));
         }
         lines = lines.push(r);
         line_idx += 1;
     }
     lines.into()
+}
+
+/// How an [`icon_strip`] of `count` cards `cell_width` wide, `gap_width`
+/// apart, lays out in `width`: the cards to a line and the lines. As many
+/// cards to a line as fit, the lines as even as they go; two at the
+/// least.
+fn strip_line_lengths(count: usize, width: f32, cell_width: f32, gap_width: f32) -> (usize, usize) {
+    let fitting = (((width + gap_width) / (cell_width + gap_width)).floor() as usize).max(1);
+    let lines_count = count.div_ceil(fitting).max(2).min(count.max(1));
+    let per_line = count.div_ceil(lines_count).max(1);
+    (per_line, count.div_ceil(per_line))
+}
+
+/// A strip card's flyout: its picture, description and tint.
+type StripFlyout = (Option<(u32, u32, iced_image::Handle)>, Option<String>, Option<iced::Color>);
+
+/// One card of an [`icon_strip`] line in its `fit` box, `padding` round
+/// it, with its flyout: its mark in a row of its own when the line has
+/// any (`any_mark`), above the picture on the first line (`above`) and
+/// below it on the others, `mark_gap` from it.
+fn strip_cell<'a, M: 'a>(
+    loaded: &'a OpenSave,
+    item: StripItem,
+    fit: (f32, f32),
+    any_mark: bool,
+    above: bool,
+    mark_gap: f32,
+    padding: iced::Padding,
+) -> Element<'a, M> {
+    let width = Length::Fixed(fit.0);
+    let (picture, mark, flyout, off) = strip_cell_parts(loaded, item, fit);
+    // Switched off: the picture and its mark washed out, as the
+    // editor tabs wash out what is turned off.
+    let wash = |content: Element<'a, M>| -> Element<'a, M> {
+        if off {
+            background_washed(content)
+        } else {
+            content
+        }
+    };
+    let picture = wash(picture);
+    let mut cell = column![].align_x(Alignment::Center).width(width).spacing(mark_gap);
+    let mark = any_mark.then(|| strip_mark(mark.map(|m| wash(mark_badge(m))), width, above));
+    if above {
+        if let Some(mark) = mark {
+            cell = cell.push(mark);
+        }
+        cell = cell.push(picture);
+    } else {
+        cell = cell.push(picture);
+        if let Some(mark) = mark {
+            cell = cell.push(mark);
+        }
+    }
+    let (image, description, tint) = flyout;
+    chip_popover(container(cell).padding(padding).into(), image, description, tint)
+}
+
+/// A strip card's picture in its `fit` box, its mark, its flyout and
+/// whether it is switched off.
+fn strip_cell_parts<'a, M: 'a>(
+    loaded: &'a OpenSave,
+    item: StripItem,
+    fit: (f32, f32),
+) -> (Element<'a, M>, Option<StripMark>, StripFlyout, bool) {
+    match item {
+        StripItem::Card(id, mark, off) => {
+            let info = loaded.assets.chip(id);
+            let tint = chip_tint(info.as_deref());
+            let description = card_description(info.as_ref().and_then(|i| i.description()), id);
+            let image = loaded.chip_images.get(id).cloned().flatten();
+            (strip_card_picture(loaded, id), mark, (image, description, tint), off)
+        }
+        // In a card's box, as a card's picture takes it.
+        StripItem::Picture {
+            dimmed,
+            picture,
+            times,
+            flyout,
+            description,
+        } => {
+            let scale = crate::widgets::pixel_scale();
+            (
+                // Whole screen pixels, so the next card doesn't land
+                // at a fractional position.
+                container(match picture {
+                    Some((w, h, handle)) => {
+                        let whole = |n: u32| (n as f32 * times).round() / scale;
+                        crate::widgets::pixel_snap(
+                            Image::new(handle)
+                                .width(Length::Fixed(whole(w)))
+                                .height(Length::Fixed(whole(h)))
+                                .filter_method(if times < 1.0 {
+                                    iced_image::FilterMethod::Linear
+                                } else {
+                                    iced_image::FilterMethod::Nearest
+                                }),
+                        )
+                    }
+                    None => Space::new().into(),
+                })
+                .center_x(Length::Fixed(fit.0))
+                .center_y(Length::Fixed(fit.1))
+                .into(),
+                None,
+                (flyout, description, None),
+                dimmed,
+            )
+        }
+    }
+}
+
+/// A strip card's mark row, `width` wide: its `badge` (empty for a card
+/// without one) at the bottom above the picture, else at the top.
+fn strip_mark<'a, M: 'a>(badge: Option<Element<'a, M>>, width: Length, above: bool) -> Element<'a, M> {
+    let mark_height = 16.0;
+    container(badge.unwrap_or_else(|| Space::new().into()))
+        .height(Length::Fixed(mark_height))
+        .center_x(width)
+        .align_y(if above {
+            iced::alignment::Vertical::Bottom
+        } else {
+            iced::alignment::Vertical::Top
+        })
+        .into()
 }
 
 /// How many copies of a Standard card right-clicking it in the library
@@ -669,11 +682,6 @@ pub fn render_folder_edit<'a>(
         return placeholder(t!(lang, "save-empty"));
     };
     let folder_idx = crate::dataview::save::shown_folder(&*chips_view, state.folder);
-    // Outer Some = the game has the feature, so show its toggle.
-    let reg = chips_view.regular_chip_index(folder_idx);
-    let regular_supported = reg.is_some();
-    let regular_idx = reg.flatten();
-    let tag_supported = chips_view.tag_chip_indexes(folder_idx).is_some();
 
     // Folder-construction limits (Mega/Giga class caps, per-card copy cap,
     // Standard-only DEF/TAG). A folder the game doesn't check has none.
@@ -686,6 +694,67 @@ pub fn render_folder_edit<'a>(
     let filled = (0..folder_size)
         .filter(|&i| chips_view.chip(folder_idx, i).is_some())
         .count();
+    let folder_rows =
+        folder_edit_slot_rows(lang, loaded, edit, &*chips_view, folder_idx, &limits, &usage, &disabled_card_reason, filled);
+    // Draggable list: grab a card row (or a gap) and drop it to reorder.
+    let folder_list = reorder_list(folder_rows, Action::ReorderChips);
+    // The game's own rows after the folder's cards (they don't move),
+    // each with its switch.
+    // Which kinds the folder has, before the ticks on the Mega / Giga
+    // line (owner, 2026-12-16) leave any out: a tick shows while its kind
+    // is there to show.
+    let (has_white_cards, has_brother_cards) = extra_kinds(&extras);
+    let folder_list = with_extra_edit_rows(loaded, folder_list, shown_extras(extras, state), folder_size, folder_idx);
+    let header_row = folder_edit_title(lang, state, filled, folder_size, chips_view.folder_checked(folder_idx));
+    let stats_row = folder_edit_stats(
+        lang,
+        state,
+        assets,
+        &limits,
+        &usage,
+        show_ticks && has_white_cards,
+        show_ticks && has_brother_cards,
+    );
+    let header_col = column![header_row, stats_row].spacing(4);
+    let folder_header = container(header_col).width(Fill).padding(style::HEADER_PADDING);
+    let folder_pane = editor_pane(folder_header, folder_list);
+
+    // ----- Right pane: the card library -----
+    let library = folder_edit_library(
+        lang,
+        loaded,
+        state,
+        folder_idx,
+        &limits,
+        &usage,
+        &disabled_card_reason,
+        filled >= folder_size,
+    );
+    editor_panes(folder_pane, library)
+}
+
+/// The folder editor's slot rows, one per slot of the folder, with each
+/// card's DEF / TAG toggles allowed or not, its issues and the copies a
+/// click on it adds (see [`render_folder_edit`]).
+#[allow(clippy::too_many_arguments)]
+fn folder_edit_slot_rows<'a>(
+    lang: &'a LanguageIdentifier,
+    loaded: &'a OpenSave,
+    edit: &EditState,
+    chips_view: &dyn crate::dataview::save::ChipsView,
+    folder_idx: usize,
+    limits: &crate::dataview::save::FolderLimits,
+    usage: &FolderUsage,
+    disabled_card_reason: &dyn Fn(usize, usize) -> Option<String>,
+    filled: usize,
+) -> Vec<Element<'a, Action>> {
+    let assets = loaded.assets.as_ref();
+    // Outer Some = the game has the feature, so show its toggle.
+    let reg = chips_view.regular_chip_index(folder_idx);
+    let regular_supported = reg.is_some();
+    let regular_idx = reg.flatten();
+    let tag_supported = chips_view.tag_chip_indexes(folder_idx).is_some();
+    let folder_size = chips_view.folder_size();
     let mut folder_rows: Vec<Element<'a, Action>> = Vec::with_capacity(folder_size);
     for slot in 0..folder_size {
         let chip = chips_view.chip(folder_idx, slot);
@@ -709,7 +778,7 @@ pub fn render_folder_edit<'a>(
         // Mark every equivalent card that contributes to a violation; no
         // arbitrary copy becomes "the" bad one merely because the folder
         // was reordered.
-        let issues = usage.issues_for_slot(loaded.save.as_ref(), loaded.assets.as_ref(), folder_idx, slot, &limits);
+        let issues = usage.issues_for_slot(loaded.save.as_ref(), loaded.assets.as_ref(), folder_idx, slot, limits);
         // A card in the folder adds a copy of itself the way its library
         // row does (another click, another copy; right-clicked, a Standard
         // up to 5), under the same limits.
@@ -719,7 +788,7 @@ pub fn render_folder_edit<'a>(
                 && (crate::widgets::ignore_editor_limits()
                     || limits.id_is_legal(assets, c.id)
                         && disabled_card_reason(folder_idx, c.id).is_none()
-                        && usage.chip_issues(assets, c.id, &limits, 1).is_empty());
+                        && usage.chip_issues(assets, c.id, limits, 1).is_empty());
             let standard = assets
                 .chip(c.id)
                 .is_some_and(|i| matches!(i.class(), crate::dataview::rom::ChipClass::Standard));
@@ -759,32 +828,42 @@ pub fn render_folder_edit<'a>(
             copies_of,
         ));
     }
-    // Draggable list: grab a card row (or a gap) and drop it to reorder.
-    let folder_list = reorder_list(folder_rows, Action::ReorderChips);
-    // The game's own rows after the folder's cards (they don't move),
-    // each with its switch.
-    // Which kinds the folder has, before the ticks on the Mega / Giga
-    // line (owner, 2026-12-16) leave any out: a tick shows while its kind
-    // is there to show.
-    let has_white_cards = extras.iter().any(|e| matches!(e.item, StripItem::Card(..)));
-    let has_brother_cards = extras.iter().any(|e| matches!(e.item, StripItem::Picture { .. }));
-    let mut extras = extras;
-    extras.retain(|e| match e.item {
-        StripItem::Card(..) => state.folder_show_white_cards,
-        StripItem::Picture { .. } => state.folder_show_brother_cards,
-    });
-    let folder_list: Element<'a, Action> = if extras.is_empty() {
-        folder_list
-    } else {
-        let mut rows = column![].spacing(crate::widgets::row_gap()).width(Fill);
-        for (i, extra) in extras.into_iter().enumerate() {
-            rows = rows.push(extra_edit_row(loaded, extra, folder_size + i, folder_idx));
-        }
-        column![folder_list, crate::widgets::hover_gaps(rows)]
-            .spacing(crate::widgets::row_gap())
-            .width(Fill)
-            .into()
-    };
+    folder_rows
+}
+
+/// The folder editor's `folder_list`, then the game's own rows the Show
+/// ticks leave in (`extras`), numbered on from the folder's `folder_size`
+/// rows.
+fn with_extra_edit_rows<'a>(
+    loaded: &'a OpenSave,
+    folder_list: Element<'a, Action>,
+    extras: Vec<FolderExtra>,
+    folder_size: usize,
+    folder_idx: usize,
+) -> Element<'a, Action> {
+    if extras.is_empty() {
+        return folder_list;
+    }
+    let mut rows = column![].spacing(crate::widgets::row_gap()).width(Fill);
+    for (i, extra) in extras.into_iter().enumerate() {
+        rows = rows.push(extra_edit_row(loaded, extra, folder_size + i, folder_idx));
+    }
+    column![folder_list, crate::widgets::hover_gaps(rows)]
+        .spacing(crate::widgets::row_gap())
+        .width(Fill)
+        .into()
+}
+
+/// The folder editor's title line: "Folder" and its count of `filled`
+/// slots (red while a `checked` folder is short), then the sort, the
+/// copies tip and Clear all.
+fn folder_edit_title<'a>(
+    lang: &'a LanguageIdentifier,
+    state: &'a State,
+    filled: usize,
+    folder_size: usize,
+    checked: bool,
+) -> Element<'a, Action> {
     let clear_all = clear_all_button(lang, Action::ClearFolder);
     // "Folder" label, then a smaller count that turns red while the
     // folder is short of the 30 cards a legal folder needs (a folder the
@@ -796,7 +875,7 @@ pub fn render_folder_edit<'a>(
             count = filled as i64,
             limit = folder_size as i64
         ),
-        filled < folder_size && chips_view.folder_checked(folder_idx),
+        filled < folder_size && checked,
     );
     // The title and count, then at the right the sort (picking one
     // re-orders the folder itself, as the game's does), the tip and Clear
@@ -822,70 +901,94 @@ pub fn render_folder_edit<'a>(
                 .style(muted_text_style),
             TIP_MIN_WIDTH,
         );
-    let header_row = header_row.push_end(clear_all);
-    // Second line (only for folders with limits): Mega/Giga usage vs their
-    // caps, red when over.
-    let stats_row = {
-        let mut r = super::wrap_bar().spacing(12.0).line_spacing(2.0);
-        // Per-class usage vs cap, red when over. Labels are resolved
-        // up front so every `t!` key stays a literal.
-        let mega_stat = |l: usize| {
-            (
-                t!(lang, "folder-edit-mega", used = usage.mega as i64, limit = l as i64),
-                usage.mega > l,
-            )
-        };
-        let giga_stat = |l: usize| {
-            (
-                t!(lang, "folder-edit-giga", used = usage.giga as i64, limit = l as i64),
-                usage.giga > l,
-            )
-        };
-        let class_stats = [
-            limits.mega_limit.filter(|_| limits.class_limit_choices.is_none()).map(mega_stat),
-            limits.giga_limit.filter(|_| limits.class_limit_choices.is_none()).map(giga_stat),
-        ];
-        for (label, over) in class_stats.into_iter().flatten() {
+    header_row.push_end(clear_all).into()
+}
+
+/// The folder editor's second line (only for folders with limits):
+/// Mega/Giga usage vs their caps and a mod's card types' totals, red
+/// when over, then the Show ticks for the kinds `white_cards_tick` and
+/// `brother_cards_tick` ask for.
+fn folder_edit_stats<'a>(
+    lang: &'a LanguageIdentifier,
+    state: &'a State,
+    assets: &dyn crate::dataview::rom::Assets,
+    limits: &crate::dataview::save::FolderLimits,
+    usage: &FolderUsage,
+    white_cards_tick: bool,
+    brother_cards_tick: bool,
+) -> Element<'a, Action> {
+    let mut r = super::wrap_bar().spacing(12.0).line_spacing(2.0);
+    // Per-class usage vs cap, red when over. Labels are resolved
+    // up front so every `t!` key stays a literal.
+    let mega_stat = |l: usize| {
+        (
+            t!(lang, "folder-edit-mega", used = usage.mega as i64, limit = l as i64),
+            usage.mega > l,
+        )
+    };
+    let giga_stat = |l: usize| {
+        (
+            t!(lang, "folder-edit-giga", used = usage.giga as i64, limit = l as i64),
+            usage.giga > l,
+        )
+    };
+    let class_stats = [
+        limits.mega_limit.filter(|_| limits.class_limit_choices.is_none()).map(mega_stat),
+        limits.giga_limit.filter(|_| limits.class_limit_choices.is_none()).map(giga_stat),
+    ];
+    for (label, over) in class_stats.into_iter().flatten() {
+        r = r.push(limit_caption(label, over));
+    }
+    if let Some([(mega_a, giga_a), (mega_b, giga_b)]) = limits.class_limit_choices {
+        for (label, over) in [mega_stat(mega_a), giga_stat(giga_a)] {
             r = r.push(limit_caption(label, over));
         }
-        if let Some([(mega_a, giga_a), (mega_b, giga_b)]) = limits.class_limit_choices {
-            for (label, over) in [mega_stat(mega_a), giga_stat(giga_a)] {
-                r = r.push(limit_caption(label, over));
-            }
-            r = r.push(
-                text(t!(lang, "folder-edit-limits-or"))
-                    .size(TEXT_CAPTION)
-                    .style(muted_text_style),
-            );
-            for (label, over) in [mega_stat(mega_b), giga_stat(giga_b)] {
-                r = r.push(limit_caption(label, over));
-            }
+        r = r.push(
+            text(t!(lang, "folder-edit-limits-or"))
+                .size(TEXT_CAPTION)
+                .style(muted_text_style),
+        );
+        for (label, over) in [mega_stat(mega_b), giga_stat(giga_b)] {
+            r = r.push(limit_caption(label, over));
         }
-        // A mod's card types with a folder limit, after the classes
-        // (none in a folder the game doesn't check).
-        for t in assets.card_types().iter().filter(|t| limits.card_type_limits && t.separate_class) {
-            let Some(limit) = t.folder_limit else { continue };
-            let used = usage.custom.get(&t.name).copied().unwrap_or(0);
-            r = r.push(limit_caption(
-                t!(lang, "folder-edit-custom", name = t.name.clone(), used = used as i64, limit = limit as i64),
-                used > limit,
-            ));
-        }
-        // After the counts, the view's ticks that show the White Cards
-        // and the Brother cards after the folder's, where the game's bar
-        // doesn't have them (`show_ticks`; owner, 2026-12-16).
-        for tick in extras_ticks(lang, state, show_ticks && has_white_cards, show_ticks && has_brother_cards) {
-            r = r.push(tick);
-        }
-        r
-    };
-    let header_col = column![header_row, stats_row].spacing(4);
-    let folder_header = container(header_col).width(Fill).padding(style::HEADER_PADDING);
-    let folder_pane = editor_pane(folder_header, folder_list);
+    }
+    // A mod's card types with a folder limit, after the classes
+    // (none in a folder the game doesn't check).
+    for t in assets.card_types().iter().filter(|t| limits.card_type_limits && t.separate_class) {
+        let Some(limit) = t.folder_limit else { continue };
+        let used = usage.custom.get(&t.name).copied().unwrap_or(0);
+        r = r.push(limit_caption(
+            t!(lang, "folder-edit-custom", name = t.name.clone(), used = used as i64, limit = limit as i64),
+            used > limit,
+        ));
+    }
+    // After the counts, the view's ticks that show the White Cards and
+    // the Brother cards after the folder's, where the game's bar doesn't
+    // have them (`show_ticks` in [`render_folder_edit`]; owner,
+    // 2026-12-16).
+    for tick in extras_ticks(lang, state, white_cards_tick, brother_cards_tick) {
+        r = r.push(tick);
+    }
+    r.into()
+}
 
-    // ----- Right pane: the card library -----
+/// The folder editor's card library: every card the folder may hold or
+/// `disabled_card_reason` explains, each row adding it unless the folder
+/// is `full` or a limit keeps it out.
+#[allow(clippy::too_many_arguments)]
+fn folder_edit_library<'a>(
+    lang: &'a LanguageIdentifier,
+    loaded: &'a OpenSave,
+    state: &'a State,
+    folder_idx: usize,
+    limits: &crate::dataview::save::FolderLimits,
+    usage: &FolderUsage,
+    disabled_card_reason: &dyn Fn(usize, usize) -> Option<String>,
+    full: bool,
+) -> Element<'a, Action> {
+    let assets = loaded.assets.as_ref();
     let visible = |id| limits.id_is_legal(assets, id) || disabled_card_reason(folder_idx, id).is_some();
-    let library = library_pane(lang, loaded, state, visible, |id, name, shown| {
+    library_pane(lang, loaded, state, visible, |id, name, shown| {
         // The Debug tab's Ignore editor limits leaves only a full folder.
         let ignore = crate::widgets::ignore_editor_limits();
         if let Some(reason) = disabled_card_reason(folder_idx, id).filter(|_| !ignore) {
@@ -895,19 +998,18 @@ pub fn render_folder_edit<'a>(
         // are disabled, the tooltip saying why. Only a limit grays the row
         // out: a full folder leaves the list in its own colors, but a card
         // at its own limit still grays in one.
-        let full = filled >= folder_size;
         let issues = if ignore {
             vec![]
         } else if full {
             usage
-                .chip_issues(loaded.assets.as_ref(), id, &limits, 1)
+                .chip_issues(loaded.assets.as_ref(), id, limits, 1)
                 .into_iter()
                 .filter(blocks_adding)
                 .collect()
         } else {
             // Every limit keeps the card out; only its own limits gray
             // it, not a Mega, Giga or package card type total.
-            usage.chip_issues(loaded.assets.as_ref(), id, &limits, 1)
+            usage.chip_issues(loaded.assets.as_ref(), id, limits, 1)
         };
         let addable = !full && issues.is_empty();
         let dim = issues.iter().any(blocks_adding);
@@ -922,8 +1024,7 @@ pub fn render_folder_edit<'a>(
             addable,
             dim,
         ))
-    });
-    editor_panes(folder_pane, library)
+    })
 }
 
 /// The editors' card library pane: the search and sort header over the
@@ -1040,18 +1141,8 @@ fn folder_slot_row<'a>(
     let tipped = with_chip_tooltip_issue(loaded, chip_id, tint, issue, inner.padding([3, 12]).into());
     // `more` takes the press, so a row that adds copies drags only by its
     // grip.
-    let tipped = match more {
-        Some((on_press, on_right)) => {
-            let mut area = iced::widget::mouse_area(tipped)
-                .on_press(on_press)
-                .interaction(iced::mouse::Interaction::Pointer);
-            if let Some(on_right) = on_right {
-                area = area.on_right_press(on_right);
-            }
-            area.into()
-        }
-        None => tipped,
-    };
+    let (on_press, on_right) = more.map_or((None, None), |(on_press, on_right)| (Some(on_press), on_right));
+    let tipped = clickable(tipped, on_press, on_right);
     edit_row_wrap_maybe_danger_text(tipped, accent, slot, leading, illegal)
 }
 
@@ -1165,20 +1256,7 @@ pub fn library_row<'a>(
     } else if !dim {
         body.into()
     } else {
-        stack![
-            body,
-            container(Space::new())
-                .width(Fill)
-                .height(Fill)
-                .style(|theme: &iced::Theme| container::Style {
-                    background: Some(iced::Background::Color(iced::Color {
-                        a: 0.6,
-                        ..theme.palette().background
-                    })),
-                    ..Default::default()
-                }),
-        ]
-        .into()
+        background_washed(body.into())
     };
     with_chip_tooltip_issue(loaded, Some(chip_id), tint, issue, row_el)
 }
@@ -2025,54 +2103,11 @@ fn clipboard_rows(loaded: &OpenSave, opts: RenderOpts) -> Option<Vec<ClipboardRo
     let assets = loaded.assets.as_ref();
     let chips_view = loaded.save.view_chips()?;
     let folder_idx = crate::dataview::save::shown_folder(&*chips_view, opts.folder);
-    // Read-only display treats "unsupported" and "unset" the same.
-    let regular_idx = chips_view.regular_chip_index(folder_idx).flatten();
-    let tag_idxs = chips_view.tag_chip_indexes(folder_idx).flatten();
-
-    let chips: Vec<Option<crate::dataview::save::Chip>> = (0..chips_view.folder_size())
-        .map(|i| chips_view.chip(folder_idx, i))
+    let grouped = opts.folder_grouped;
+    let rows = folder_items(&*chips_view, folder_idx, grouped)
+        .into_iter()
+        .map(|(chip, g)| clipboard_row(assets, grouped.then_some(g.count), chip, &g))
         .collect();
-
-    let rows = if opts.folder_grouped {
-        let mut grouped_map: indexmap::IndexMap<Option<crate::dataview::save::Chip>, GroupedChip> =
-            indexmap::IndexMap::new();
-        for (i, chip) in chips.iter().enumerate() {
-            let g = grouped_map.entry(chip.clone()).or_default();
-            g.count += 1;
-            if regular_idx == Some(i) {
-                g.is_regular = true;
-            }
-            if let Some(t) = tag_idxs {
-                if t[0] == i {
-                    g.has_tag1 = true;
-                }
-                if t[1] == i {
-                    g.has_tag2 = true;
-                }
-            }
-        }
-        grouped_map
-            .into_iter()
-            .map(|(chip, g)| clipboard_row(assets, Some(g.count), chip, &g))
-            .collect()
-    } else {
-        chips
-            .into_iter()
-            .enumerate()
-            .map(|(i, chip)| {
-                let [has_tag1, has_tag2] = tag_idxs.map(|t| [t[0] == i, t[1] == i]).unwrap_or([false, false]);
-                let grouped = GroupedChip {
-                    count: 1,
-                    is_regular: regular_idx == Some(i),
-                    has_tag1,
-                    has_tag2,
-                    slots: vec![],
-                    ..Default::default()
-                };
-                clipboard_row(assets, None, chip, &grouped)
-            })
-            .collect()
-    };
     Some(rows)
 }
 
@@ -2245,8 +2280,9 @@ fn extra_names<'a, M: 'a>(names: Vec<(String, bool)>) -> Element<'a, M> {
     iced::widget::Row::with_children(words).spacing(4).wrap().into()
 }
 
-/// A game's mark as a REG / TAG badge is drawn, in its own colors.
-fn mark_badge<M: 'static>(mark: StripMark) -> Element<'static, M> {
+/// A game's mark as a REG / TAG badge is drawn, in its own colors: in a
+/// list row after the name, and on an [`icon_strip`] card.
+fn mark_badge<'a, M: 'a>(mark: StripMark) -> Element<'a, M> {
     container(text(mark.label).size(10).color(mark.text))
         .padding([1, 4])
         .style(move |_| container::Style {
@@ -2280,16 +2316,25 @@ fn mark_button<'a>(mark: StripMark, on_press: Option<Action>) -> Element<'a, Act
 /// of the pane's color over it from edge to edge, stripe and buttons too,
 /// as the White Cards tab washes out a set row (owner, 2026-12-14).
 fn washed_out<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
+    wash(content, crate::widgets::plate_color)
+}
+
+/// `content` under a wash of the theme's background color: a library
+/// row that would break a rule, a switched-off [`icon_strip`] card.
+fn background_washed<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
+    wash(content, |theme| theme.palette().background)
+}
+
+/// `content` under a translucent (0.6) layer of `base`'s color from edge
+/// to edge.
+fn wash<'a, M: 'a>(content: Element<'a, M>, base: fn(&iced::Theme) -> iced::Color) -> Element<'a, M> {
     stack![
         content,
         container(Space::new())
             .width(Fill)
             .height(Fill)
-            .style(|theme: &iced::Theme| container::Style {
-                background: Some(iced::Background::Color(iced::Color {
-                    a: 0.6,
-                    ..crate::widgets::plate_color(theme)
-                })),
+            .style(move |theme: &iced::Theme| container::Style {
+                background: Some(iced::Background::Color(iced::Color { a: 0.6, ..base(theme) })),
                 ..Default::default()
             }),
     ]
@@ -2459,19 +2504,28 @@ fn extra_edit_row<'a>(loaded: &'a OpenSave, extra: FolderExtra, row_idx: usize, 
         StripItem::Card(..) => with_chip_tooltip(loaded, id, tint, inner),
         StripItem::Picture { flyout, description, .. } => chip_popover(inner, flyout.clone(), description.clone(), None),
     };
-    let tipped = match extra.switch {
-        Some(action) => iced::widget::mouse_area(tipped)
-            .on_press(action)
-            .interaction(iced::mouse::Interaction::Pointer)
-            .into(),
-        None => tipped,
-    };
+    let tipped = clickable(tipped, extra.switch, None);
     // The grip's room, empty, so the rows line up with the folder's.
     let leading: Element<'a, Action> = Space::new().width(Length::Fixed(16.0)).into();
     let row = edit_row_wrap_maybe_danger_text(tipped, accent, row_idx, Some(leading), false);
     // Off, the whole row is grayed out, stripe and buttons too, all but
     // its game picture.
     if dimmed { washed_out_except(row, hole) } else { row }
+}
+
+/// `content` under a pointer, a click on it sending `on_press` and a
+/// right-click `on_right`; unchanged without `on_press`.
+fn clickable<'a>(content: Element<'a, Action>, on_press: Option<Action>, on_right: Option<Action>) -> Element<'a, Action> {
+    let Some(on_press) = on_press else {
+        return content;
+    };
+    let mut area = iced::widget::mouse_area(content)
+        .on_press(on_press)
+        .interaction(iced::mouse::Interaction::Pointer);
+    if let Some(on_right) = on_right {
+        area = area.on_right_press(on_right);
+    }
+    area.into()
 }
 
 /// A game row's edit button (to its own tab), `tip` under it.
