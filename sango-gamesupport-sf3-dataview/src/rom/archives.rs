@@ -57,7 +57,7 @@ pub fn archives_from_rom(rom: &[u8]) -> Option<Vec<Archive>> {
         b"CRBJ" => &CRBJ_01,
         _ => return None,
     };
-    let cart = nds::Cart::new(rom.to_vec());
+    let cart = nds::Cart::borrowed(rom);
     let folders = archive_entry(cart.file(offsets.infotbl), FOLDERS_ENTRY).unwrap_or_default();
     let names: Vec<String> = message_table(cart.file(offsets.names.0), FOLDER_NAMES_BLOCK)
         .unwrap_or_default()

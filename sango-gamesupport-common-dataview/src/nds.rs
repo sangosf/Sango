@@ -41,9 +41,11 @@ fn word(data: &[u8], at: usize) -> u32 {
 /// The cartridge image, kept whole, with its file name table walked
 /// into a path lookup. Overlays are decoded as they are asked for —
 /// OSS keeps one per chip's artwork, over a thousand in all, and a
-/// folder only ever draws the handful it shows.
-pub struct Cart {
-    rom: Vec<u8>,
+/// folder only ever draws the handful it shows. `R` holds the image:
+/// owned ([`Cart::new`]), or borrowed ([`Cart::borrowed`]) for a reader
+/// that wants a few files and shouldn't copy the whole cart for them.
+pub struct Cart<R = Vec<u8>> {
+    rom: R,
     /// Every named file on the cart: the name table's paths, `/`-joined
     /// from the root, against the allocation table's ranges.
     files: std::collections::HashMap<String, std::ops::Range<usize>>,
@@ -54,15 +56,25 @@ impl Cart {
         let files = walk_fnt(&rom);
         Self { rom, files }
     }
+}
 
+impl<'a> Cart<&'a [u8]> {
+    /// The cart in `rom`, read in place: the image isn't copied.
+    pub fn borrowed(rom: &'a [u8]) -> Self {
+        let files = walk_fnt(rom);
+        Self { rom, files }
+    }
+}
+
+impl<R: AsRef<[u8]>> Cart<R> {
     /// The whole image, for the header fields the filesystem doesn't
     /// cover, such as the ARM9 load parameters at 0x20.
     pub fn rom(&self) -> &[u8] {
-        &self.rom
+        self.rom.as_ref()
     }
 
     fn word(&self, at: usize) -> u32 {
-        word(&self.rom, at)
+        word(self.rom(), at)
     }
 
     /// The named file's bytes — the path as the name table spells it,
@@ -72,7 +84,7 @@ impl Cart {
     pub fn file(&self, path: &str) -> &[u8] {
         self.files
             .get(path)
-            .and_then(|range| self.rom.get(range.clone()))
+            .and_then(|range| self.rom().get(range.clone()))
             .unwrap_or(&[])
     }
 
@@ -98,7 +110,7 @@ impl Cart {
         let fat = self.word(FAT_OFFSET) as usize;
         let start = self.word(fat + file * FAT_ENTRY_SIZE) as usize;
         let end = self.word(fat + file * FAT_ENTRY_SIZE + 4) as usize;
-        let stored = self.rom.get(start..end)?;
+        let stored = self.rom().get(start..end)?;
 
         let mut data = if compressed {
             blz_decode(stored)?
@@ -121,7 +133,7 @@ impl Cart {
             self.word(ARM9_RAM),
             self.word(ARM9_LEN) as usize,
         );
-        let raw = self.rom.get(offset..offset.checked_add(len)?)?;
+        let raw = self.rom().get(offset..offset.checked_add(len)?)?;
         const PARAMS_END: [u8; 8] = [0x21, 0x06, 0xc0, 0xde, 0xde, 0xc0, 0x06, 0x21];
         let compressed_end = raw
             .windows(8)
@@ -355,6 +367,11 @@ mod tests {
         assert_eq!(cart.file("/sub/b.bin"), &[9, 8]);
         // A name the cart doesn't have is missing, not a panic.
         assert_eq!(cart.file("/sub/c.bin"), &[] as &[u8]);
+        // Read in place, the same files.
+        let borrowed = Cart::borrowed(cart.rom());
+        assert_eq!(borrowed.file("/a.bin"), &[1, 2, 3]);
+        assert_eq!(borrowed.file("/sub/b.bin"), &[9, 8]);
+        assert_eq!(borrowed.file("/sub/c.bin"), &[] as &[u8]);
     }
 
     #[test]
