@@ -27,7 +27,7 @@ pub mod link;
 pub mod solo;
 
 pub use backend::{DsBackend, GameSupport};
-pub use link::{diag_dir, unpacked_bgr666_to_rgba8, DisplayFilter, DsScreen, Link, PostTick, PreTick, Screens, SAMPLE_RATE, TPS};
+pub use link::{unpacked_bgr666_to_rgba8, DisplayFilter, DsScreen, Link, PostTick, PreTick, Screens, SAMPLE_RATE, TPS};
 pub use solo::SoloConsole;
 
 /// Re-exported so a game crate can name a console's own input word

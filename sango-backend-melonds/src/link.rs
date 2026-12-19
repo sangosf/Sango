@@ -157,19 +157,9 @@ pub trait DisplayFilter: Send + Sync {
     }
 }
 
-/// Where the diagnostic logs go, if anyone asked for them: the directory
-/// in `SANGO_DIAG_DIR`, or `logs/` beside the executable when a file
-/// `sango-log.on` sits there. Off otherwise.
-pub fn diag_dir() -> Option<std::path::PathBuf> {
-    if let Some(dir) = std::env::var_os("SANGO_DIAG_DIR") {
-        return Some(dir.into());
-    }
-    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    exe_dir.join("sango-log.on").exists().then(|| exe_dir.join("logs"))
-}
-
-/// A per-tick log of RAM words on both consoles: the addresses are the
-/// hex words in `SANGO_DIAG_RAM` or, failing that, in `sango-log.on`.
+/// A per-tick log of RAM words on both consoles, in the diagnostics
+/// folder ([`sango_match::diag::log_dir`]): the addresses are the hex
+/// words in `SANGO_DIAG_RAM` or, failing that, in `sango-log.on`.
 /// Each line: wall-clock µs, the link's tick, both seats' keys, then
 /// every word on console 0, then on console 1. Re-simulated ticks are
 /// logged again under the same tick number; the last line for a tick
@@ -183,11 +173,10 @@ struct RamLog {
 
 impl RamLog {
     fn open() -> Option<RamLog> {
-        let dir = diag_dir()?;
-        let spec = std::env::var("SANGO_DIAG_RAM").ok().or_else(|| {
-            let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-            std::fs::read_to_string(exe_dir.join("sango-log.on")).ok()
-        })?;
+        let dir = sango_match::diag::log_dir()?;
+        let spec = std::env::var("SANGO_DIAG_RAM")
+            .ok()
+            .or_else(|| std::fs::read_to_string(sango_match::diag::flag_file()?).ok())?;
         let addrs: Vec<u32> = spec
             .split(|c: char| c == ',' || c.is_whitespace())
             .filter_map(|w| u32::from_str_radix(w.trim().trim_start_matches("0x"), 16).ok())

@@ -37,8 +37,9 @@ pub mod audio;
 pub mod engine;
 pub mod governor;
 
-/// Counters an engine's backend keeps for a host's diagnostics log.
 pub mod display_share;
+/// Counters an engine's backend keeps for a host's diagnostics log, and
+/// where those logs go.
 pub mod diag {
     /// Snapshots a backend had to take again (a buffer too small, say),
     /// since the process started. Each is a whole extra snapshot on the
@@ -49,6 +50,23 @@ pub mod diag {
     /// process started.
     pub static STATE_HASHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     pub static STATE_HASH_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    /// Whether the diagnostics logs are on, and where they go: the
+    /// directory in `SANGO_DIAG_DIR`, or `logs/` beside the executable
+    /// when its [`flag_file`] is there. Off otherwise.
+    pub fn log_dir() -> Option<std::path::PathBuf> {
+        if let Some(dir) = std::env::var_os("SANGO_DIAG_DIR") {
+            return Some(dir.into());
+        }
+        let flag = flag_file()?;
+        flag.exists().then(|| flag.with_file_name("logs"))
+    }
+
+    /// `sango-log.on` beside the executable, there or not: the file that
+    /// turns the diagnostics logs on ([`log_dir`]).
+    pub fn flag_file() -> Option<std::path::PathBuf> {
+        Some(std::env::current_exe().ok()?.parent()?.join("sango-log.on"))
+    }
 }
 pub mod input;
 pub mod link;

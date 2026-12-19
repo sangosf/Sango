@@ -142,17 +142,7 @@ pub mod diag {
         NETPLAY_LOG.get().map(|(dir, version)| (dir.as_path(), version.as_str()))
     }
 
-    /// Whether the diagnostics logs are on: `SANGO_DIAG_DIR` set, or a
-    /// `sango-log.on` file beside the executable. Where they go.
-    pub fn log_dir() -> Option<std::path::PathBuf> {
-        match std::env::var_os("SANGO_DIAG_DIR") {
-            Some(dir) => Some(dir.into()),
-            None => {
-                let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-                exe_dir.join("sango-log.on").exists().then(|| exe_dir.join("logs"))
-            }
-        }
-    }
+    pub use sango_match::diag::log_dir;
 
     /// Host side: a newly read frame is being drawn now.
     pub fn note_drawn() {
