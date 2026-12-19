@@ -234,6 +234,9 @@ pub struct State {
     /// A live viewer's frames for a view change still waiting for them
     /// (see [`view::hold_frames`]).
     pub(crate) held_frames: view::HeldFrames,
+    /// A live viewer's view change waiting for those frames (see
+    /// [`view::live_opponent_view`]); a new session starts with none.
+    pub(crate) view_hold: view::ViewHoldState,
     /// [`frame_revision`](Self::frame_revision)'s twin for the PiP
     /// surface (a separate GPU texture with its own upload dedupe).
     pub pip_revision: u64,
@@ -325,6 +328,7 @@ impl Default for State {
             fps: FpsMeter::default(),
             pip_frame: None,
             held_frames: Default::default(),
+            view_hold: Default::default(),
             pip_revision: 0,
             ds_published: Default::default(),
             metric_history: std::collections::VecDeque::new(),
@@ -848,6 +852,7 @@ impl State {
                                 &mut self.current_frame,
                                 &mut self.pip_frame,
                                 &mut self.held_frames,
+                                &self.view_hold,
                                 &self.ds_published[0],
                             );
                         } else {
@@ -918,7 +923,7 @@ pub fn subscription(state: &State) -> iced::Subscription<Message> {
     }
     // A live viewer's view change waiting for its frames lets go at most
     // a second later even when none come (the match stalled).
-    if state.live.is_some() && view::view_hold_pending() {
+    if state.live.is_some() && state.view_hold.pending() {
         subs.push(iced::time::every(std::time::Duration::from_millis(100)).map(|_| Message::UpdateFramebuffer));
     }
     // A session mid-priming publishes no frames at all — the pair is

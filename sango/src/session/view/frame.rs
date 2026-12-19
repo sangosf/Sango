@@ -319,7 +319,7 @@ pub(crate) fn live_opponent_view(
     // Minimized (no size): the view up stays, whatever it waits for;
     // laid out against nothing, the stacking would be the setting's.
     if sango_ui::widgets::window_size().is_none() {
-        if let Some(h) = VIEW_HOLD.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        if let Some(h) = state.view_hold.lock().as_ref() {
             return h.shown;
         }
     }
@@ -372,7 +372,23 @@ enum HoldFor {
     Inset(u8, u8),
 }
 
-static VIEW_HOLD: std::sync::Mutex<Option<ViewHold>> = std::sync::Mutex::new(None);
+/// A live viewer's view change being held back ([`hold_view`]), kept in
+/// the session state beside [`HeldFrames`] (a new session starts with
+/// none: the view it starts with isn't a change from the last one's).
+/// Locked because the view (`&State`) moves it on.
+#[derive(Default)]
+pub(crate) struct ViewHoldState(std::sync::Mutex<Option<ViewHold>>);
+
+impl ViewHoldState {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<ViewHold>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether a live viewer's view change is waiting for its frames.
+    pub(crate) fn pending(&self) -> bool {
+        self.lock().as_ref().is_some_and(|h| h.pending.is_some())
+    }
+}
 
 /// The longest a view change waits for its frames.
 const VIEW_HOLD_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
@@ -407,7 +423,7 @@ fn hold_view(
         let s = if integer { (s + 0.001).floor() } else { (s - 0.001).ceil() };
         ((s as i32).clamp(1, 16) as u8).min(cap)
     };
-    let mut hold = VIEW_HOLD.lock().unwrap_or_else(|e| e.into_inner());
+    let mut hold = state.view_hold.lock();
     let Some(h) = hold.as_mut() else {
         *hold = Some(ViewHold { shown: wanted, pending: None, ended: None, dropped: None });
         return wanted;
@@ -480,10 +496,11 @@ pub(crate) fn hold_frames(
     current: &mut Option<crate::platform::video::framebuffer::Frame>,
     current_other: &mut Option<crate::platform::video::framebuffer::Frame>,
     held: &mut HeldFrames,
+    view_hold: &ViewHoldState,
     published: &std::sync::Mutex<Option<Published>>,
 ) {
     use crate::platform::video::framebuffer::Frame;
-    let mut hold = VIEW_HOLD.lock().unwrap_or_else(|e| e.into_inner());
+    let mut hold = view_hold.lock();
     // Up if at the size of the one up (or nothing is).
     let fits = |f: &Frame, up: &Option<Frame>| up.as_ref().is_none_or(|u| frame_scale(u) == frame_scale(f));
     let Some((wanted, since, wait)) = hold.as_ref().and_then(|h| h.pending) else {
@@ -569,11 +586,6 @@ pub(crate) fn hold_frames(
     }
 }
 
-/// Whether a live viewer's view change is waiting for its frames.
-pub(crate) fn view_hold_pending() -> bool {
-    VIEW_HOLD.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|h| h.pending.is_some())
-}
-
 /// The inset's resolution for picture-in-picture before it is drawn, from
 /// the window's last draw (the main view's bottom screen, see
 /// [`pip_scale_ahead`]'s fallback).
@@ -593,7 +605,7 @@ fn pip_inset_ahead(state: &State) -> Option<u8> {
 /// ([`hold_view`]), or the one just let go until the window has drawn
 /// its view: the view wanted (`None` let go) and what it waits for.
 fn view_hold(state: &State) -> Option<(Option<crate::config::OpponentView>, HoldFor)> {
-    let hold = VIEW_HOLD.lock().unwrap_or_else(|e| e.into_inner());
+    let hold = state.view_hold.lock();
     let h = hold.as_ref()?;
     if let Some((view, _, wait)) = h.pending {
         return Some((Some(view), wait));
@@ -607,12 +619,6 @@ fn view_hold(state: &State) -> Option<(Option<crate::config::OpponentView>, Hold
     // (Minimized, nothing is drawn: until it is.)
     let drawing = sango_ui::widgets::window_size().is_some();
     (drawn == Some(before) && (!drawing || at.elapsed() < std::time::Duration::from_millis(500))).then_some((None, wait))
-}
-
-/// Forget the view a live viewer's window showed: the next match it
-/// watches starts with the one it picks then, held for nothing.
-pub(crate) fn forget_view_hold() {
-    *VIEW_HOLD.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// [`live_opponent_view`]'s pick, `most` raised to the most any screen is
