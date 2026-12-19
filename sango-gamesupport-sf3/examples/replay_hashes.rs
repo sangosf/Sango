@@ -4,6 +4,7 @@
 //!
 //!     replay_hashes play <replay.sangoreplay> <rom dir> <out.txt> [--mods DIR]
 //!                        [--every N] [--to TICK] [--rollback D/K] [--no-render] [--observe] [--music]
+//!                        [--viewer]
 //!     replay_hashes diff <a.txt> <b.txt> [--ignore SEC,SEC,...] [--partial]
 //!     replay_hashes info <replay.sangoreplay>...
 //!
@@ -525,6 +526,60 @@ fn hash_export(mut bytes: Vec<u8>) -> Result<TickHashes, String> {
     })
 }
 
+/// Where two exports of the same layout differ: per differing run, the
+/// console, section and offset in it (up to 6 runs), and the byte count.
+fn differences(a: &[u8], b: &[u8]) -> String {
+    if a.len() != b.len() {
+        return format!("lengths {} vs {}", a.len(), b.len());
+    }
+    let u64_at = |at: usize| a.get(at..at + 8).map(|s| u64::from_le_bytes(s.try_into().unwrap())).unwrap_or(0) as usize;
+    // The console states' spans, as `hash_export` walks them.
+    let mut spans = Vec::new();
+    let mut at = 4;
+    for _ in 0..2 {
+        let len = u64_at(at);
+        spans.push(at + 8..at + 8 + len);
+        at += 8 + len;
+        for _queue in 0..2 {
+            let count = u64_at(at);
+            at += 8;
+            for _ in 0..count {
+                at += 19 + u64_at(at + 11);
+            }
+        }
+        at += 8 + 1 + 8 + 8 + 8;
+    }
+    let place = |i: usize| -> String {
+        for (c, span) in spans.iter().enumerate() {
+            if span.contains(&i) {
+                let off = i - span.start;
+                for (magic, start, end) in sections(&a[span.clone()]).unwrap_or_default() {
+                    if (start..end).contains(&off) {
+                        return format!("c{c}.{}+{}/{}", String::from_utf8_lossy(&magic), off - start, end - start);
+                    }
+                }
+                return format!("c{c}+{off}");
+            }
+        }
+        format!("link@{i}")
+    };
+    let (mut runs, mut bytes, mut i) = (Vec::new(), 0usize, 0usize);
+    while i < a.len() {
+        if a[i] != b[i] {
+            let from = i;
+            while i < a.len() && a[i] != b[i] {
+                i += 1;
+            }
+            bytes += i - from;
+            if runs.len() < 6 {
+                runs.push(format!("{} ({} bytes)", place(from), i - from));
+            }
+        }
+        i += 1;
+    }
+    format!("{bytes} bytes differ: {}", runs.join(", "))
+}
+
 // ------------------------------------------------------------ play
 
 fn game_of(family: &str, variant: u32) -> sango_gamesupport::GameRef {
@@ -684,6 +739,10 @@ fn play(args: &[String]) {
     let sim = engine.config.sim_version;
     println!("sim {sim:#x} (engine {}, game {})", sim >> 16, sim & 0xffff);
     let set = engine.backend.open_replay(engine.config).expect("open");
+    if args.iter().any(|a| a == "--viewer") {
+        play_viewer(&set, out_path, &describe(replay_path, &replay), sim, every, to, rollback);
+        return;
+    }
     let t = std::time::Instant::now();
     let mut pb = set.linear_observed(None, observe).expect("boot");
     println!("primed in {:.1?}", t.elapsed());
@@ -800,11 +859,43 @@ fn play(args: &[String]) {
     let (mut wav_plain, mut wav_gaps): (Vec<i16>, Vec<i16>) = (Vec::new(), Vec::new());
     let (mut next_gap_at, mut gap_i) = (2.0f64, 0usize);
     let mut wrote_names = false;
+    // REPLAY_RECYCLE=1: captures are made in retired captures' buffers
+    // (`Playback::capture_recycled`): the rollback ring's from the one it
+    // drops, and on every hashed tick one more from the capture before,
+    // whose bytes must equal the fresh export's.
+    let recycle = std::env::var_os("REPLAY_RECYCLE").is_some();
+    let retired = |c: Arc<sango_match::Capture>| Arc::try_unwrap(c).ok().and_then(sango_match::Capture::into_snapshot);
+    let mut chain: Option<Arc<sango_match::Capture>> = None;
+    let (mut recycled_same, mut recycled_differ, mut recycled_masked_same) = (0u32, 0u32, 0u32);
     loop {
         let tick = pb.cursor();
         if tick % every == 0 || tick == total {
             let h0 = std::time::Instant::now();
-            let h = hash_now(&mut pb);
+            let h = if recycle {
+                let fresh = pb.export_state().expect("export").expect("an exportable state");
+                let c = pb.capture_recycled(chain.take().and_then(retired)).expect("capture");
+                let enc = pb.encode_capture(&c).expect("an encodable capture");
+                if enc == fresh {
+                    recycled_same += 1;
+                } else {
+                    recycled_differ += 1;
+                    let masked_same = hash_export(enc.clone()).map(|h| h.line(tick)) == hash_export(fresh.clone()).map(|h| h.line(tick));
+                    if masked_same {
+                        recycled_masked_same += 1;
+                    }
+                    if recycled_differ <= 5 || !masked_same {
+                        println!(
+                            "recycled capture differs from a fresh one at tick {tick}: {}; {}",
+                            differences(&fresh, &enc),
+                            if masked_same { "same once masked" } else { "DIFFERS MASKED" }
+                        );
+                    }
+                }
+                chain = Some(c);
+                hash_export(fresh).expect("hash")
+            } else {
+                hash_now(&mut pb)
+            };
             hash_time += h0.elapsed();
             if !wrote_names {
                 writeln!(out, "# {}", h.names()).unwrap();
@@ -817,7 +908,12 @@ fn play(args: &[String]) {
             }
         }
         if let Some((depth, period)) = rollback {
-            ring.push_back(pb.capture().expect("capture"));
+            let spare = if recycle && ring.len() > depth as usize {
+                ring.pop_front().and_then(retired)
+            } else {
+                None
+            };
+            ring.push_back(pb.capture_recycled(spare).expect("capture"));
             while ring.len() > depth as usize + 1 {
                 ring.pop_front();
             }
@@ -886,7 +982,8 @@ fn play(args: &[String]) {
                 }
                 // Re-capture the re-run ticks, as a session's re-run does.
                 ring.clear();
-                ring.push_back(pb.capture().expect("capture"));
+                let spare = if recycle { retired(back) } else { None };
+                ring.push_back(pb.capture_recycled(spare).expect("capture"));
             }
             first.retain(|&t, _| t + depth + 1 >= tick);
         }
@@ -992,6 +1089,11 @@ fn play(args: &[String]) {
         take_split_views(&mut split);
     }
     out.flush().unwrap();
+    if recycle {
+        println!(
+            "recycle: {recycled_same} recycled captures equal a fresh export, {recycled_differ} differ ({recycled_masked_same} of them only in what the hashes mask)"
+        );
+    }
     if sustain_check {
         println!(
             "sustain: {sus_ticks} ticks, {sus_exact} played on exactly as the console did, {:.1} ms matched on average; capture {:.1} us mean, {:.1} us max",
@@ -1306,6 +1408,89 @@ fn diff(args: &[String]) {
             );
             std::process::exit(1);
         }
+    }
+}
+
+/// `play --viewer`: the recording through the replay viewer's own pair
+/// (`ReplaySet::playback`, stepped by `Replay::step`, which captures every
+/// tick into the rewind ring and keyframes into the store), its exported
+/// state hashed per tick like the linear pass. With `--rollback D/K`,
+/// every K ticks it seeks D ticks back the viewer's way
+/// (`Replay::seek_step`, which lands on a rewind-ring capture) and steps
+/// on again, checking each re-run tick against the first pass.
+#[allow(clippy::too_many_arguments)]
+fn play_viewer(
+    set: &sango_match::ReplaySet,
+    out_path: &str,
+    header: &str,
+    sim: u32,
+    every: u32,
+    to: u32,
+    rollback: Option<(u32, u32)>,
+) {
+    let t = std::time::Instant::now();
+    let mut replay = set.playback().expect("viewer boot");
+    println!("viewer pair primed in {:.1?}", t.elapsed());
+    let mut out = std::io::BufWriter::new(std::fs::File::create(out_path).expect("out"));
+    writeln!(out, "# replay_hashes 1").unwrap();
+    writeln!(out, "# {header}").unwrap();
+    writeln!(out, "# sim {sim:#x} viewer").unwrap();
+    let hash_now = |replay: &mut sango_match::Replay| -> TickHashes {
+        hash_export(replay.export_state().expect("export").expect("an exportable state")).expect("hash")
+    };
+    let total = replay.len().min(to);
+    let ctrl = sango_match::seek::SeekController::new();
+    let mut first: std::collections::HashMap<u32, String> = Default::default();
+    let (mut seeks, mut misses, mut rerun_ticks, mut rerun_mismatch) = (0u32, 0u32, 0u32, 0u32);
+    let mut wrote_names = false;
+    let start = std::time::Instant::now();
+    loop {
+        let tick = replay.cursor();
+        if tick % every == 0 || tick == total {
+            let h = hash_now(&mut replay);
+            if !wrote_names {
+                writeln!(out, "# {}", h.names()).unwrap();
+                wrote_names = true;
+            }
+            let line = h.line(tick);
+            writeln!(out, "{line}").unwrap();
+            if rollback.is_some() {
+                first.insert(tick, line);
+            }
+        }
+        if let Some((depth, period)) = rollback {
+            if tick >= depth && tick > 0 && tick % period == 0 {
+                ctrl.request(tick - depth, false);
+                while replay.seek_step(&ctrl, u32::MAX, &mut |_| {}, &mut |_| {}, &mut || {}) == sango_match::SeekStep::Working {}
+                seeks += 1;
+                if replay.cursor() != tick - depth {
+                    misses += 1;
+                }
+                while replay.cursor() < tick && replay.step() {
+                    rerun_ticks += 1;
+                    let at = replay.cursor();
+                    if let Some(want) = first.get(&at) {
+                        if hash_now(&mut replay).line(at) != *want {
+                            rerun_mismatch += 1;
+                            if rerun_mismatch <= 5 {
+                                println!("viewer re-run differs at tick {at}");
+                            }
+                        }
+                    }
+                }
+            }
+            first.retain(|&t, _| t + depth + 1 >= tick);
+        }
+        if tick >= total || !replay.step() {
+            break;
+        }
+    }
+    out.flush().unwrap();
+    println!("viewer: {total} ticks in {:.1?}", start.elapsed());
+    if let Some((d, k)) = rollback {
+        println!(
+            "rollback {d}/{k} (viewer seeks): {seeks} seeks, {misses} landed elsewhere, {rerun_ticks} re-run ticks, {rerun_mismatch} re-run ticks differ"
+        );
     }
 }
 
