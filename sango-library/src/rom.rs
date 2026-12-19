@@ -212,8 +212,7 @@ fn verify_sources(
         .filter(|(_, path)| !unchanged(path))
         .collect();
     let clean = |release: &Sf3Release, path: &Path| storage.open(path).is_ok_and(|file| release.verify_file(file));
-    #[cfg(not(target_arch = "wasm32"))]
-    let all_clean = std::thread::scope(|s| {
+    std::thread::scope(|s| {
         let checks: Vec<_> = files
             .into_iter()
             .map(|(release, path)| s.spawn(move || clean(release, path)))
@@ -221,10 +220,7 @@ fn verify_sources(
         checks
             .into_iter()
             .fold(true, |all, check| check.join().unwrap_or(false) && all)
-    });
-    #[cfg(target_arch = "wasm32")]
-    let all_clean = files.into_iter().all(|(release, path)| clean(release, path));
-    all_clean
+    })
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -435,20 +431,13 @@ fn examine(storage: &dyn Storage, entry: &crate::storage::Entry) -> std::io::Res
 
 /// [`examine`] for each of `entries`, at the same time, in their order.
 fn examine_all(storage: &dyn Storage, entries: &[&crate::storage::Entry]) -> Vec<std::io::Result<Examined>> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        std::thread::scope(|s| {
-            let reads: Vec<_> = entries.iter().map(|entry| s.spawn(move || examine(storage, entry))).collect();
-            reads
-                .into_iter()
-                .map(|read| read.join().unwrap_or_else(|_| Err(std::io::Error::other("scan thread panicked"))))
-                .collect()
-        })
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        entries.iter().map(|entry| examine(storage, entry)).collect()
-    }
+    std::thread::scope(|s| {
+        let reads: Vec<_> = entries.iter().map(|entry| s.spawn(move || examine(storage, entry))).collect();
+        reads
+            .into_iter()
+            .map(|read| read.join().unwrap_or_else(|_| Err(std::io::Error::other("scan thread panicked"))))
+            .collect()
+    })
 }
 
 /// Discover verified SF3 ROMs and optional art in the configured folder.

@@ -50,8 +50,6 @@ pub mod diag {
     pub static STATE_HASHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     pub static STATE_HASH_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 }
-#[cfg(target_arch = "wasm32")]
-pub mod hosting;
 pub mod input;
 pub mod link;
 pub mod replay;

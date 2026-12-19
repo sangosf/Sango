@@ -68,7 +68,7 @@ pub struct Work {
 }
 
 impl Work {
-    fn note(count: &mut u32, sum: &mut u64, max: &mut u64, since: web_time::Instant) {
+    fn note(count: &mut u32, sum: &mut u64, max: &mut u64, since: std::time::Instant) {
         let us = since.elapsed().as_micros() as u64;
         *count += 1;
         *sum += us;
@@ -144,7 +144,7 @@ impl StateChecks {
         if every == 0 || tick % every != 0 {
             return;
         }
-        let started = web_time::Instant::now();
+        let started = std::time::Instant::now();
         let Some(hash) = link.state_hash() else { return };
         crate::diag::STATE_HASHES.fetch_add(1, Ordering::Relaxed);
         crate::diag::STATE_HASH_US.fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
@@ -183,7 +183,7 @@ impl getgud::World for World {
     type Error = crate::Error;
 
     fn step(&mut self, local: &HostInput, remotes: &[HostInput]) -> Result<(), crate::Error> {
-        let started = web_time::Instant::now();
+        let started = std::time::Instant::now();
         let inputs = player_inputs(self.local_player, *local, remotes);
         let mut link = self.link.lock().unwrap();
         // The tick at `render_from` is the one before the presented one:
@@ -235,7 +235,7 @@ impl getgud::World for World {
     }
 
     fn save(&mut self) -> Result<SnapshotAt, crate::Error> {
-        let started = web_time::Instant::now();
+        let started = std::time::Instant::now();
         let mut link = self.link.lock().unwrap();
         let state = SnapshotAt {
             audio_mark: self.audio.as_ref().map_or(0, |a| a.produced()),
@@ -253,7 +253,7 @@ impl getgud::World for World {
         // getgud loads only to move the pair: never the snapshot of the
         // tick it is parked at, except after an error, when the pair may be
         // part-way through a tick and has to be restored wherever it is.
-        let started = web_time::Instant::now();
+        let started = std::time::Instant::now();
         let mut link = self.link.lock().unwrap();
         link.restore(&state.snapshot)?;
         // The restore does not reach the audio the speculation voiced —

@@ -53,8 +53,8 @@ sango-replay = { path = "../sango-replay" }
 sango-replay-renderer = { path = "../sango-replay-renderer" }
 sango-session = { path = "../sango-session" }
 sango-spectate = { path = "../sango-spectate" }
-# Gamepad input. The crate is a facade over a gamepad-only SDL3 build
-# natively and the browser Gamepad API on wasm; all the backend glue and
+# Gamepad input. The crate is a facade over a gamepad-only SDL3 build;
+# all the backend glue and
 # the SDL subsystem trim live there, and sango sees only its
 # backend-neutral `Button`/`Axis`/`GamepadEvent` types.
 gamepad-facade = { workspace = true, default-features = true }

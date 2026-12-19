@@ -220,8 +220,8 @@ fn wire(operation: &'static str, result: std::io::Result<()>) -> Result<(), Erro
 /// the protocol carries. Wrapping subtraction recovers the delta, which
 /// is why only the low bits need to agree.
 fn now_short() -> u16 {
-    web_time::SystemTime::now()
-        .duration_since(web_time::UNIX_EPOCH)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u16
 }

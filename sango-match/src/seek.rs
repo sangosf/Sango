@@ -173,10 +173,9 @@ pub enum SeekStep {
 ///
 /// A chase is a plan (find the best capture at or before the target and
 /// load it) followed by a walk (step to the target, capturing as it
-/// goes). Splitting it this way is what lets a host without threads run
-/// one: each step does a bounded amount of work and returns, so a
-/// browser can keep painting and a desktop can keep its dedicated
-/// worker thread.
+/// goes). Each step does a bounded amount of work and returns, so a
+/// host can run it on a worker thread of its own or interleave it with
+/// other work on one loop.
 ///
 /// A newer request landing mid-walk re-plans on the next step, and a
 /// cancelled controller ends the pass wherever it is.

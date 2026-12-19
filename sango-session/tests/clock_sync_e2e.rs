@@ -55,8 +55,6 @@
 //! costs), where a rollback takes long enough for the peer's next input
 //! to land while it runs.
 
-#![cfg(not(target_arch = "wasm32"))]
-
 use std::collections::BinaryHeap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};

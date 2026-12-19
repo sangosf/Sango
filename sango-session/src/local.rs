@@ -141,7 +141,7 @@ pub(crate) struct Pacing {
     /// not measured yet): [`note_tick`](Self::note_tick)'s average.
     achieved_bits: Arc<AtomicU32>,
     /// When the drive loop last ticked.
-    last_tick: Arc<std::sync::Mutex<Option<web_time::Instant>>>,
+    last_tick: Arc<std::sync::Mutex<Option<std::time::Instant>>>,
     /// Counts the speed changes asked for ([`Self::set_speed`]): the
     /// sound takes one at once, where it rides out a dip in the pace.
     speed_epoch: Arc<AtomicU32>,
@@ -178,7 +178,7 @@ impl Pacing {
     /// and a pause too short for the cut-off counted in full.)
     pub(crate) fn note_tick(&self) {
         const WINDOW: f32 = 0.3;
-        let now = web_time::Instant::now();
+        let now = std::time::Instant::now();
         let last = self.last_tick.lock().unwrap().replace(now);
         let Some(last) = last else { return };
         let dt = now.duration_since(last).as_secs_f32();

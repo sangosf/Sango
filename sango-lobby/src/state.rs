@@ -203,7 +203,6 @@ impl State {
     /// Host = "waiting for inbound peer" (accept is the slow await);
     /// Connect = "actively dialing" — mirroring the matchmaking-path
     /// semantics so the existing waiting-screen UI reads correctly.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn begin_direct(&mut self, role: &DirectRole) -> (CancellationToken, Progress) {
         let waiting = matches!(role, DirectRole::Host { .. });
         self.begin(LinkIdent::Direct(role.clone()), waiting)

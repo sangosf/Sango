@@ -136,10 +136,7 @@ struct DataChannelSink {
     inner: datachannel_wrapper::DataChannelSender,
 }
 
-// A browser's channels aren't `Send`, so neither are the futures
-// that touch them; see [`crate::platform`].
-#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
-#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+#[async_trait::async_trait]
 impl PacketSink for DataChannelSink {
     async fn send(&mut self, bytes: &[u8]) -> std::io::Result<()> {
         self.inner.send(bytes).await?;
@@ -151,10 +148,7 @@ struct DataChannelStream {
     inner: datachannel_wrapper::DataChannelReceiver,
 }
 
-// A browser's channels aren't `Send`, so neither are the futures
-// that touch them; see [`crate::platform`].
-#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
-#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+#[async_trait::async_trait]
 impl PacketStream for DataChannelStream {
     async fn recv(&mut self) -> std::io::Result<Vec<u8>> {
         self.inner

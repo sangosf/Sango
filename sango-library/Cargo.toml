@@ -24,8 +24,6 @@ serde_json.workspace = true
 sha1 = "0.10"
 thiserror.workspace = true
 unic-langid.workspace = true
-# `std::time::Instant` panics in a browser; used for rescan timing logs.
-web-time.workspace = true
 
 bps.workspace = true
 sango-gamesupport = { path = "../sango-gamesupport" }

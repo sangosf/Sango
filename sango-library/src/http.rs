@@ -1,14 +1,12 @@
 //! The network seam: one conditional, size-capped, cancellable GET.
 //!
 //! Only the mod list is fetched from here — the list (small, polled on
-//! an ETag) and its packages (larger, hash-verified). A browser frontend
-//! implements this over `fetch`; the native one over reqwest, behind the
-//! `native` feature.
+//! an ETag) and its packages (larger, hash-verified). The app's
+//! implementation is over reqwest, behind the `native` feature.
 
-use crate::marker::{BoxFuture, WasmNotSend, WasmNotSync};
+use crate::marker::BoxFuture;
 
-/// Future returned by [`Http::get`]. `Send` off wasm, where `fetch`
-/// futures aren't.
+/// Future returned by [`Http::get`].
 pub type GetFuture<'a> = BoxFuture<'a, Result<Fetch, Error>>;
 
 /// Called with `(downloaded, total)` as the body arrives; returning
@@ -16,15 +14,13 @@ pub type GetFuture<'a> = BoxFuture<'a, Result<Fetch, Error>>;
 /// or the caller's expected size when the server didn't say.
 pub type ProgressFn<'a> = dyn ProgressCallback + 'a;
 
-/// Blanket-implemented over closures so [`ProgressFn`] can be one `dyn`
-/// type on both targets: a bare `dyn Fn + Send + Sync` would need its
-/// own `#[cfg]` pair, since the marker traits can't be named in a trait
-/// object.
-pub trait ProgressCallback: WasmNotSend + WasmNotSync {
+/// Blanket-implemented over closures, so [`ProgressFn`] is one `dyn`
+/// type.
+pub trait ProgressCallback: Send + Sync {
     fn call(&self, downloaded: u64, total: u64) -> bool;
 }
 
-impl<F: Fn(u64, u64) -> bool + WasmNotSend + WasmNotSync> ProgressCallback for F {
+impl<F: Fn(u64, u64) -> bool + Send + Sync> ProgressCallback for F {
     fn call(&self, downloaded: u64, total: u64) -> bool {
         self(downloaded, total)
     }
@@ -78,14 +74,14 @@ pub enum Error {
     Timeout,
 }
 
-pub trait Http: WasmNotSend + WasmNotSync + 'static {
+pub trait Http: Send + Sync + 'static {
     fn get<'a>(&'a self, request: Request<'a>) -> GetFuture<'a>;
 }
 
 /// How long a single transfer, and each chunk within it, may stall.
 pub const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg(feature = "native")]
 mod reqwest_impl {
     use super::{Error, Fetch, GetFuture, Http, Request, TIMEOUT};
     use futures::StreamExt;
@@ -174,5 +170,5 @@ mod reqwest_impl {
     }
 }
 
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg(feature = "native")]
 pub use reqwest_impl::ReqwestHttp;

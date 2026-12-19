@@ -1,8 +1,7 @@
 //! The iced look-and-feel the desktop app and the save editor share: the
 //! [`widgets`] and [`style`] metrics drawn on both sides of the
 //! gamesupport boundary, the [`anim`] timelines they move on, and
-//! [`copy_feedback`]'s "Copied!" flash. The browser app draws with
-//! Dioxus and doesn't use it.
+//! [`copy_feedback`]'s "Copied!" flash.
 //!
 //! Strictly the overlap. The app (`sango::ui`) and the save-editor layer
 //! (`sango-gamesupport-common-ui::editor`) each own their own `widgets` /

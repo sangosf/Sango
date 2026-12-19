@@ -16,7 +16,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use web_time::Instant;
+use std::time::Instant;
 
 /// Conditions on one direction of the in-match channel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

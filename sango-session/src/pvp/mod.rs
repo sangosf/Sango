@@ -35,7 +35,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use web_time::Instant;
+use std::time::Instant;
 
 /// Inclusive bounds for a side's `frame_delay`, which is realized purely as
 /// local frame delay (how far the display trails the netcode frontier).
@@ -183,7 +183,7 @@ struct EndState {
     /// `EndOfMatch` exactly once on the `None → Some` edge, and `is_ended`
     /// reads the stamp as the fallback grace deadline so a silent peer
     /// can't pin us forever.
-    local_ended_at: Arc<Mutex<Option<web_time::Instant>>>,
+    local_ended_at: Arc<Mutex<Option<std::time::Instant>>>,
     /// The players abandoned the match in-game before any battle (the
     /// telemetry store's abort latch — bn6 random battle's rank-select
     /// cancel), raised by the drive thread. The match ends uncleanly:
@@ -411,7 +411,7 @@ pub struct PvpSession {
     /// receive pump, the reconnect supervisor, the peer-end grace).
     wake: Arc<tokio::sync::Notify>,
     /// When the session was built, for the results screen's match duration.
-    started_at: web_time::Instant,
+    started_at: std::time::Instant,
 }
 
 pub use sango_net::handoff::PreMatchData;
@@ -575,7 +575,7 @@ impl PvpSession {
                     .as_secs_f32()
                     .max(f32::EPSILON);
                 let remaining = give_up_at
-                    .saturating_duration_since(web_time::Instant::now())
+                    .saturating_duration_since(std::time::Instant::now())
                     .as_secs_f32();
                 Some((remaining / total).clamp(0.0, 1.0))
             }

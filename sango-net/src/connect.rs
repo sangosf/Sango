@@ -22,9 +22,7 @@ pub enum Route<'a> {
         /// `Some(false)` = never relay.
         use_relay: Option<bool>,
     },
-    /// Signaling-free direct link. Native only: a browser has no UDP
-    /// socket of its own, so opening one there fails with
-    /// [`ConnectError::DirectUnsupported`].
+    /// Signaling-free direct link.
     Direct(&'a DirectRole),
 }
 
@@ -76,9 +74,6 @@ pub enum ConnectError {
         #[source]
         source: std::io::Error,
     },
-    /// A browser can't open a direct link.
-    #[error("a direct link can't be opened in a browser")]
-    DirectUnsupported,
     /// The version handshake failed.
     #[error("negotiate: {0}")]
     Negotiation(#[from] NegotiationError),
@@ -114,16 +109,12 @@ pub async fn open_channels(route: Route<'_>, mut on_status: impl FnMut(Status)) 
             let connected = connecting.await.map_err(ConnectError::Signaling)?;
             Channels::from_signaling(connected).map_err(ConnectError::Channels)?
         }
-        #[cfg(not(target_arch = "wasm32"))]
         Route::Direct(DirectRole::Host { port }) => super::direct_rtc::host(*port)
             .await
             .map_err(|source| ConnectError::Direct { hosting: true, source })?,
-        #[cfg(not(target_arch = "wasm32"))]
         Route::Direct(DirectRole::Connect { addr }) => super::direct_rtc::connect(addr)
             .await
             .map_err(|source| ConnectError::Direct { hosting: false, source })?,
-        #[cfg(target_arch = "wasm32")]
-        Route::Direct(_) => return Err(ConnectError::DirectUnsupported),
     };
     on_status(Status::Negotiating);
     // The channels were paired when the connection was bundled; the

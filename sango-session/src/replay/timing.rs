@@ -18,8 +18,8 @@ use std::time::Duration;
 
 pub(crate) struct TimingLog {
     out: std::io::BufWriter<std::fs::File>,
-    started: web_time::Instant,
-    second: web_time::Instant,
+    started: std::time::Instant,
+    second: std::time::Instant,
     ticks: u32,
     /// Per drive-thread part: summed and max.
     parts: [(Duration, Duration); 4],
@@ -38,7 +38,7 @@ impl TimingLog {
             out,
             "# secs ticks target | lock emulate capture publish (avg/max ms) | ui: read prep_main prep_opp (avg/max ms, count) | opp renderer pitch prefetch"
         );
-        let now = web_time::Instant::now();
+        let now = std::time::Instant::now();
         Some(Self {
             out,
             started: now,
@@ -91,7 +91,7 @@ impl TimingLog {
             self.total
         );
         let _ = self.out.flush();
-        self.second = web_time::Instant::now();
+        self.second = std::time::Instant::now();
         self.ticks = 0;
         self.parts = Default::default();
     }

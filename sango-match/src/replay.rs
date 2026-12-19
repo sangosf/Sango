@@ -751,9 +751,9 @@ impl Replay {
         if pb.at_end() {
             return (false, Default::default());
         }
-        let started = web_time::Instant::now();
+        let started = std::time::Instant::now();
         pb.step();
-        let stepped = web_time::Instant::now();
+        let stepped = std::time::Instant::now();
         let captured = pb.capture();
         let took = [stepped - started, stepped.elapsed()];
         match captured {
@@ -861,9 +861,9 @@ impl Replay {
     /// Advance a pending seek by at most `budget` ticks, planning one
     /// first if a request is waiting on `ctrl`.
     ///
-    /// Seeking is sliced for the host's sake: a desktop hands it a
-    /// worker thread and an unbounded budget, a browser calls it from
-    /// its event loop a slice at a time and keeps painting in between.
+    /// Seeking is sliced for the host's sake: the app hands it a worker
+    /// thread and an unbounded budget, a single-loop host (the probe
+    /// examples) calls it a slice at a time.
     /// `on_progress` reports the moving cursor, `publish` shows a
     /// landing capture, and `on_resume` unpauses a host whose seek
     /// asked to resume playback once it lands.
@@ -1409,13 +1409,9 @@ impl ReplaySet {
     }
 
     /// Park until the display boot has published its first capture (or
-    /// its failure), or the set is cancelled. A wasm host has no thread
-    /// to park, so there it's a single look — its one event loop boots
-    /// the display pair before it first pumps the stats pass anyway.
+    /// its failure), or the set is cancelled.
     fn wait_first_capture(&self) -> FirstCapture {
-        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut state = self.first_capture.lock().unwrap();
-        #[cfg(not(target_arch = "wasm32"))]
         while matches!(&*state, FirstCapture::Pending) && !self.cancel.load(Ordering::Relaxed) {
             // Timeout as a backstop so a notify racing the park can
             // never strand this thread; cancel() also notifies for

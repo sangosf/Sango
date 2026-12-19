@@ -101,8 +101,7 @@ pub fn picker_order(saves_path: &Path, a: (GameRef, &Path), b: (GameRef, &Path))
 //
 // Everything a host does to the saves folder beyond scanning it: naming,
 // creating from a template, duplicating, renaming, deleting. Every file
-// access goes through [`Storage`], so the browser's store follows the
-// same rules as the desktop's filesystem.
+// access goes through [`Storage`].
 
 /// Why a save-file operation refused or failed.
 #[derive(Debug, thiserror::Error)]

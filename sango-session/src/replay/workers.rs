@@ -6,8 +6,8 @@ use super::*;
 
 /// Everything the playback half of a replay session needs, whoever is
 /// driving it. A desktop gives each of the session's three concerns a
-/// thread of its own (see [`Workers::split`]); a browser has one event
-/// loop, so [`Driver`] interleaves them.
+/// thread of its own (see [`Workers::split`]); a host with one loop
+/// (the probe examples) has [`Driver`] interleave them.
 pub(super) struct Playhead {
     pub(super) set: Arc<sango_match::ReplaySet>,
     pub(super) playback: SharedPlayback,
@@ -41,7 +41,7 @@ pub(super) struct Playhead {
     /// match: the moves since the snapshot are run unseen and unheard, as
     /// fast as they go, and the match is shown from just behind its edge
     /// (shown at once, the sound ran fast for half a second).
-    pub(super) joining: Arc<Mutex<Option<web_time::Instant>>>,
+    pub(super) joining: Arc<Mutex<Option<std::time::Instant>>>,
     /// The first tick shown after the last load (a live viewer's join or
     /// jump): the pictures of the two ticks after a load are still partly
     /// or wholly drawn by the console the state came from, a player's
@@ -109,9 +109,9 @@ impl Playhead {
         if self.cancel.load(Ordering::Relaxed) {
             return false;
         }
-        let started = web_time::Instant::now();
+        let started = std::time::Instant::now();
         let mut guard = self.playback.lock().unwrap();
-        let locked = web_time::Instant::now();
+        let locked = std::time::Instant::now();
         let Some(pb) = guard.as_mut() else { return false };
         let first = self.held.load(Ordering::Relaxed);
         if first && self.jump.lock().unwrap().is_some() {
@@ -121,7 +121,7 @@ impl Playhead {
                 Ok(true) => {
                     self.cursor.store(frame, Ordering::Relaxed);
                     self.shown_from.store(frame.saturating_add(LOAD_UNSHOWN_TICKS), Ordering::Relaxed);
-                    *self.joining.lock().unwrap() = Some(web_time::Instant::now());
+                    *self.joining.lock().unwrap() = Some(std::time::Instant::now());
                     self.held.store(false, Ordering::Relaxed);
                     log::info!("replay: joined at the snapshot of {frame}; catching up unseen");
                 }
@@ -191,7 +191,7 @@ impl Playhead {
             return true;
         }
         let (emulate, capture) = if self.live {
-            let t = web_time::Instant::now();
+            let t = std::time::Instant::now();
             pb.step_bare();
             (t.elapsed(), std::time::Duration::ZERO)
         } else {
@@ -202,11 +202,11 @@ impl Playhead {
         self.speed.follow_live(pb.len().saturating_sub(pb.cursor()));
         self.cursor.store(pb.cursor(), Ordering::Relaxed);
         self.speed.set_custom_screens(pb.players_in_custom_screen(), pb.custom_gauge_full(), pb.cursor());
-        let publishing = web_time::Instant::now();
+        let publishing = std::time::Instant::now();
         if !load_unshown(&self.shown_from, pb) {
             self.perspective.publish_live(pb);
         }
-        let done = web_time::Instant::now();
+        let done = std::time::Instant::now();
         drop(guard);
         let waited = locked - started;
         if waited + emulate + capture > SLOW_STEP {
@@ -243,7 +243,7 @@ pub(super) fn apply_jump(
     let Some((frame, raw)) = jump.lock().unwrap().take() else {
         return false;
     };
-    let t = web_time::Instant::now();
+    let t = std::time::Instant::now();
     match pb.import_state(&raw, frame) {
         Ok(true) => {
             // The screens shown a tick after a jump are still the ones
@@ -275,8 +275,8 @@ pub(super) fn apply_jump(
 /// that had any, to find where a crackle came from.
 #[derive(Default)]
 pub(super) struct Hitches {
-    last: Option<web_time::Instant>,
-    since: Option<web_time::Instant>,
+    last: Option<std::time::Instant>,
+    since: Option<std::time::Instant>,
     late: u32,
     worst_gap: std::time::Duration,
     worst_tick: std::time::Duration,
@@ -288,7 +288,7 @@ impl Hitches {
     /// second is 16.7 ms apart).
     const LATE: std::time::Duration = std::time::Duration::from_millis(25);
 
-    fn tick(&mut self, started: web_time::Instant, emulated: std::time::Duration) {
+    fn tick(&mut self, started: std::time::Instant, emulated: std::time::Duration) {
         if let Some(last) = self.last {
             let gap = started - last;
             if gap > Self::LATE {
@@ -370,9 +370,6 @@ pub struct DriveWorker {
     pub(super) paused: Arc<crate::PauseGate>,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) booted: bool,
-    /// The engine playback runs on, for its readiness gate — same
-    /// story as the PvP boot's.
-    pub(super) backend: &'static (dyn sango_match::Backend + Send + Sync),
     /// The tick and window redraw count a paused picture was last settled
     /// at ([`Self::finish_paused_settle`]), so each change is tried once,
     /// not on every wake.
@@ -445,7 +442,6 @@ impl DriveWorker {
     }
 
     /// Park until unpaused, for a host that has a thread to park.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn wait_while_paused(&self) {
         self.finish_paused_settle();
         self.paused.wait();
@@ -458,14 +454,6 @@ impl crate::Drive for DriveWorker {
     fn tick(&mut self) -> bool {
         if self.cancel.load(Ordering::Relaxed) {
             return false;
-        }
-        // What `prepare` started may still be coming up (a browser
-        // engine's worker threads finish starting between ticks) — the
-        // boot would spin on threads that can never arrive, so it
-        // waits the gate out. Playback shows its booting notice
-        // meanwhile.
-        if !self.booted && !self.backend.ready(4) {
-            return true;
         }
         if !self.boot_if_needed() {
             return false;
@@ -533,7 +521,6 @@ impl SeekWorker {
     /// (`false`). What a host's seek thread waits on between chases; a
     /// pumped host just keeps calling [`SeekWorker::step`], which does
     /// nothing until there's something to chase.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn wait_for_request(&self) -> bool {
         self.seek.wait_for_request()
     }
@@ -567,8 +554,7 @@ impl PrefetchWorker {
     ///
     /// Deliberately the host's to schedule: this is background work
     /// competing with playback for the same thread, so *when* and *how
-    /// much* is its call — a browser has to fit it into whatever the
-    /// frame left over, and getting that wrong pegs the event loop.
+    /// much* is its call.
     pub fn step(&mut self, budget: u32) -> bool {
         if self.done {
             return false;
@@ -654,8 +640,7 @@ impl PrefetchWorker {
     }
 
     /// The finished statistics, once [`step`](Self::step) has reported
-    /// the pass over. The host writes the cache — a desktop has
-    /// somewhere to put it and a browser doesn't.
+    /// the pass over. The host writes the cache.
     pub fn finished(&self) -> Option<sango_match::analysis::MatchStats> {
         self.finished.clone()
     }
@@ -708,9 +693,7 @@ impl Driver {
     ///
     /// Deliberately not part of [`Drive::tick`]: this is background work
     /// that competes with playback for the same thread, so *when* and
-    /// *how much* is the host's to decide — a browser has to fit it into
-    /// whatever the frame left over, and getting that wrong pegs the
-    /// event loop.
+    /// *how much* is the host's to decide.
     pub fn prefetch_step(&mut self, budget: u32) -> bool {
         self.prefetch.step(budget)
     }

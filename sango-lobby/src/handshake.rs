@@ -215,8 +215,8 @@ impl State {
         rand::Rng::fill(&mut rand::thread_rng(), &mut nonce);
         let state = sango_net_protocol::control::NegotiatedState {
             nonce,
-            ts: web_time::SystemTime::now()
-                .duration_since(web_time::UNIX_EPOCH)
+            ts: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis() as u64,
             save_data: save_sram,

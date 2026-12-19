@@ -92,7 +92,7 @@ impl Catalog {
     /// replay index so startup can show the main screen without waiting on a
     /// replay collection that can grow without bound.
     pub fn rescan_library(&self, storage: &dyn Storage, config: &Config, listings: &Listings) {
-        let start = web_time::Instant::now();
+        let start = std::time::Instant::now();
         self.rescan_roms(storage, &listings.roms, false);
         let roms = start.elapsed();
         self.rescan_saves(storage, &listings.saves);
@@ -114,7 +114,7 @@ impl Catalog {
 
     /// Refresh the replay index from its own listing.
     pub fn rescan_replays(&self, storage: &dyn Storage, listing: &Listing) {
-        let start = web_time::Instant::now();
+        let start = std::time::Instant::now();
         self.replays
             .rescan_if_changed(listing, || Some(replays::scan_replays(storage, listing)));
         log::debug!("rescan: replays {:.1?}", start.elapsed());

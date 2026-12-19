@@ -166,7 +166,7 @@ impl DriveContext {
             netlog,
             last_remote_keys: 0,
             spare: Vec::new(),
-            last_heard: web_time::Instant::now(),
+            last_heard: std::time::Instant::now(),
             held: None,
             arrival: super::arrival::Arrival::new(),
             phase_held_at: None,
@@ -215,20 +215,10 @@ pub struct PvpBoot {
     /// Repaint wake, so the failure reaches a host whose session is
     /// otherwise sitting on a frame that will never come.
     pub(super) wake: Arc<tokio::sync::Notify>,
-    /// The engine the boot will run on, for its readiness gate.
-    pub(super) backend: &'static (dyn sango_match::Backend + Send + Sync),
 }
 
 impl crate::Drive for PvpBoot {
     fn tick(&mut self) -> bool {
-        // What `prepare` started may still be coming up — a browser
-        // engine's worker threads finish starting only between ticks,
-        // while the host's loop yields. Booting before then would spin
-        // on threads that can never arrive, so the boot waits out the
-        // gate; the priming notice is already up either way.
-        if self.pending.is_some() && !self.backend.ready(2) {
-            return true;
-        }
         if let Some((pieces, drive)) = self.pending.take() {
             let audio = self.audio.take().expect("the boot runs once");
             let booted = drive.boot(pieces, self.expected_fps, audio);
@@ -284,7 +274,7 @@ impl crate::Drive for PvpBoot {
         self.driver.as_ref().map(crate::Drive::pace).unwrap_or_default()
     }
 
-    fn set_tick_deadline(&mut self, at: web_time::Instant) {
+    fn set_tick_deadline(&mut self, at: std::time::Instant) {
         if let Some(driver) = self.driver.as_mut() {
             crate::Drive::set_tick_deadline(driver, at);
         }
@@ -308,8 +298,8 @@ fn host_input_of_wire(input: &sango_net::data::Input) -> sango_match::HostInput 
 fn wire_input_of(
     input: sango_match::HostInput,
     tick_advantage: i16,
-    tick_deadline: web_time::Instant,
-    tick_started: web_time::Instant,
+    tick_deadline: std::time::Instant,
+    tick_started: std::time::Instant,
 ) -> sango_net::data::Input {
     sango_net::data::Input {
         joyflags: input.keys as u16,
@@ -342,8 +332,7 @@ const AGREED_START_WAIT: std::time::Duration = std::time::Duration::from_secs(2)
 ///
 /// The state below used to be locals of a `loop` on a thread of its
 /// own; naming it is what lets a host drive the match instead — a
-/// desktop thread paced by the wall clock today, an event loop once the
-/// browser's signaling exists.
+/// desktop thread paced by the wall clock.
 pub struct PvpDriver {
     ctx: DriveContext,
     expected_fps: f32,
@@ -355,11 +344,11 @@ pub struct PvpDriver {
     period_scale: f64,
     /// When tick 0 runs, once both sides are primed (see
     /// [`PvpDriver::agree_start`]).
-    start_at: Option<web_time::Instant>,
+    start_at: Option<std::time::Instant>,
     /// When the gate first saw both sides primed.
-    both_primed_at: Option<web_time::Instant>,
+    both_primed_at: Option<std::time::Instant>,
     /// The host pacer's deadline for the coming tick.
-    tick_deadline: Option<web_time::Instant>,
+    tick_deadline: Option<std::time::Instant>,
     fired_end_of_match: bool,
     /// Number of authoritative input rows consumed so far: the tick boundary
     /// shared by the replay stream and confirmed telemetry.
@@ -401,15 +390,15 @@ pub struct PvpDriver {
     /// When the peer's last input arrived — or the drive loop last stood
     /// still for another reason (the ready gate, a reconnect's pause),
     /// which is not the peer's silence. The stall trip counts from it.
-    last_heard: web_time::Instant,
+    last_heard: std::time::Instant,
     /// The hold at the guess-ahead cap in progress: since when, the ticks
     /// it has held, and the rule that started it.
-    held: Option<(web_time::Instant, u32, Hold)>,
+    held: Option<(std::time::Instant, u32, Hold)>,
     /// When the peer's inputs normally arrive: what tells a late input
     /// (guess on) from a link that stopped (hold).
     arrival: super::arrival::Arrival,
     /// When the last tick held for the phase ([`Hold::Phase`]).
-    phase_held_at: Option<web_time::Instant>,
+    phase_held_at: Option<std::time::Instant>,
     /// The in-match desync check's bookkeeping.
     desync: DesyncCheck,
     /// The console check's: the pair's two consoles' views of each
@@ -611,11 +600,11 @@ impl PvpDriver {
     /// clock sync agrees with the peer (the later prime time plus a margin,
     /// the same moment on both PCs), or now if the clock samples don't come.
     /// `None` while the gate stays shut.
-    fn agree_start(&mut self) -> Option<web_time::Instant> {
+    fn agree_start(&mut self) -> Option<std::time::Instant> {
         if !self.ctx.peer_primed.load(Ordering::Acquire) {
             return None;
         }
-        let now = web_time::Instant::now();
+        let now = std::time::Instant::now();
         let both_since = *self.both_primed_at.get_or_insert(now);
         let (start, how) = match self.ctx.in_match.agreed_start() {
             Some(at) => (at, "agreed"),
@@ -719,7 +708,7 @@ impl PvpDriver {
             self.hold_governor();
             // Nor toward the stall trip: the peer's silence is counted
             // afresh once the reconnect lets the match go.
-            self.last_heard = web_time::Instant::now();
+            self.last_heard = std::time::Instant::now();
             // The link may come back on another route (direct or TURN):
             // its normal arrival is learnt afresh.
             self.arrival.reset();
@@ -730,8 +719,7 @@ impl PvpDriver {
             }
             // The reconnect supervisor releases the gate on every
             // exit path. Nothing to advance meanwhile, so the tick
-            // goes back to the host — which is also what lets a
-            // browser pause without a thread to park.
+            // goes back to the host.
             return true;
         }
 
@@ -763,12 +751,12 @@ impl PvpDriver {
         // is now: the pacer applies it first, so tick 0 runs at it and
         // tick 1 a period later.
         let Some(start_at) = self.start_at else {
-            self.last_heard = web_time::Instant::now();
+            self.last_heard = std::time::Instant::now();
             self.agree_start();
             return true;
         };
-        if web_time::Instant::now() < start_at {
-            self.last_heard = web_time::Instant::now();
+        if std::time::Instant::now() < start_at {
+            self.last_heard = std::time::Instant::now();
             return true;
         }
 
@@ -780,7 +768,7 @@ impl PvpDriver {
 
         // Drain the network before advancing: every confirmed tick we
         // ingest now is a rollback we don't take deeper.
-        let t_start = web_time::Instant::now();
+        let t_start = std::time::Instant::now();
         let mut received = 0u32;
         let mut remote_changes = 0u32;
         for input in self.ctx.event_rx.try_iter() {
@@ -859,7 +847,7 @@ impl PvpDriver {
                 self.last_remote_keys = input.joyflags as u32;
                 self.match_
                     .add_remote_input(host_input_of_wire(&input), input.tick_advantage);
-                self.last_heard = web_time::Instant::now();
+                self.last_heard = std::time::Instant::now();
             }
             let held = self.held.get_or_insert((t_start, 0, rule));
             held.1 += 1;
@@ -980,7 +968,7 @@ impl PvpDriver {
             std::thread::sleep(stall);
         }
         if received > received_before {
-            self.last_heard = web_time::Instant::now();
+            self.last_heard = std::time::Instant::now();
         }
         self.ctx
             .metrics
@@ -1059,7 +1047,7 @@ impl PvpDriver {
                 && self.confirmed_through >= self.test_snapshot_at + super::SNAPSHOT_TEST_EVERY;
             if wanted || test {
                 let mut raw = self.snapshot_buffer.lock().unwrap().take().unwrap_or_default();
-                let t = web_time::Instant::now();
+                let t = std::time::Instant::now();
                 match self.match_.export_settled_into(&mut raw) {
                     Some(frame) if frame <= self.confirmed_through => {
                         let took = t.elapsed();
@@ -1146,7 +1134,7 @@ impl PvpDriver {
                 if completed_at.is_some() {
                     false
                 } else {
-                    *completed_at = Some(web_time::Instant::now());
+                    *completed_at = Some(std::time::Instant::now());
                     true
                 }
             };
@@ -1405,7 +1393,7 @@ impl crate::Drive for PvpDriver {
         }
     }
 
-    fn set_tick_deadline(&mut self, at: web_time::Instant) {
+    fn set_tick_deadline(&mut self, at: std::time::Instant) {
         self.tick_deadline = Some(at);
     }
 }

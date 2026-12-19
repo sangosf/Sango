@@ -238,8 +238,8 @@ pub enum LinkHealth {
     /// The transport dropped and [`Link::reconnect`] is rebuilding it. The
     /// emulator is paused for the duration.
     Reconnecting {
-        started: web_time::Instant,
-        give_up_at: web_time::Instant,
+        started: std::time::Instant,
+        give_up_at: std::time::Instant,
     },
     /// A reconnect gave up (or the recipe was unusable). Terminal.
     Dead,
@@ -502,7 +502,7 @@ impl Link {
         // Both a stalled queue and an unannounced channel close are link loss;
         // deliberate quits take the separate `Goodbye` path and never enter
         // here. Retire the latency readout for the duration.
-        let started = web_time::Instant::now();
+        let started = std::time::Instant::now();
         let timeout = reconnect_timeout(&recipe);
         let give_up_at = started + timeout;
         self.health
@@ -578,12 +578,11 @@ impl Link {
     /// Returns the rebuilt [`super::channel::Channels`] bundle regardless of
     /// transport — each attempt runs the same [`super::open_channels`] the
     /// lobby's initial connect does, so a rebuild and a fresh build produce
-    /// the identical shape (fingerprints and all). A direct recipe can't be
-    /// rebuilt in a browser, and can't have been built there either.
+    /// the identical shape (fingerprints and all).
     async fn rebuild_connection(
         &self,
         recipe: &ReconnectRecipe,
-        deadline: web_time::Instant,
+        deadline: std::time::Instant,
     ) -> Option<super::channel::Channels> {
         let attempt_timeout = match recipe {
             ReconnectRecipe::Direct(_) => RECONNECT_DIRECT_ATTEMPT_TIMEOUT,
@@ -592,7 +591,7 @@ impl Link {
             ReconnectRecipe::Test(_) => RECONNECT_DIRECT_ATTEMPT_TIMEOUT,
         };
         loop {
-            let now = web_time::Instant::now();
+            let now = std::time::Instant::now();
             if self.cancel.is_cancelled() || now >= deadline {
                 return None;
             }

@@ -15,12 +15,7 @@ sango-platform = { path = "../sango-platform" }
 sango-net-protocol = { path = "../sango-net-protocol" }
 tango-signaling.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync", "macros"] }
-tokio-util.workspace = true
-web-time.workspace = true
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-tokio = { workspace = true, features = ["net", "rt-multi-thread", "time"] }
+tokio = { workspace = true, features = ["sync", "macros", "net", "rt-multi-thread", "time"] }
 tokio-util = { workspace = true, features = ["rt"] }
 
 [features]

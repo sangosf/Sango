@@ -3,8 +3,7 @@
 //!
 //! The selection policy — what each pick does to the rest of the
 //! selection, and what's remembered per family and per save — is
-//! [`sango_library::loadout::Selection`]'s, shared with the browser
-//! host. What's here is only the iced side: option lists and pickers.
+//! [`sango_library::loadout::Selection`]'s. What's here is only the iced side: option lists and pickers.
 
 use crate::config;
 use crate::i18n::t;

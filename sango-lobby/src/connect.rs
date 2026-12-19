@@ -80,9 +80,6 @@ pub async fn connect(params: MatchmakingParams, cancel: CancellationToken, progr
 /// pinned UDP port; connect dials it), then run the same negotiate
 /// handshake the matchmaking path uses. See
 /// [`sango_net::direct_rtc`].
-///
-/// Native-only — a browser has no UDP socket of its own to pin.
-#[cfg(not(target_arch = "wasm32"))]
 pub async fn connect_direct(role: DirectRole, cancel: CancellationToken, progress: Progress) {
     let reporter = progress.clone();
     let work = async {
@@ -151,12 +148,6 @@ impl From<sango_net::ConnectError> for Error {
             C::Direct { hosting, source } => Error::Direct {
                 hosting,
                 message: source.to_string(),
-            },
-            // Unreachable from a lobby: the direct entry point isn't built
-            // for a browser.
-            e @ C::DirectUnsupported => Error::Direct {
-                hosting: false,
-                message: e.to_string(),
             },
             C::Negotiation(e) => negotiation_error(e),
         }

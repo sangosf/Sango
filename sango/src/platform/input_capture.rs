@@ -37,8 +37,7 @@ use gamepad_facade::Event as GamepadEvent;
 /// Tagged input handed to the [`InputCapture`] callback. Keyboard
 /// events borrow the iced event so the caller can pattern-match
 /// without cloning; gamepad events come pre-normalized from the
-/// [`gamepad_facade`] crate, which presents one backend-neutral surface
-/// over SDL3 and the browser Gamepad API.
+/// [`gamepad_facade`] crate, a backend-neutral surface over SDL3.
 pub enum Input<'a> {
     Keyboard(&'a iced::keyboard::Event),
     Gamepad(&'a GamepadEvent),

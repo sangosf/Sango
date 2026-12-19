@@ -128,7 +128,7 @@ struct Engine {
     held: Arc<AtomicBool>,
     /// That viewer, from its first snapshot until it's caught up with the
     /// live match: since when (see [`Playhead::joining`]).
-    joining: Arc<Mutex<Option<web_time::Instant>>>,
+    joining: Arc<Mutex<Option<std::time::Instant>>>,
     /// The first tick shown after a jump (see [`Playhead::shown_from`]).
     shown_from: Arc<AtomicU32>,
     /// The display pair's captures, readable while a seek holds the pair
@@ -221,12 +221,6 @@ impl ReplaySession {
         engine.config.hiding = hiding.clone();
         let local_player = engine.config.local_player;
         let total_ticks = engine.total_ticks();
-
-        // The engine gets a head start on the two pairs playback runs
-        // (display + the keyframe pass's). The pairs boot lazily from
-        // the host's tick loop, so by then the event loop has turned —
-        // which is what a browser engine's worker startup needs.
-        engine.backend.prepare(4);
 
         let nickname_of =
             |side: Option<&sango_replay::metadata::Side>| side.map(|s| s.nickname.clone()).unwrap_or_default();
@@ -328,8 +322,8 @@ impl ReplaySession {
         });
 
         // The three loops this session needs run. Which of them get
-        // threads is the host's call: a desktop gives each one
-        // ([`Workers::split`]), a browser ticks them in turn
+        // threads is the host's call: the app gives each one
+        // ([`Workers::split`]), the probe examples tick them in turn
         // ([`Workers::into_driver`]).
         let workers = Workers {
             drive: DriveWorker {
@@ -359,7 +353,6 @@ impl ReplaySession {
                 paused: paused.clone(),
                 cancel: cancel.clone(),
                 booted: false,
-                backend: engine.backend,
                 settled_at: std::sync::atomic::AtomicU64::new(u64::MAX),
                 seek: seek.clone(),
             },

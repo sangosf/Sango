@@ -8,8 +8,7 @@
 //! resolves locally, which never crosses the wire but sits here, below
 //! both the library and the lobby.
 //!
-//! Pure codecs only — no transport, no async, no emulator. Builds for
-//! native and wasm32 alike.
+//! Pure codecs only — no transport, no async, no emulator.
 
 pub mod channel_spec;
 pub mod compat;

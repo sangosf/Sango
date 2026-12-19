@@ -11,7 +11,7 @@
 //! [`KEEP_FILES`] logs are kept.
 
 use std::io::Write as _;
-use web_time::Instant;
+use std::time::Instant;
 
 /// Logs kept in the directory; older ones are deleted as a new one opens.
 const KEEP_FILES: usize = 40;

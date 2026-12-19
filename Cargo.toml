@@ -93,8 +93,6 @@ tokio-util = "0.7"
 toml = "0.8"
 unic-langid = { version = "0.9", features = ["likelysubtags"] }
 walkdir = "2"
-wasm-bindgen-futures = "0.4"
-web-time = "1"
 zip = { version = "2", default-features = false }
 zstd = "0.13"
 

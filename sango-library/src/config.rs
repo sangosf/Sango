@@ -2,9 +2,9 @@
 //! content paths, and its load/save. Host-only preferences are the
 //! host's, `flatten`ed around this struct in the same file.
 //!
-//! *Where* it is stored is the frontend's business — natively that is
-//! the platform config dir, in a browser an OPFS key — so the paths come
-//! in as arguments rather than being resolved here.
+//! *Where* it is stored is the frontend's business (the platform config
+//! dir), so the paths come in as arguments rather than being resolved
+//! here.
 
 use crate::storage::{self, Storage};
 use serde::{Deserialize, Serialize};
@@ -215,9 +215,8 @@ impl Config {
         p
     }
 
-    /// Defaults rooted at `data_path`. Resolving that root is the
-    /// frontend's job — the platform documents directory natively, an
-    /// OPFS root in a browser.
+    /// Defaults rooted at `data_path`. Resolving that root (the platform
+    /// documents directory) is the frontend's job.
     pub fn with_data_path(data_path: std::path::PathBuf) -> Self {
         Self {
             data_path,
@@ -294,8 +293,8 @@ mod tests {
 
     /// A config written back when this struct also held the desktop's
     /// preferences still loads: keys another host owns are skipped, not
-    /// rejected, so the browser's `/config.json` from before the split
-    /// keeps its library half.
+    /// rejected, so a config from before the split keeps its library
+    /// half.
     #[test]
     fn a_config_with_host_keys_still_loads() {
         let config: Config = serde_json::from_value(serde_json::json!({

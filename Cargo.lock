@@ -5520,7 +5520,6 @@ dependencies = [
  "tokio",
  "unic-langid",
  "walkdir",
- "web-time",
  "zip",
 ]
 
@@ -5541,7 +5540,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "unic-langid",
- "web-time",
  "zstd",
 ]
 
@@ -5557,7 +5555,6 @@ dependencies = [
  "serde",
  "serde_repr",
  "thiserror 1.0.69",
- "web-time",
  "zstd",
 ]
 
@@ -5592,7 +5589,6 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "tokio-util",
- "web-time",
 ]
 
 [[package]]
@@ -5613,11 +5609,8 @@ dependencies = [
 name = "sango-platform"
 version = "0.1.0"
 dependencies = [
- "futures",
- "gloo-timers",
  "thiserror 1.0.69",
  "tokio",
- "wasm-bindgen-futures",
 ]
 
 [[package]]
@@ -5666,7 +5659,6 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "tokio-util",
- "web-time",
  "zstd",
 ]
 

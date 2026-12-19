@@ -169,9 +169,7 @@ pub struct SoloConfig<'a> {
     pub save: Option<&'a [u8]>,
     /// Optional DS firmware color index.
     pub firmware_color: Option<u8>,
-    /// Pins the cart clock. `None` leaves it on the real one, which is
-    /// what a desktop wants and what a browser — where there is no such
-    /// clock to read — must fill in.
+    /// Pins the cart clock. `None` leaves it on the real one.
     pub rtc: Option<std::time::SystemTime>,
     /// Where the console's sound goes — the producing end of a
     /// [`channel`](crate::audio::channel) whose other end the host

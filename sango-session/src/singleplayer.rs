@@ -13,8 +13,8 @@
 //! The console runs wherever the host drives it from. [`Driver::tick`]
 //! is one emulated frame,
 //! and the host decides what turns it: a desktop runs it on a thread of
-//! its own, paced to [`Driver::fps_target`]; a browser calls it from the
-//! event loop. Neither the thread nor the pacing lives here. Audio
+//! its own, paced to [`Driver::fps_target`]. Neither the thread nor the
+//! pacing lives here. Audio
 //! follows as a
 //! pure consumer through the shared
 //! [`Stream`](crate::audio::Stream) rate control, so a
@@ -54,9 +54,7 @@ impl SinglePlayerSession {
     /// `save` is the cartridge's savedata image, or `None` for a cart
     /// that starts blank; the game's writes land in memory and the host
     /// persists them from [`export_save`](Self::export_save). `rtc`
-    /// pins the cart clock — `None` leaves it on the real one, which is
-    /// what a desktop wants and what a browser (where there is no such
-    /// clock to read) must fill in.
+    /// pins the cart clock — `None` leaves it on the real one.
     pub fn new(
         game: &'static sango_gamesupport::Game,
         rom: Arc<Vec<u8>>,
@@ -241,7 +239,7 @@ impl Drop for SinglePlayerSession {
 /// The session's emulation step, and everything it needs for the
 /// session's life — each an `Arc` shared with the session (and, for the
 /// machine, the audio pull). Whoever holds this turns the crank: a
-/// drive thread on the desktop, the event loop in a browser.
+/// drive thread on the desktop.
 pub struct Driver {
     console: sango_match::Solo,
     input: Arc<InputCell>,

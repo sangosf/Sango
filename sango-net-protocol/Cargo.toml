@@ -5,10 +5,8 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false
 
-# The netplay wire protocol, extracted from the sango bin crate so a
-# second client implementation (tango-web) speaks byte-identical
-# framing by construction. Pure codecs + derivations: no transport, no
-# async, no emulator — builds for native AND wasm32.
+# The netplay wire protocol, extracted from the sango bin crate. Pure
+# codecs + derivations: no transport, no async, no emulator.
 [dependencies]
 bincode.workspace = true
 serde.workspace = true

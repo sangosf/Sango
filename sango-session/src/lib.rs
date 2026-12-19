@@ -8,31 +8,17 @@
 //! **Sessions are driven, not self-running.** Each kind exposes a
 //! driver whose `tick` advances exactly one emulated frame, and a host
 //! decides what turns the crank: on a desktop, a thread per session
-//! looping it against the host's own pacer; in a browser, `requestAnimationFrame`
-//! and the audio sink's queue reports pumping it from the event loop,
-//! where there are no threads to spawn. Nothing below the driver knows
-//! which one it is.
+//! looping it against the host's own pacer. Nothing below the driver
+//! knows what turns it.
 //!
-//! These drivers compile for native and wasm32. Hosts own persistence
-//! through recording and statistics sinks. Disable the default `netplay`
+//! Hosts own persistence through recording and statistics sinks. Disable the default `netplay`
 //! feature to use single-player, training, and replays without transport
 //! dependencies. Direct UDP transport in `sango-net` remains native-only.
 
-// In a browser the things these `Arc`s hold — the core, the transport —
-// are genuinely not `Send`, because the browser's own handles aren't.
-// The alternative is cfg-splitting `Arc`/`Rc` through every shared type
-// for no gain: wasm is single-threaded, so the atomics cost nothing real.
-#![cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
-
 // The session kinds. Each hands a host a [`Drive`] and publishes what
 // the host shows; nothing here spawns or sleeps.
-/// Live netplay, on the transport below.
-///
-/// Builds for wasm32: the transport rides a facade that is the
-/// browser's own WebRTC, signaling is the browser's own WebSocket, and
-/// the waiting goes through [`sango_platform`] rather than a tokio runtime a
-/// browser host doesn't have. A browser has played a real match over
-/// it; the reconnect path is the one part still unexercised there.
+/// Live netplay, on the transport below. The waiting goes through
+/// [`sango_platform`].
 #[cfg(feature = "netplay")]
 pub mod pvp;
 /// Watching a recorded match.
@@ -220,8 +206,8 @@ pub mod diag {
     /// an outside measurement's (on Windows the system clock is the
     /// precise one, `GetSystemTimePreciseAsFileTime`).
     pub(crate) fn now_us() -> u64 {
-        web_time::SystemTime::now()
-            .duration_since(web_time::UNIX_EPOCH)
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_micros() as u64)
     }
 }
@@ -270,7 +256,6 @@ pub struct PauseGate {
 impl PauseGate {
     /// Upper bound on one `wait` — how long a parked loop can take to
     /// notice out-of-band state (cancellation) nobody notified for.
-    #[cfg(not(target_arch = "wasm32"))]
     const DEFENSIVE_TICK: std::time::Duration = std::time::Duration::from_millis(250);
 
     pub fn new(paused: bool) -> Self {
@@ -297,9 +282,7 @@ impl PauseGate {
 
     /// Park until unpaused or the defensive tick elapses (returns
     /// immediately if not paused). Callers loop around this, re-checking
-    /// their cancellation flag between waits. A host without threads
-    /// polls [`PauseGate::paused`] instead.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// their cancellation flag between waits.
     pub fn wait(&self) {
         let g = self.paused.lock().unwrap();
         let _ = self
@@ -499,13 +482,11 @@ impl Framebuffer {
 ///
 /// Each session kind that a host drives exposes one of these. The
 /// desktop runs it on a thread that sleeps to [`Drive::fps_target`]
-/// between ticks; a browser calls `tick` from its event loop, paced by
-/// how much audio its sink is short of. The session itself neither
-/// spawns nor sleeps — that is the whole point of the split.
+/// between ticks. The session itself neither spawns nor sleeps — that
+/// is the whole point of the split.
 ///
-/// Not `Send`: a browser's driver is full of `Rc`s and never leaves its
-/// thread. A host that wants to move one onto a thread asks for `Send`
-/// where it spawns.
+/// Not `Send` as a trait: a host that wants to move one onto a thread
+/// asks for `Send` where it spawns.
 pub trait Drive {
     /// Advance one emulated frame, publishing whatever it produced.
     /// `false` once the session is over (dropped, ended, or failed) and
@@ -535,7 +516,7 @@ pub trait Drive {
     /// The deadline the host's pacer set for the coming
     /// [`tick`](Self::tick), told just before it. A driver that doesn't
     /// care ignores it.
-    fn set_tick_deadline(&mut self, _at: web_time::Instant) {}
+    fn set_tick_deadline(&mut self, _at: std::time::Instant) {}
 
     /// Wind the session down once [`tick`](Self::tick) has reported it
     /// over. A host that drives a session to its end must call this
@@ -555,7 +536,7 @@ pub struct Pace {
     /// Sleep to exactly this instant before the first tick it is given
     /// for, instead of to the next slot. A new value restarts the cadence
     /// from it.
-    pub start_at: Option<web_time::Instant>,
+    pub start_at: Option<std::time::Instant>,
     /// Factor on the `1 / fps` period (below 1 ticks sooner).
     pub period_scale: f64,
 }
@@ -795,7 +776,7 @@ pub enum Priming {
     /// That viewer, the snapshot loaded, running the moves since it up to
     /// just behind the live edge, unseen and unheard; `since`: when it
     /// began.
-    LiveCatchingUp { since: web_time::Instant },
+    LiveCatchingUp { since: std::time::Instant },
     /// The walk failed, carrying the engine's own reason. Terminal: the
     /// session stays up with nothing to run until the user leaves it.
     Failed(String),

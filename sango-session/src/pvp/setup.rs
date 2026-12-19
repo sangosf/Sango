@@ -54,12 +54,6 @@ impl PvpSession {
         let expected_fps = crate::local::native_fps(local_game);
         let cancellation_token = tokio_util::sync::CancellationToken::new();
 
-        // The engine gets a head start on the pair the boot will run —
-        // the awaits below (handoff, transport bring-up) are where a
-        // browser's worker threads get the event-loop turns their
-        // startup needs.
-        local_game.pvp.prepare(2);
-
         // Player index off the shared RNG seed, same negotiation as ever:
         // both peers derive the same assignment, mirrored.
         use rand::SeedableRng;
@@ -183,8 +177,8 @@ impl PvpSession {
         // Everything the match needs to boot, handed back for the host
         // to drive: the pair is single-threaded by design and priming it
         // is seconds of emulation, so *where* that happens is the host's
-        // call — a drive thread on a desktop, the event loop in a
-        // browser. Either way the session is already on screen for it.
+        // call (a drive thread on the desktop). Either way the session
+        // is already on screen for it.
         let pieces = BootPieces {
             roms,
             saves,
@@ -271,7 +265,6 @@ impl PvpSession {
             expected_fps,
             metrics: metrics.clone(),
             wake: wake.clone(),
-            backend: local_game.pvp,
         };
 
         // Announce our own prime as soon as the boot finishes. It rides
@@ -330,7 +323,7 @@ impl PvpSession {
             layout,
             screen,
             wake,
-            started_at: web_time::Instant::now(),
+            started_at: std::time::Instant::now(),
         };
         Ok((session, boot, audio))
     }

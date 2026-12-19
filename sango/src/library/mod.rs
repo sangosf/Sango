@@ -2,9 +2,7 @@
 //!
 //! The library itself lives in the [`sango_library`] crate. Its core
 //! operations are independent of UI and reach storage and the network only
-//! through its `Storage` / `Http` traits — so a browser build can reuse
-//! the registry, the scanners, and the mods catalog over IndexedDB and
-//! `fetch`. This module re-exports that surface (so `crate::library::*`
+//! through its `Storage` / `Http` traits. This module re-exports that surface (so `crate::library::*`
 //! keeps resolving), binds the native implementations of the two seams,
 //! and adds the parts that are genuinely host-side:
 //!

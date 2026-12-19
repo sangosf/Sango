@@ -27,8 +27,8 @@ const RECONNECT_DRAIN_GRACE: std::time::Duration = std::time::Duration::from_sec
 /// Tell the peer our pair is primed, once the boot says so.
 ///
 /// A task of its own because the boot is synchronous and the host
-/// chooses where it runs — a blocking thread on the desktop, the event
-/// loop in a browser — so it can't await a send itself.
+/// chooses where it runs (a blocking thread on the desktop), so it
+/// can't await a send itself.
 pub(super) fn spawn_primed_announcer(
     link: Arc<sango_net::link::Link>,
     local_primed: Arc<AtomicBool>,
@@ -175,7 +175,7 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
         // the stall watch stays quiet until the drive loop advances again or
         // this passes, so the just-reconnected (still-held) loop can't
         // instantly re-trip.
-        let mut drain_until: Option<web_time::Instant> = None;
+        let mut drain_until: Option<std::time::Instant> = None;
         let trip_ms = STALL_TRIP.as_millis() as u32;
         loop {
             // The stall watch: poll how long the drive loop, held at the
@@ -193,7 +193,7 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
                     let quiet_ms = metrics.stall_quiet_ms.load(Ordering::Relaxed);
                     if quiet_ms == 0 {
                         drain_until = None;
-                    } else if quiet_ms >= trip_ms && drain_until.is_none_or(|t| web_time::Instant::now() >= t) {
+                    } else if quiet_ms >= trip_ms && drain_until.is_none_or(|t| std::time::Instant::now() >= t) {
                         log::info!("pvp: no input from the peer for {quiet_ms} ms while holding");
                         return;
                     }
@@ -350,7 +350,7 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
             // again (or the grace lapses), so a still-held loop can't
             // instantly re-trip the stall and bounce us straight back into
             // another reconnect.
-            drain_until = Some(web_time::Instant::now() + RECONNECT_DRAIN_GRACE);
+            drain_until = Some(std::time::Instant::now() + RECONNECT_DRAIN_GRACE);
             drive_paused.set(false);
             wake.notify_one();
             log::info!("pvp transparently reconnected the link");

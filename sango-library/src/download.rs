@@ -95,7 +95,7 @@ pub async fn download(
     config: &Config,
     name: &str,
     version: &semver::Version,
-    progress: impl Fn(Progress) -> bool + crate::marker::WasmNotSend + crate::marker::WasmNotSync,
+    progress: impl Fn(Progress) -> bool + Send + Sync,
 ) -> Result<Outcome, Error> {
     let remotes = crate::mods::remotes(config);
     if remotes.is_empty() {
@@ -147,7 +147,7 @@ pub async fn download(
     Ok(Outcome::Installed)
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::Memory;

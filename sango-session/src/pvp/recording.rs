@@ -5,10 +5,8 @@
 /// The session composes the name — it encodes the timestamp, the
 /// matchup and which seat we were, and both peers derive their own —
 /// and hands over the bytes. What a name *refers to* is the host's:
-/// a file under the replays directory on a desktop, a row in an object
-/// store in a browser. This is the one place the live match assumed a
-/// filesystem, and a browser is the host that doesn't have one.
-pub trait ReplayStore: sango_platform::WasmNotSend + sango_platform::WasmNotSync {
+/// a file under the replays directory.
+pub trait ReplayStore: Send + Sync {
     /// Open a recording. `name` carries no extension and no directory.
     fn create(&self, name: &str) -> std::io::Result<Recording>;
 }

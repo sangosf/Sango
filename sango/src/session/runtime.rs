@@ -151,8 +151,7 @@ impl SaveBackup {
 /// resynchronizes its cadence instead of sprinting to catch up.
 ///
 /// This is the host's job, not the session's: a session only knows how
-/// to advance a frame and what rate it wants. A browser host paces the
-/// same drivers off its event loop, with nothing to sleep at all.
+/// to advance a frame and what rate it wants.
 pub(super) struct Pacer {
     next_tick: std::time::Instant,
     /// The last [`Pace::start_at`](sango_session::Pace::start_at) slept to.
@@ -271,7 +270,6 @@ pub(super) fn run_prefetch_pass(worker: replay::PrefetchWorker, stats: Option<Pr
 
 /// Run a session's driver on a thread of its own, paced to the fps the
 /// session publishes — the desktop's answer to "who turns the crank".
-/// (A browser host pumps the same driver from its event loop instead.)
 ///
 /// The loop ends when the session is dropped, which is what makes
 /// `tick` return false; the caller joins the handle after dropping it.

@@ -35,7 +35,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use sango_net_protocol::data::{Echo, Lead, Meta};
-use web_time::Instant;
+use std::time::Instant;
 
 /// After the first input, the NTP stamps ride every this many datagrams.
 pub const NTP_EVERY: u32 = 30;

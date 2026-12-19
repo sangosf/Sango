@@ -18,12 +18,6 @@
 //! progress channel is per-attempt too, so a dying attempt's reports land
 //! on a dropped receiver instead of the live session.
 
-// In a browser the things these `Arc`s hold — the core, the transport —
-// are genuinely not `Send`, because the browser's own handles aren't.
-// The alternative is cfg-splitting `Arc`/`Rc` through every shared type
-// for no gain: wasm is single-threaded, so the atomics cost nothing real.
-#![cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
-
 pub mod compat;
 pub mod randomcode;
 
@@ -34,7 +28,6 @@ mod reconcile;
 mod state;
 
 pub use connect::connect;
-#[cfg(not(target_arch = "wasm32"))]
 pub use connect::connect_direct;
 use connect::Connected;
 pub use sango_net::link::DirectRole;

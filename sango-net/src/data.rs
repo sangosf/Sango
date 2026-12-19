@@ -60,7 +60,7 @@ impl Sender {
 /// A received datagram [`crate::netsim`] holds back, ordered by when it is
 /// due (earliest first, then by arrival).
 struct Held {
-    due: web_time::Instant,
+    due: std::time::Instant,
     seq: u64,
     bytes: Vec<u8>,
 }
@@ -108,7 +108,7 @@ impl Receiver {
     pub async fn recv(&mut self) -> std::io::Result<Vec<u8>> {
         use crate::netsim::{fate, Fate, Way};
         loop {
-            let now = web_time::Instant::now();
+            let now = std::time::Instant::now();
             let wait = match self.held.peek() {
                 Some(h) if h.due <= now => return Ok(self.held.pop().unwrap().bytes),
                 Some(h) => Some(h.due - now),
@@ -129,7 +129,7 @@ impl Receiver {
                 Fate::Pass => return Ok(bytes),
                 Fate::Drop => {}
                 Fate::Deliver(delays) => {
-                    let now = web_time::Instant::now();
+                    let now = std::time::Instant::now();
                     for d in delays {
                         self.seq += 1;
                         self.held.push(Held {
@@ -214,10 +214,10 @@ pub struct Input {
     /// The pacer deadline of the tick this input belongs to, for the
     /// clock sync's lead samples. Local only: never sent, `None` on a
     /// received input.
-    pub tick_deadline: Option<web_time::Instant>,
+    pub tick_deadline: Option<std::time::Instant>,
     /// When that tick really started (with `tick_deadline`, its lateness).
     /// Local only, like `tick_deadline`.
-    pub tick_started: Option<web_time::Instant>,
+    pub tick_started: Option<std::time::Instant>,
 }
 
 /// Shared per-match stream state: the outbound seq/redundancy window
@@ -232,7 +232,7 @@ struct InMatchState {
     /// it, and the freshest just-confirmed entry dates the round-trip. This is
     /// how RTT is measured now that there's no separate ping/pong probe — the
     /// ack the peer already piggybacks on every frame is the echo.
-    sent_times: std::collections::VecDeque<(u32, web_time::Instant)>,
+    sent_times: std::collections::VecDeque<(u32, std::time::Instant)>,
     /// Clock offset, tick phase and true round trip (see
     /// [`crate::timesync`]).
     sync: crate::timesync::TimeSync,
@@ -246,12 +246,12 @@ struct InMatchState {
     /// When the acks last caught up after a stall (see
     /// [`InMatchState::ack_stalled`]): copies pause across both (see
     /// [`InMatchTx::schedule_copy`]).
-    ack_resumed_at: Option<web_time::Instant>,
+    ack_resumed_at: Option<std::time::Instant>,
     /// When the peer's last datagram arrived, and the last one that brought
     /// something new: datagrams without anything new are the peer's
     /// heartbeat, while it isn't ticking (see [`InMatchTx::peer_idle`]).
-    last_datagram: Option<web_time::Instant>,
-    last_new: Option<web_time::Instant>,
+    last_datagram: Option<std::time::Instant>,
+    last_new: Option<std::time::Instant>,
 }
 
 impl InMatchState {
@@ -259,7 +259,7 @@ impl InMatchState {
     /// (the NTP median, which includes the peer's send wait; half a second
     /// before there is one) plus [`COPY_STALL`]. Nothing owed is never a
     /// stall.
-    fn ack_stalled(&self, now: web_time::Instant) -> bool {
+    fn ack_stalled(&self, now: std::time::Instant) -> bool {
         let rtt = self
             .sync
             .ntp_rtt_us()
@@ -272,7 +272,7 @@ impl InMatchState {
     }
 
     /// Whether a copy may go out now.
-    fn copies_open(&self, now: web_time::Instant) -> bool {
+    fn copies_open(&self, now: std::time::Instant) -> bool {
         let resuming = self
             .ack_resumed_at
             .is_some_and(|t| now.saturating_duration_since(t) < COPY_RESUME);
@@ -295,7 +295,7 @@ impl InMatchState {
             ..protocol::Meta::default()
         };
         self.sync
-            .stamp(&mut meta, self.out.newest_seq(), web_time::Instant::now());
+            .stamp(&mut meta, self.out.newest_seq(), std::time::Instant::now());
         protocol::data_frame(w.base, self.inn.ack(), meta, w.entries)
     }
 }
@@ -345,7 +345,7 @@ impl InMatchTx {
                 out: OutStream::new(protocol::HORIZON),
                 inn: InStream::new(protocol::HORIZON),
                 sent_times: std::collections::VecDeque::new(),
-                sync: crate::timesync::TimeSync::new(web_time::Instant::now()),
+                sync: crate::timesync::TimeSync::new(std::time::Instant::now()),
                 state_hash: None,
                 peer_state_hashes: std::collections::VecDeque::new(),
                 peer_state_hash_tick: None,
@@ -376,7 +376,7 @@ impl InMatchTx {
     async fn send_frame_with(
         &self,
         push: impl FnOnce(&mut OutStream),
-        tick: Option<(web_time::Instant, web_time::Instant)>,
+        tick: Option<(std::time::Instant, std::time::Instant)>,
     ) -> std::io::Result<()> {
         let sends = self.data_sends.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         let frame = {
@@ -390,7 +390,7 @@ impl InMatchTx {
             // touch this, so the time stays anchored to first transmission.
             if let Some(seq) = st.out.newest_seq() {
                 if st.sent_times.back().is_none_or(|&(prev, _)| seq > prev) {
-                    st.sent_times.push_back((seq, web_time::Instant::now()));
+                    st.sent_times.push_back((seq, std::time::Instant::now()));
                     while st.sent_times.len() > MAX_RTT_SAMPLES {
                         st.sent_times.pop_front();
                     }
@@ -416,7 +416,7 @@ impl InMatchTx {
             crate::platform::sleep(this.heartbeat / COPY_DIVISOR).await;
             if this.cancel.is_cancelled()
                 || this.data_sends.load(std::sync::atomic::Ordering::Relaxed) != sends
-                || !this.state.lock().unwrap().copies_open(web_time::Instant::now())
+                || !this.state.lock().unwrap().copies_open(std::time::Instant::now())
             {
                 return;
             }
@@ -513,12 +513,12 @@ impl InMatchTx {
 
     /// Our pair primed now (the first call wins).
     pub fn mark_primed(&self) {
-        self.state.lock().unwrap().sync.mark_primed(web_time::Instant::now());
+        self.state.lock().unwrap().sync.mark_primed(std::time::Instant::now());
     }
 
     /// Our prime time on the link clock, for the `Primed` announcement.
     pub fn primed_at_us(&self) -> u64 {
-        self.state.lock().unwrap().sync.primed_at_us(web_time::Instant::now())
+        self.state.lock().unwrap().sync.primed_at_us(std::time::Instant::now())
     }
 
     /// The peer's prime time on its link clock, from its `Primed`.
@@ -529,8 +529,8 @@ impl InMatchTx {
     /// The agreed start of tick 0 on our clock, once both prime times and
     /// enough clock samples are in (see [`crate::timesync`]). Never earlier
     /// than now, and at most about 1.2 s after it.
-    pub fn agreed_start(&self) -> Option<web_time::Instant> {
-        self.state.lock().unwrap().sync.agreed_start(web_time::Instant::now())
+    pub fn agreed_start(&self) -> Option<std::time::Instant> {
+        self.state.lock().unwrap().sync.agreed_start(std::time::Instant::now())
     }
 
     /// Re-send the current redundancy window without advancing the stream — the
@@ -586,7 +586,7 @@ impl InMatchTx {
     /// confirmed one of our timestamped seqs. `Err` => a gap blew past the
     /// rollback horizon and the match must tear down. `arrived` is when the
     /// datagram came off the channel.
-    fn recv(&self, frame: &protocol::Frame, arrived: web_time::Instant) -> Result<Delivery, rennet::HorizonExceeded> {
+    fn recv(&self, frame: &protocol::Frame, arrived: std::time::Instant) -> Result<Delivery, rennet::HorizonExceeded> {
         let mut st = self.state.lock().unwrap();
         // The peer's state hash, off every datagram (any order, repeats):
         // each tick once, and only ever forward.
@@ -636,7 +636,7 @@ impl InMatchTx {
             st.sync
                 .ntp_rtt_us()
                 .map(|us| std::time::Duration::from_micros(us.max(0.0) as u64))
-                .or_else(|| confirmed_at.map(|t| web_time::Instant::now().saturating_duration_since(t)))
+                .or_else(|| confirmed_at.map(|t| std::time::Instant::now().saturating_duration_since(t)))
         };
         Ok(Delivery {
             elements: delivered.entries,
@@ -741,7 +741,7 @@ impl PvpReceiver {
                 return Ok(input);
             }
             let msg = self.receiver.recv().await?;
-            let arrived = web_time::Instant::now();
+            let arrived = std::time::Instant::now();
             let frame = protocol::Frame::decode(&mut &msg[..])?;
             let delivery = self
                 .im
@@ -773,7 +773,7 @@ impl PvpReceiver {
     }
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -820,7 +820,7 @@ mod tests {
             let bytes = sent.lock().unwrap().last().cloned().unwrap();
             protocol::Frame::decode(&mut &bytes[..]).unwrap()
         };
-        let now = web_time::Instant::now();
+        let now = std::time::Instant::now();
 
         a.send_input(input()).await.unwrap();
         let before = last();

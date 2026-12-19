@@ -10,18 +10,13 @@
 //! so a GBA replay and a DS replay render through the same pipeline.
 //!
 //! Nothing here picks a backend or opens a file. [`encoder_facade`]
-//! copies raw media itself, or starts whichever encoder the
-//! target has (ffmpeg subprocesses natively, WebCodecs in a browser).
-//! The host passes in something seekable to write to — a `File`, a
-//! `Cursor<Vec<u8>>`, a shim over an OPFS sync handle — so the same
-//! re-simulation serves both.
+//! copies raw media itself, or starts the ffmpeg encoder subprocesses.
+//! The host passes in something seekable to write to — a `File` or a
+//! `Cursor<Vec<u8>>`.
 //!
 //! A render is driven, not run: [`Render::pump`] advances a slice of
 //! ticks and hands control back. A thread can pump until it's done —
-//! that's [`render`], which is what the desktop app calls — while a
-//! browser pumps from its event loop, which is the only way the
-//! WebCodecs backend can work at all, since its encoders deliver their
-//! packets through callbacks that a blocking loop would starve.
+//! that's [`render`], which is what the desktop app calls.
 //! [`Progress`] says which phase a render is in and how far along, and
 //! the [`Canceller`] stops it wherever it is.
 
@@ -58,9 +53,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// What a render can write its container to: anything seekable, since
 /// a finished container has fields that can only be filled in once the
-/// stream ends. A `File` on a desktop, a `Cursor<Vec<u8>>` for an
-/// render that hands the bytes to a browser download, a shim over an
-/// OPFS sync access handle for one that streams to disk in a worker.
+/// stream ends: a `File`, or a `Cursor<Vec<u8>>` for a render kept in
+/// memory.
 pub trait Writer: std::io::Read + std::io::Write + std::io::Seek {}
 
 impl<W: std::io::Read + std::io::Write + std::io::Seek> Writer for W {}
@@ -279,8 +273,8 @@ const RAW_KEYFRAME_INTERVAL: u32 = 30;
 
 /// How far ahead of its encoders a render may get before a pump slice
 /// gives up its turn — half a second of frames. Only bites on a backend
-/// that queues instead of blocking (WebCodecs); a blocking one never
-/// reports a depth at all.
+/// that queues instead of blocking; a blocking one never reports a depth
+/// at all.
 const MAX_ENCODER_QUEUE: u32 = 30;
 
 /// Ticks one [`render`] pump slice runs before reporting progress. Small
@@ -1076,9 +1070,7 @@ impl<W: Writer> Render<W> {
     ///
     /// A slice also ends early when the encoders are running behind
     /// ([`MAX_ENCODER_QUEUE`]), so a host that can't block still can't
-    /// outrun them. Pump again after giving the encoders a turn — on an
-    /// event loop that means yielding to it, which is where a browser's
-    /// encoders do their work.
+    /// outrun them. Pump again after giving the encoders a turn.
     pub fn pump(&mut self, max_ticks: usize) -> Result<Progress<W>> {
         match self.phase {
             Phase::Rendering => {
@@ -1473,12 +1465,6 @@ fn boot_cancellable(
     observe: bool,
     canceller: &Canceller,
 ) -> std::result::Result<sango_match::Playback, sango_match::Error> {
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = canceller;
-        set.linear_observed(land_on, observe)
-    }
-    #[cfg(not(target_arch = "wasm32"))]
     {
         let booted = std::sync::atomic::AtomicBool::new(false);
         std::thread::scope(|scope| {
@@ -1546,8 +1532,7 @@ pub enum Report {
 
 /// Run a render to completion on the calling thread, reporting how far
 /// along it is as it goes — the shape a host with a thread to spare
-/// wants. A browser host drives [`Render`] from its event loop instead;
-/// see the module docs.
+/// wants; see the module docs.
 pub fn render<W: Writer>(
     request: Request<'_>,
     open_output: impl FnOnce() -> encoder_facade::Result<W>,

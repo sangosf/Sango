@@ -1,19 +1,18 @@
 //! The filesystem seam.
 //!
-//! Every library path is accessed through [`Storage`]. Native adapters use
-//! the filesystem; the browser uses a synchronous memory image that mirrors
-//! writes to IndexedDB. This keeps ROM/save parsing and patch application
-//! synchronous on both hosts.
+//! Every library path is accessed through [`Storage`]; the app's adapter
+//! uses the filesystem. ROM/save parsing and patch application stay
+//! synchronous.
 //!
 //! Directory enumeration returns a future because a backing store may need
 //! asynchronous I/O. Scanners receive its completed [`Listing`] and perform
 //! parsing separately, without requiring an async API for every read.
 
-use crate::marker::{BoxFuture, WasmNotSend, WasmNotSync};
+use crate::marker::BoxFuture;
 use std::path::{Path, PathBuf};
 
 /// Future returned by [`Storage::list`]. Boxed so `Storage` stays object
-/// safe; `Send` off wasm, where the backing JS promises aren't.
+/// safe.
 pub type ListFuture<'a> = BoxFuture<'a, Listing>;
 
 /// A snapshot of what is in a set of directories: every file, with its
@@ -46,11 +45,10 @@ impl Listing {
     }
 }
 
-/// A seekable reader, as returned by [`Storage::open`]. The supertrait
-/// carries the conditional `Send` through to `dyn ReadSeek`, the same
-/// way [`crate::marker::WasmNotSendFuture`] does for boxed futures.
-pub trait ReadSeek: std::io::Read + std::io::Seek + WasmNotSend {}
-impl<T: std::io::Read + std::io::Seek + WasmNotSend + ?Sized> ReadSeek for T {}
+/// A seekable reader, as returned by [`Storage::open`]; `Send`, so a
+/// scan can read on a worker thread.
+pub trait ReadSeek: std::io::Read + std::io::Seek + Send {}
+impl<T: std::io::Read + std::io::Seek + Send + ?Sized> ReadSeek for T {}
 
 /// One file turned up by [`Storage::list`].
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -58,16 +56,15 @@ pub struct Entry {
     pub path: PathBuf,
     pub len: u64,
     /// Modification time in milliseconds since the Unix epoch, when the
-    /// backend tracks one. A plain integer also works with browser timestamps.
+    /// backend tracks one.
     pub modified: Option<u64>,
 }
 
-/// A store of files addressed by path. Paths are ordinary `Path`s — on a
-/// browser backend they are `/`-separated keys into its file store.
+/// A store of files addressed by path.
 ///
 /// Implementations report failures as `std::io::Error`; a missing file
 /// must be `ErrorKind::NotFound`, since callers branch on it.
-pub trait Storage: WasmNotSend + WasmNotSync + 'static {
+pub trait Storage: Send + Sync + 'static {
     /// Read a whole file.
     fn read(&self, path: &Path) -> std::io::Result<Vec<u8>>;
     /// Open a file for random access. Scans that only need a header —
@@ -121,7 +118,7 @@ pub fn write_atomic(storage: &dyn Storage, path: &Path, data: &[u8]) -> std::io:
 }
 
 /// `std::fs`-backed [`Storage`]: the native frontend's implementation.
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg(feature = "native")]
 mod std_impl {
     use super::{ListFuture, Listing, ReadSeek, Storage};
     use std::path::{Path, PathBuf};
@@ -171,10 +168,10 @@ mod std_impl {
     }
 }
 
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg(feature = "native")]
 pub use std_impl::StdStorage;
 
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg(feature = "native")]
 fn walk(roots: &[std::path::PathBuf]) -> Vec<Entry> {
     let mut out = vec![];
     for root in roots {
@@ -199,7 +196,7 @@ fn walk(roots: &[std::path::PathBuf]) -> Vec<Entry> {
     out
 }
 
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg(feature = "native")]
 fn epoch_millis(t: std::time::SystemTime) -> Option<u64> {
     t.duration_since(std::time::UNIX_EPOCH)
         .ok()

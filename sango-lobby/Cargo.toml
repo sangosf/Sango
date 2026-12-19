@@ -18,9 +18,6 @@ publish = false
 # Sits on sango-net, which owns the transports this drives (signaling,
 # the direct link, the two data channels, the link rebuild), and knows
 # nothing of the library, sessions, or emulator backends.
-#
-# Builds for wasm32 minus the direct (signaling-free) transport, which
-# needs a UDP socket the browser won't give us.
 [dependencies]
 futures.workspace = true
 log.workspace = true
@@ -29,12 +26,10 @@ semver.workspace = true
 subtle.workspace = true
 thiserror.workspace = true
 # Sync primitives and `select!` only — the waiting and spawning here go
-# through sango-platform, so there's no runtime to ask
-# tokio for on either target.
+# through sango-platform.
 tokio = { workspace = true, features = ["sync", "macros"] }
 tokio-util.workspace = true
 unic-langid.workspace = true
-web-time.workspace = true
 zstd.workspace = true
 
 sango-net-protocol = { path = "../sango-net-protocol" }
