@@ -26,7 +26,6 @@ unic-langid.workspace = true
 bps.workspace = true
 sango-gamesupport = { path = "../sango-gamesupport" }
 sango-mods = { path = "../sango-mods" }
-tango-patch = { workspace = true, features = ["package", "index"] }
 sango-replay = { path = "../sango-replay" }
 
 fluent-templates.workspace = true
@@ -43,9 +42,6 @@ zip = { workspace = true, features = ["aes-crypto", "bzip2", "deflate64", "defla
 
 [dev-dependencies]
 num-rational.workspace = true
-# The library never writes a package; the patch tests build one to scan,
-# and stand up a real HTTP server to fetch it from.
-tango-patch = { workspace = true, features = ["package", "index", "bundle"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
 
 [features]

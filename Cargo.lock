@@ -5376,7 +5376,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sweeten",
- "tango-patch",
  "thiserror 1.0.69",
  "tiny-skia",
  "tokio",
@@ -5408,7 +5407,6 @@ dependencies = [
  "image",
  "sango-match",
  "semver",
- "tango-patch",
  "thiserror 1.0.69",
  "unic-langid",
 ]
@@ -5426,7 +5424,6 @@ dependencies = [
  "num-traits",
  "patricia_tree",
  "sango-gamesupport",
- "tango-patch",
  "thiserror 1.0.69",
 ]
 
@@ -5515,7 +5512,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
- "tango-patch",
  "thiserror 1.0.69",
  "tokio",
  "unic-langid",
@@ -6385,12 +6381,9 @@ source = "git+https://github.com/tangobattle/tango-patch#2c0e2eec89d7b681ae9160f
 dependencies = [
  "semver",
  "serde",
- "serde_json",
- "sha2",
  "thiserror 1.0.69",
  "toml 0.8.23",
  "unic-langid",
- "zip",
 ]
 
 [[package]]

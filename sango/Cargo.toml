@@ -45,8 +45,6 @@ discord-ipc = { git = "https://github.com/tangobattle/discord-ipc" }
 sango-net = { path = "../sango-net" }
 sango-net-protocol = { path = "../sango-net-protocol" }
 sango-lobby = { path = "../sango-lobby" }
-# Reads packages and the index; the app never writes a package.
-tango-patch = { workspace = true, features = ["package", "index"] }
 sango-library = { path = "../sango-library", features = ["ui"] }
 sango-match = { path = "../sango-match" }
 sango-replay = { path = "../sango-replay" }
@@ -125,9 +123,6 @@ arrayvec = "0.7"
 clap.workspace = true
 
 [dev-dependencies]
-# The app never writes a package, but its patch-scanner tests build one
-# to scan.
-tango-patch = { workspace = true, features = ["package", "index", "bundle"] }
 # examples/snapshot_probe.rs compresses snapshots the way the sending side does.
 zstd.workspace = true
 # examples/spectator_hiding_check.rs reads what the hiding traps hid.
