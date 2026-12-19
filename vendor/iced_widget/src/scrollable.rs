@@ -333,7 +333,9 @@ impl Default for Scrollbar {
         Self {
             width: 10.0,
             margin: 0.0,
-            scroller_width: 10.0,
+            // Sango: 1 px narrower than the rail on each side, as wide as
+            // the page arrows look; the lit rail shows round it.
+            scroller_width: 8.0,
             alignment: Anchor::Start,
             spacing: None,
             arrows: true,
