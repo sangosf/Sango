@@ -80,7 +80,7 @@ export default (kit) => {
       ],
     },
     {
-      id: "replays", tab: "Replays", icon: FILM, title: "Every match, saved",
+      id: "replays", tab: "Replays", icon: FILM, title: "Watch previous matches",
       // The owner's replay screenshots (2026-12-17).
       shots: shots("replays"),
       shotNames: ["Replay list", "Watching a replay"],
