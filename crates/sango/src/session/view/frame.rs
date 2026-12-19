@@ -646,7 +646,9 @@ fn pick_live_stack(
         if !two_screens(state) {
             return chosen;
         }
-        return pick_joint_view(chosen, d, (w, h), most);
+        let pick = pick_joint_view(chosen, d, (w, h), most);
+        note_stack_pick("both top screens", pick, (w, h), drawers, most.get(), d);
+        return pick;
     }
     let reserve = bar_rest(crate::config::DsLayoutContext::Spectating);
     let Some(params) = ds_params(state, d, true, None, chosen) else {
@@ -663,7 +665,32 @@ fn pick_live_stack(
         most.set(m);
         screens_size(&laid)
     };
-    pick_stack(w, h, reserve, area)
+    let pick = pick_stack(w, h, reserve, area);
+    note_stack_pick("both consoles", pick, (w, h), drawers, most.get(), d);
+    pick
+}
+
+/// The log line for the automatic stacking, when its pick or what it
+/// picked from changes: the game area, the drawers' width, the biggest
+/// screen each stacking draws, the display settings.
+fn note_stack_pick(
+    path: &str,
+    pick: crate::config::OpponentView,
+    (w, h): (f32, f32),
+    drawers: f32,
+    most: [f32; 2],
+    d: crate::config::DsDisplay,
+) {
+    static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    let line = format!(
+        "stacking ({path}): {pick:?} in {w:.0}x{h:.0} (drawers {drawers:.0}), biggest screen side by side {:.2}, one over the other {:.2}; {:?} {:?} gap {}",
+        most[0], most[1], d.layout, d.sizing, d.gap
+    );
+    let mut last = LAST.lock().unwrap();
+    if *last != line {
+        log::info!("{line}");
+        *last = line;
+    }
 }
 
 /// One console's pane (logical px) where both share a `w` × `h` game
@@ -1437,6 +1464,28 @@ pub(super) fn framebuffer_view<'a>(
     .into()
 }
 
+/// The frame the other console's pane draws, `None` to draw nothing:
+/// its own once it has one. Before that a one-screen console's pane keeps
+/// a black pixel, stretched into the same aspect-sized widget, so the pane
+/// stays mounted and the layout doesn't jump when the first frame comes.
+/// A DS's pane draws nothing instead: the black pixel isn't the two-screen
+/// composite, so it isn't laid out screen by screen but stretched over the
+/// whole pane, and with the consoles one over the other (or both top
+/// screens as one console's, or a Custom layout for both) that pane is the
+/// whole game area, drawn over the main console: a live match's viewer has
+/// no other frame until the match is shown, so all through joining it
+/// blacked out the main console and the joining notice on it.
+fn other_pane_frame(
+    pip_frame: Option<&crate::platform::video::framebuffer::Frame>,
+    ds: bool,
+) -> Option<crate::platform::video::framebuffer::Frame> {
+    match pip_frame {
+        Some(frame) => Some(frame.clone()),
+        None if ds => None,
+        None => Some(crate::platform::video::framebuffer::Frame::black()),
+    }
+}
+
 /// The auxiliary opponent framebuffer as a full pane. This uses the PiP
 /// primitive type so iced gives it an independent resident GPU texture, but
 /// otherwise mirrors the main framebuffer's layout, scaling, filter, touch
@@ -1449,17 +1498,13 @@ fn opponent_framebuffer_view<'a>(
 ) -> Element<'a, Message> {
     let (fractional_scaling, effect) = (ctx.fractional_scaling, ctx.effect);
     let presentation = Presentation::of(ctx);
-    // Keep the equal pane mounted while its first frame is being captured.
-    // The black pixel stretches into the same aspect-sized widget, avoiding a
-    // one-frame layout jump when the session publishes the auxiliary surface.
-    let mut base_frame = ctx
-        .state
-        .pip_frame
-        .clone()
-        .unwrap_or_else(crate::platform::video::framebuffer::Frame::black);
+    let ds = presentation.other_ds();
+    let Some(mut base_frame) = other_pane_frame(ctx.state.pip_frame.as_ref(), ds.is_some()) else {
+        return iced::widget::Space::new().width(Fill).height(Fill).into();
+    };
     base_frame.effect = effect;
 
-    if let Some(params) = presentation.other_ds() {
+    if let Some(params) = ds {
         let published = ctx.state.ds_published[1].clone();
         let ds = DsPresent {
             params,
@@ -1993,5 +2038,31 @@ mod tests {
         // Both top screens as one console's: their own pane.
         let joint = crate::config::DsLayoutKey::both(C::Spectating).with_hidden(true);
         assert!(!at(joint, false).packed(V::StackVertically));
+    }
+
+    /// Before the other console's first frame (a live match's viewer has
+    /// none all through joining) its DS pane draws nothing: the black
+    /// placeholder would be stretched over the whole pane, the whole game
+    /// area with the consoles one over the other, over the main console and
+    /// the joining notice on it. A one-screen console's pane keeps it.
+    #[test]
+    fn the_other_ds_console_draws_nothing_before_its_first_frame() {
+        use crate::platform::video::framebuffer::Frame;
+        assert!(other_pane_frame(None, true).is_none());
+        let kept = other_pane_frame(None, false).expect("the placeholder");
+        assert_eq!((kept.width, kept.height), (1, 1));
+        let frame = Frame {
+            pixels: std::sync::Arc::new(vec![0; 512 * 192 * 4]),
+            width: 512,
+            height: 192,
+            revision: 7,
+            effect: &crate::platform::video::effects::PASSTHROUGH,
+            share_screen: None,
+        };
+        for ds in [true, false] {
+            let drawn = other_pane_frame(Some(&frame), ds).expect("its frame");
+            assert!(std::sync::Arc::ptr_eq(&drawn.pixels, &frame.pixels));
+            assert_eq!(drawn.revision, 7);
+        }
     }
 }

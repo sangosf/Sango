@@ -1482,4 +1482,38 @@ mod tests {
             assert!(a0 >= SPLIT_MARGIN * scale && b1 <= 900.0 - SPLIT_MARGIN * scale, "{a0} {b1}");
         }
     }
+
+    /// The "no frame yet" placeholder isn't the two-screen composite, so
+    /// even with a DS layout asked for it is drawn whole, stretched over
+    /// the widget: a pane over the whole game area paints all of it black.
+    #[test]
+    fn the_placeholder_is_stretched_over_the_whole_pane() {
+        let ds = DsPresent {
+            params: params(),
+            smooth: false,
+            published: Default::default(),
+            game_view: false,
+            area: None,
+            joint: None,
+            stacked: Some(1),
+            extra: 0.0,
+        };
+        let black = Primitive {
+            frame: Frame::black(),
+            ds: Some(ds.clone()),
+        };
+        assert!(black.ds().is_none());
+        let composite = Primitive {
+            frame: Frame {
+                pixels: Arc::new(vec![0; 512 * 192 * 4]),
+                width: 512,
+                height: 192,
+                revision: 1,
+                effect: &crate::platform::video::effects::PASSTHROUGH,
+                share_screen: None,
+            },
+            ds: Some(ds),
+        };
+        assert!(composite.ds().is_some());
+    }
 }
