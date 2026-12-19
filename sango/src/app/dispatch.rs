@@ -199,10 +199,6 @@ impl App {
                 crate::ui::anim::cap_frame_rate((hz != 0).then_some(hz));
                 iced::Task::none()
             }
-            Message::DebugNetgraphTest(test) => {
-                crate::session::view::NETGRAPH_TEST.store(test, std::sync::atomic::Ordering::Relaxed);
-                iced::Task::none()
-            }
             Message::DebugHoldGuessed(on) => {
                 self.config.hold_guessed_frames = on;
                 self.persist_config();

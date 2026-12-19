@@ -12,7 +12,6 @@ mod frame;
 mod hud;
 mod priming;
 pub mod pvp;
-pub use pvp::{NETGRAPH_CACHED, NETGRAPH_NO_LINES, NETGRAPH_TEST};
 pub mod replay;
 pub mod results;
 pub mod singleplayer;

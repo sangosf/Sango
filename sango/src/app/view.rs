@@ -640,30 +640,6 @@ fn top_bar(
         .into()
 }
 
-/// Debug tab: first the save editor's testing switches, then look-testing
-/// for drawn art: a strip of controls, then every SF1 boss constellation
-/// in a grid, drawn exactly as the backdrop draws them; hide the grid to
-/// see the backdrop alone.
-/// The Debug tab's netgraph test: two ticks, at most one on, off at
-/// every launch (see `telemetry::NETGRAPH_TEST`).
-fn netgraph_test_ticks<'a>(lang: &'a LanguageIdentifier) -> Element<'a, Message> {
-    use crate::session::view::{NETGRAPH_CACHED, NETGRAPH_NO_LINES};
-    use iced::widget::{checkbox, text};
-    let test = crate::session::view::NETGRAPH_TEST.load(std::sync::atomic::Ordering::Relaxed);
-    let tick = |mode: u8, label: String| {
-        checkbox(test == mode)
-            .label(label)
-            .on_toggle(move |on| Message::DebugNetgraphTest(if on { mode } else { 0 }))
-    };
-    column![
-        tick(NETGRAPH_NO_LINES, t!(lang, "debug-netgraph-no-lines")),
-        tick(NETGRAPH_CACHED, t!(lang, "debug-netgraph-cached")),
-        text(t!(lang, "debug-netgraph-test-tip")).size(13),
-    ]
-    .spacing(8)
-    .into()
-}
-
 /// The Debug tab's menu redraw test: log the window's redraws, and cap
 /// the redraws of animations and dragged lists. Off at every launch.
 fn frame_test_ticks<'a>(lang: &'a LanguageIdentifier) -> Element<'a, Message> {
@@ -689,6 +665,11 @@ fn frame_test_ticks<'a>(lang: &'a LanguageIdentifier) -> Element<'a, Message> {
 /// The Debug tab's redraw cap (0: none), see [`frame_test_ticks`].
 pub(super) static FRAME_CAP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// Debug tab: the save editor's testing switches, then netplay, Mods,
+/// run-ahead and game-window testing, then look-testing for drawn art: a
+/// strip of controls, then every SF1 boss constellation in a grid, drawn
+/// exactly as the backdrop draws them; hide the grid to see the backdrop
+/// alone.
 fn debug_view<'a>(
     lang: &'a LanguageIdentifier,
     gallery: bool,
@@ -775,7 +756,6 @@ fn debug_view<'a>(
                 .label(t!(lang, "debug-record-sound"))
                 .on_toggle(Message::DebugRecordSound),
             text(t!(lang, "debug-record-sound-tip")).size(13),
-            netgraph_test_ticks(lang),
             frame_test_ticks(lang),
             checkbox(sango_session::pvp::SNAPSHOT_TEST.load(std::sync::atomic::Ordering::Relaxed))
                 .label(t!(lang, "debug-snapshot-test"))

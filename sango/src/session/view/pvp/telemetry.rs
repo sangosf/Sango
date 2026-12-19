@@ -109,53 +109,26 @@ impl Sparkline {
     }
 }
 
-/// The Debug tab's netgraph test, to find what the netgraph costs the
-/// GPU: [`NETGRAPH_AS_SHIPPED`], [`NETGRAPH_NO_LINES`] (each graph's
-/// panel only, no area or line; the numbers stay) or
-/// [`NETGRAPH_CACHED`] (each graph redrawn about 15 times a second from
-/// a cache). As shipped at every launch.
-pub static NETGRAPH_TEST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(NETGRAPH_AS_SHIPPED);
-pub const NETGRAPH_AS_SHIPPED: u8 = 0;
-pub const NETGRAPH_NO_LINES: u8 = 1;
-pub const NETGRAPH_CACHED: u8 = 2;
-
-/// How often [`NETGRAPH_CACHED`] redraws a graph.
-const CACHED_REDRAW: std::time::Duration = std::time::Duration::from_millis(66);
-
 impl canvas::Program<Message> for Sparkline {
-    /// For [`NETGRAPH_CACHED`]: the graph as last drawn, and when.
-    type State = (canvas::Cache<Renderer>, std::cell::Cell<Option<std::time::Instant>>);
+    type State = ();
 
     fn draw(
         &self,
-        state: &Self::State,
+        _state: &Self::State,
         renderer: &Renderer,
         theme: &Theme,
         bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        match NETGRAPH_TEST.load(std::sync::atomic::Ordering::Relaxed) {
-            NETGRAPH_CACHED => {
-                let (cache, drawn) = state;
-                let now = std::time::Instant::now();
-                if drawn.get().is_none_or(|at| now.duration_since(at) >= CACHED_REDRAW) {
-                    cache.clear();
-                    drawn.set(Some(now));
-                }
-                vec![cache.draw(renderer, bounds.size(), |frame| self.paint(frame, theme, bounds, false))]
-            }
-            test => {
-                let mut frame = Frame::new(renderer, bounds.size());
-                self.paint(&mut frame, theme, bounds, test == NETGRAPH_NO_LINES);
-                vec![frame.into_geometry()]
-            }
-        }
+        let mut frame = Frame::new(renderer, bounds.size());
+        self.paint(&mut frame, theme, bounds);
+        vec![frame.into_geometry()]
     }
 }
 
 impl Sparkline {
-    /// The graph into `frame`; with `panel_only`, just its background.
-    fn paint(&self, frame: &mut Frame, theme: &Theme, bounds: Rectangle, panel_only: bool) {
+    /// The graph into `frame`.
+    fn paint(&self, frame: &mut Frame, theme: &Theme, bounds: Rectangle) {
         let palette = theme.extended_palette();
         let text_color = theme.palette().text;
         let n = self.points.len();
@@ -175,9 +148,6 @@ impl Sparkline {
                 ..text_color
             },
         );
-        if panel_only {
-            return;
-        }
 
         // Fixed rolling window: samples sit a fixed pixel step apart with the
         // newest pinned to the right edge, so the trace scrolls in from the

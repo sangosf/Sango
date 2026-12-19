@@ -69,8 +69,6 @@ pub enum Message {
     DebugSim15(bool),
     /// Debug tab: hold back match frames that may show a guessed input.
     DebugHoldGuessed(bool),
-    /// Debug tab: the netgraph test (`telemetry::NETGRAPH_TEST`).
-    DebugNetgraphTest(u8),
     /// Debug tab: log the window's redraws each second.
     DebugFrameMeter(bool),
     /// Debug tab: cap animation and drag redraws a second (0: none).
