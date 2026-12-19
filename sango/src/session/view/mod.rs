@@ -17,7 +17,7 @@ pub mod replay;
 pub mod results;
 pub mod singleplayer;
 pub mod training;
-pub(crate) use frame::live_opponent_view;
+pub(crate) use frame::{forget_view_hold, hold_frames, live_opponent_view, view_hold_pending, HeldFrames};
 use frame::{framebuffer_view, pip_overlay, stacked_framebuffers};
 pub use frame::{bar_rest, editor_frames, game_window_view, GameScreen, PIP_MARGIN};
 pub(crate) use frame::{joint_view, layout_context, layout_key, live_custom_screens_hidden, pov_stacking};

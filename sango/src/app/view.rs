@@ -456,6 +456,8 @@ impl App {
                         crate::config::DsLayoutKey::both(crate::config::DsLayoutContext::Spectating)
                             .with_hidden(session::view::live_custom_screens_hidden(&self.session)),
                     ),
+                    self.config.replay_view_rendering.display_renderer(),
+                    !self.config.fractional_scaling,
                 )
             } else {
                 self.config.opponent_view

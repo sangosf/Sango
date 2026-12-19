@@ -925,8 +925,8 @@ fn replay_bar<'a>(
                     .font(iced::Font::MONOSPACE)
                     .style(widgets::muted_text_style),
             )
-            .push_maybe(live_viewers_chip(lang, state))
             .push(pov_line(lang, r, pov))
+            .push_maybe(live_viewers_chip(lang, state))
             .push(iced::widget::space::horizontal())
             .push(pov_toggle)
             .push(input_toggle)
@@ -1242,30 +1242,29 @@ pub(crate) fn live_drawer_slots(state: &State, r: &ReplaySession) -> [Option<f32
 }
 
 /// Watching a live match: how many are watching (this viewer too),
-/// after the match time, as the players' own spectator count reads;
-/// who they are on hover. Nothing until the relay says (an older relay
-/// never does).
+/// after another bar past where each player's view is, as the players'
+/// own spectator count reads; who they are on hover. Nothing until the
+/// relay says (an older relay never does).
 fn live_viewers_chip<'a>(lang: &'a LanguageIdentifier, state: &State) -> Option<Element<'a, Message>> {
     let status = &state.live.as_ref()?.status;
     let (count, names) = status.viewers()?;
     let tip = viewers_tip(lang, count, &names, status.own_name());
+    let count = iced::widget::tooltip(
+        row![
+            Icon::Eye.widget().size(14.0).style(widgets::muted_text_style),
+            text(count.to_string()).size(14).style(widgets::muted_text_style),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+        widgets::tooltip_bubble(tip),
+        iced::widget::tooltip::Position::Top,
+    )
+    .gap(4);
     Some(
-        iced::widget::tooltip(
-            container(
-                row![
-                    Icon::Eye.widget().size(14.0).style(widgets::muted_text_style),
-                    text(count.to_string()).size(TEXT_BODY),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center),
-            )
-            .padding([4, 10])
-            .style(hud_chip_plate),
-            widgets::tooltip_bubble(tip),
-            iced::widget::tooltip::Position::Top,
-        )
-        .gap(4)
-        .into(),
+        row![text("|").size(14).style(widgets::muted_text_style), count]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into(),
     )
 }
 

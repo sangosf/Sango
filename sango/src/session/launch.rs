@@ -224,6 +224,8 @@ pub fn build_live_playback(
             })?,
     );
 
+    // The view this match starts with isn't a change from the last one's.
+    crate::session::view::forget_view_hold();
     Ok(Launch {
         live: Some(live),
         pvp_panes: Some(panes),

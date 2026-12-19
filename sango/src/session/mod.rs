@@ -231,6 +231,9 @@ pub struct State {
     /// whenever the PiP isn't live. Rebuilt alongside
     /// [`current_frame`](Self::current_frame) each emu frame.
     pub pip_frame: Option<crate::platform::video::framebuffer::Frame>,
+    /// A live viewer's frames for a view change still waiting for them
+    /// (see [`view::hold_frames`]).
+    pub(crate) held_frames: view::HeldFrames,
     /// [`frame_revision`](Self::frame_revision)'s twin for the PiP
     /// surface (a separate GPU texture with its own upload dedupe).
     pub pip_revision: u64,
@@ -321,6 +324,7 @@ impl Default for State {
             shared_frame_seen: None,
             fps: FpsMeter::default(),
             pip_frame: None,
+            held_frames: Default::default(),
             pip_revision: 0,
             ds_published: Default::default(),
             metric_history: std::collections::VecDeque::new(),
@@ -800,7 +804,7 @@ impl State {
                             self.frame_revision = self.frame_revision.wrapping_add(1);
                             self.fps.mark();
                         }
-                        self.current_frame = Some(crate::platform::video::framebuffer::Frame {
+                        let main = crate::platform::video::framebuffer::Frame {
                             pixels,
                             width: width * scale,
                             height: height * scale,
@@ -812,13 +816,13 @@ impl State {
                             // `framebuffer_view`), so the producer doesn't need
                             // to know the current filter.
                             effect: &crate::platform::video::effects::PASSTHROUGH,
-                        });
+                        };
                         sample = session.downcast_ref::<pvp::PvpSession>().map(MetricSample::capture);
                         // Replay PiP: the opponent's screen while the bar
                         // toggle is on.
-                        let pip_before = self.pip_frame.take();
-                        self.pip_frame = session.pip_frame_scaled().map(|(pip_scale, pixels)| {
-                            if !pip_before.as_ref().is_some_and(|f| std::sync::Arc::ptr_eq(&f.pixels, &pixels)) {
+                        let pip_before = self.pip_frame.as_ref();
+                        let other = session.pip_frame_scaled().map(|(pip_scale, pixels)| {
+                            if !pip_before.is_some_and(|f| std::sync::Arc::ptr_eq(&f.pixels, &pixels)) {
                                 self.pip_revision = self.pip_revision.wrapping_add(1);
                             }
                             crate::platform::video::framebuffer::Frame {
@@ -835,6 +839,21 @@ impl State {
                                 share_screen: None,
                             }
                         });
+                        if self.live.is_some() {
+                            // A live viewer's view change waits for its
+                            // frames, kept aside till then.
+                            view::hold_frames(
+                                main,
+                                other,
+                                &mut self.current_frame,
+                                &mut self.pip_frame,
+                                &mut self.held_frames,
+                                &self.ds_published[0],
+                            );
+                        } else {
+                            self.current_frame = Some(main);
+                            self.pip_frame = other;
+                        }
                         sango_session::diag::note_host(0, reading.elapsed().as_micros() as u64);
                     }
                 }
@@ -896,6 +915,11 @@ pub fn subscription(state: &State) -> iced::Subscription<Message> {
         .is_some_and(|r| r.is_paused() && r.prefetch_progress() < r.total_ticks());
     if prefetching {
         subs.push(iced::time::every(std::time::Duration::from_millis(50)).map(|_| Message::UpdateFramebuffer));
+    }
+    // A live viewer's view change waiting for its frames lets go at most
+    // a second later even when none come (the match stalled).
+    if state.live.is_some() && view::view_hold_pending() {
+        subs.push(iced::time::every(std::time::Duration::from_millis(100)).map(|_| Message::UpdateFramebuffer));
     }
     // A session mid-priming publishes no frames at all — the pair is
     // either not up yet or idling at the ready gate — so its wake never

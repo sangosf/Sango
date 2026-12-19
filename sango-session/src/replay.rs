@@ -427,6 +427,15 @@ impl ReplaySession {
         self.refresh_paused_frame();
     }
 
+    /// [`set_opponent_visible`](Self::set_opponent_visible), only when it
+    /// changes: what a live viewer's window says every repaint (its other
+    /// console drawn while a view up or held back shows it).
+    pub fn keep_opponent_visible(&self, visible: bool) {
+        if self.surfaces.pip_visible() != visible {
+            self.set_opponent_visible(visible);
+        }
+    }
+
     /// Whether the main screen shows the opponent's perspective — drives
     /// the transport bar toggle's lit state.
     pub fn swap_perspective(&self) -> bool {

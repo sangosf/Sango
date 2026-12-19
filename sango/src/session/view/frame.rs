@@ -312,87 +312,307 @@ pub(crate) fn live_opponent_view(
     chosen: crate::config::OpponentView,
     picked: bool,
     d: crate::config::DsDisplay,
+    renderer: sango_match::DisplayRenderer,
+    integer: bool,
 ) -> crate::config::OpponentView {
     use crate::config::OpponentView as V;
-    if picked || !matches!(chosen, V::StackHorizontally | V::StackVertically) {
-        return chosen;
+    // Minimized (no size): the view up stays, whatever it waits for;
+    // laid out against nothing, the stacking would be the setting's.
+    if sango_ui::widgets::window_size().is_none() {
+        if let Some(h) = VIEW_HOLD.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            return h.shown;
+        }
     }
     let most = std::cell::Cell::new([0.0f32; 2]);
-    let wanted = pick_live_stack(state, chosen, d, &most);
-    hold_stack_flip(state, wanted, most.get())
+    // Laid out both ways even when picked by hand: what a flip between
+    // them waits for (see `hold_view`).
+    let wanted = if !matches!(chosen, V::StackHorizontally | V::StackVertically) {
+        chosen
+    } else {
+        let pick = pick_live_stack(state, chosen, d, &most);
+        if picked { chosen } else { pick }
+    };
+    hold_view(state, wanted, most.get(), renderer, integer)
 }
 
-/// A stacking flip the window is holding back ([`hold_stack_flip`]).
-struct StackFlip {
-    /// The stacking on screen.
+/// A change of view the window is holding back ([`hold_view`]).
+struct ViewHold {
+    /// The view on screen.
     shown: crate::config::OpponentView,
-    /// The one picked, waiting for frames at its resolution, and since
-    /// when, and that resolution.
-    pending: Option<(crate::config::OpponentView, std::time::Instant, u8)>,
+    /// The one wanted, waiting for its frames, and since when.
+    pending: Option<(crate::config::OpponentView, std::time::Instant, HoldFor)>,
+    /// The last one let go, until the window has drawn its view once (the
+    /// screens' sizes the renderers follow are the old view's till then,
+    /// so its renderers stay as they were set for it), and its draw
+    /// before that: `(origin x, origin y, biggest screen)`.
+    ended: Option<(HoldFor, (f32, f32, f32), std::time::Instant)>,
+    /// A wait given up before its frames came (the view up wanted again),
+    /// and since when: frames drawn for it don't go up meanwhile, the
+    /// consoles drawing for the view up again.
+    dropped: Option<std::time::Instant>,
 }
 
-static STACK_FLIP: std::sync::Mutex<Option<StackFlip>> = std::sync::Mutex::new(None);
+/// What a held view change waits for: what its consoles are drawn at
+/// meanwhile, and what its frames come out at.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum HoldFor {
+    /// A stacking flip to one drawn at another resolution: both
+    /// consoles' frames at this one.
+    Flip(u8),
+    /// One console after two: the main one's frames at this resolution,
+    /// its own without the other's beside it.
+    Single(u8),
+    /// Two consoles after one: the other one's first frame (it wasn't
+    /// drawn while not on screen), and with a stack, both consoles' at
+    /// its resolution.
+    Double(Option<u8>),
+    /// Picture-in-picture after a stack: the main console's frames at the
+    /// first resolution (the whole game area's), the inset's at the
+    /// second.
+    Inset(u8, u8),
+}
 
-/// The longest a flip waits for its frames.
-const STACK_FLIP_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+static VIEW_HOLD: std::sync::Mutex<Option<ViewHold>> = std::sync::Mutex::new(None);
 
-/// The stacking a live viewer's window shows when it picked `wanted`,
-/// `most` the most a screen is drawn at in each (logical px per DS
-/// pixel; side by side, then one over the other). A flip to one that
-/// draws the screens at a higher resolution waits, the stacking up kept
-/// as it is, until the consoles' frames come out at that resolution
-/// (asked for meanwhile, see [`stack_flip_scale`]): a flip at once would
-/// put the picture at the old one stretched up while the 3D is redrawn
-/// (its shaders rebuilt). A flip to a lower one is at once: the bigger
-/// frames shrunk are exact, until the smaller come.
-fn hold_stack_flip(
+/// The longest a view change waits for its frames.
+const VIEW_HOLD_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The view a live viewer's window shows when it wants `wanted`: the one
+/// up until the consoles' frames for it have come ([`hold_frames`] lets
+/// it go then, at most [`VIEW_HOLD_WAIT`] later; the session draws them
+/// meanwhile, see `tell_session`, and the frames up stay till then), so
+/// a change shows no picture at another resolution (stretched up: what
+/// looked like the software renderer) and no black console. `most`: the
+/// most a screen is drawn at in each stacking (logical px per DS pixel;
+/// side by side, then one over the other); `renderer`: the one picked.
+/// A view picked by hand waits the same.
+fn hold_view(
     state: &State,
     wanted: crate::config::OpponentView,
     most: [f32; 2],
+    renderer: sango_match::DisplayRenderer,
+    integer: bool,
 ) -> crate::config::OpponentView {
     use crate::config::OpponentView as V;
+    let stack = |v: V| matches!(v, V::StackHorizontally | V::StackVertically);
     let index = |v: V| usize::from(v == V::StackVertically);
     let dpi = state.ds_published[0].lock().unwrap().as_ref().map_or(1.0, |p| p.scale);
-    let scale = |v: V| ((most[index(v)] * dpi - 0.001).ceil() as i32).clamp(1, 16) as u8;
-    let mut flip = STACK_FLIP.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(f) = flip.as_mut() else {
-        *flip = Some(StackFlip { shown: wanted, pending: None });
+    // What the screens of a stacking are drawn at, as the 3D can be.
+    let cap = renderer.scale.max(1);
+    let known = |v: V| most[index(v)] > 0.0;
+    // Rounded as it will be drawn: down to a whole scale with integer
+    // scaling (`most` is the smooth fit), up to the next one without.
+    let scale = |v: V| {
+        let s = most[index(v)] * dpi;
+        let s = if integer { (s + 0.001).floor() } else { (s - 0.001).ceil() };
+        ((s as i32).clamp(1, 16) as u8).min(cap)
+    };
+    let mut hold = VIEW_HOLD.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(h) = hold.as_mut() else {
+        *hold = Some(ViewHold { shown: wanted, pending: None, ended: None, dropped: None });
         return wanted;
     };
-    if wanted == f.shown || most[index(wanted)] <= 0.0 || most[index(f.shown)] <= 0.0 {
-        f.shown = wanted;
-        f.pending = None;
-        return wanted;
-    }
-    let need = scale(wanted);
-    if need <= scale(f.shown) {
-        f.shown = wanted;
-        f.pending = None;
-        return wanted;
-    }
-    let since = match f.pending {
-        Some((v, since, _)) if v == wanted => since,
-        _ => std::time::Instant::now(),
+    let gl = renderer.kind != sango_match::DisplayRendererKind::Native;
+    let wait = if wanted == h.shown {
+        None
+    } else if stack(wanted) && stack(h.shown) {
+        (gl && known(wanted) && known(h.shown) && scale(wanted) != scale(h.shown)).then(|| HoldFor::Flip(scale(wanted)))
+    } else if wanted == V::Off {
+        gl.then(|| HoldFor::Single(cap))
+    } else if h.shown == V::Off {
+        Some(HoldFor::Double((gl && stack(wanted) && known(wanted)).then(|| scale(wanted))))
+    } else if stack(wanted) {
+        // A stack after picture-in-picture: both consoles at its size.
+        (gl && known(wanted)).then(|| HoldFor::Flip(scale(wanted)))
+    } else if gl {
+        // Picture-in-picture after a stack: the main console as big as
+        // one console alone, the other at the inset's size.
+        let inset = pip_inset_ahead(state).unwrap_or(1).min(cap);
+        Some(HoldFor::Inset(cap, inset))
+    } else {
+        None
     };
-    f.pending = Some((wanted, since, need));
-    let ready = state.active.as_deref().is_some_and(|s| {
-        s.frame_scaled().0 >= u32::from(need) && s.pip_frame_scaled().is_none_or(|(scale, _)| scale >= u32::from(need))
-    });
-    if ready || since.elapsed() >= STACK_FLIP_WAIT {
-        f.shown = wanted;
-        f.pending = None;
+    match wait {
+        None => {
+            if h.pending.is_some_and(|(v, _, _)| v != wanted) && wanted == h.shown {
+                h.dropped = Some(std::time::Instant::now());
+            }
+            h.shown = wanted;
+            h.pending = None;
+        }
+        Some(wait) => {
+            let since = match h.pending {
+                Some((v, since, w)) if v == wanted && w == wait => since,
+                _ => std::time::Instant::now(),
+            };
+            h.pending = Some((wanted, since, wait));
+        }
     }
-    f.shown
+    h.shown
 }
 
-/// The resolution a held stacking flip waits for ([`hold_stack_flip`]),
-/// if one is waiting: the consoles are drawn and read back at it.
-fn stack_flip_scale() -> Option<u8> {
-    let flip = STACK_FLIP.lock().unwrap_or_else(|e| e.into_inner());
-    flip.as_ref()?
-        .pending
-        .filter(|(_, since, _)| since.elapsed() < STACK_FLIP_WAIT)
-        .map(|(_, _, need)| need)
+/// Frames the window keeps aside while a view change waits for them
+/// ([`hold_view`]): the first ones drawn for the view wanted, put up with
+/// it, and the wait they are for.
+#[derive(Default)]
+pub(crate) struct HeldFrames {
+    wait: Option<HoldFor>,
+    main: Option<crate::platform::video::framebuffer::Frame>,
+    other: Option<crate::platform::video::framebuffer::Frame>,
+}
+
+/// A frame's display renderer resolution, from its width.
+fn frame_scale(f: &crate::platform::video::framebuffer::Frame) -> u32 {
+    (f.width / DS_COMPOSITE.0).max(1)
+}
+
+/// The frames just taken from a live viewer's session, `main` and the
+/// other console's: up in `current` and `current_other`, but while a view
+/// change waits for its frames ([`hold_view`]), those for the view wanted
+/// are kept in `held` instead, and frames at any other size than the one
+/// up don't go up (the view up shows the frames it was drawn for; one
+/// whose console is redrawn for the view wanted stands still); once all
+/// it waits for have come (or it waited long enough), the change is let
+/// go and they go up with it.
+pub(crate) fn hold_frames(
+    main: crate::platform::video::framebuffer::Frame,
+    other: Option<crate::platform::video::framebuffer::Frame>,
+    current: &mut Option<crate::platform::video::framebuffer::Frame>,
+    current_other: &mut Option<crate::platform::video::framebuffer::Frame>,
+    held: &mut HeldFrames,
+    published: &std::sync::Mutex<Option<Published>>,
+) {
+    use crate::platform::video::framebuffer::Frame;
+    let mut hold = VIEW_HOLD.lock().unwrap_or_else(|e| e.into_inner());
+    // Up if at the size of the one up (or nothing is).
+    let fits = |f: &Frame, up: &Option<Frame>| up.as_ref().is_none_or(|u| frame_scale(u) == frame_scale(f));
+    let Some((wanted, since, wait)) = hold.as_ref().and_then(|h| h.pending) else {
+        *held = HeldFrames::default();
+        // A wait just given up: its frames don't go up, the consoles
+        // drawing at the view's own sizes again soon.
+        let dropped = hold
+            .as_mut()
+            .and_then(|h| h.dropped.take_if(|at| at.elapsed() < VIEW_HOLD_WAIT).map(|at| (h, at)));
+        if let Some((h, at)) = dropped {
+            let main_fits = fits(&main, current);
+            let other_fits = other.as_ref().is_none_or(|o| fits(o, current_other));
+            if main_fits {
+                *current = Some(main);
+            }
+            if other_fits {
+                *current_other = other;
+            }
+            if !(main_fits && other_fits) {
+                h.dropped = Some(at);
+            }
+            return;
+        }
+        *current = Some(main);
+        *current_other = other;
+        return;
+    };
+    if held.wait != Some(wait) {
+        *held = HeldFrames { wait: Some(wait), ..Default::default() };
+    }
+    let (main_need, other_need) = match wait {
+        HoldFor::Flip(n) => (Some(n), Some(n)),
+        HoldFor::Single(n) => (Some(n), None),
+        HoldFor::Double(n) => (n, None),
+        HoldFor::Inset(m, i) => (Some(m), Some(i)),
+    };
+    let at = |f: &Option<Frame>, n: u8| f.as_ref().is_some_and(|f| frame_scale(f) == u32::from(n));
+    // A frame at the size waited for, where the one up isn't: kept aside;
+    // one at the size up goes up (its console still draws for the view
+    // up); any other is dropped.
+    match main_need {
+        Some(n) if frame_scale(&main) == u32::from(n) && !at(current, n) => held.main = Some(main),
+        _ if fits(&main, current) => *current = Some(main),
+        _ => {}
+    }
+    match (other_need, other) {
+        (Some(n), Some(o)) if frame_scale(&o) == u32::from(n) && !at(current_other, n) => held.other = Some(o),
+        // Not drawn while one console was up: whatever comes is new.
+        (_, Some(o)) if matches!(wait, HoldFor::Double(_)) || fits(&o, current_other) => *current_other = Some(o),
+        (_, Some(_)) => {}
+        (_, None) => *current_other = None,
+    }
+    let main_ready = main_need.is_none_or(|n| at(current, n) || at(&held.main, n));
+    let other_ready = match other_need {
+        Some(n) => at(current_other, n) || at(&held.other, n),
+        // Not drawn while one console was up: its first frame is new.
+        None if matches!(wait, HoldFor::Double(_)) => current_other.is_some(),
+        None => true,
+    };
+    let waited = since.elapsed() >= VIEW_HOLD_WAIT;
+    if !(main_ready && other_ready) && !waited {
+        return;
+    }
+    if waited {
+        log::info!("view: {wait:?} waited for its frames long enough (main {main_ready}, other {other_ready}): shown");
+    }
+    if let Some(m) = held.main.take() {
+        *current = Some(m);
+    }
+    if let Some(o) = held.other.take() {
+        *current_other = Some(o);
+    }
+    held.wait = None;
+    let drawn = published
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map_or((0.0, 0.0, 0.0), |p| (p.origin.0, p.origin.1, p.layout.max_screen_scale()));
+    if let Some(h) = hold.as_mut() {
+        h.shown = wanted;
+        h.pending = None;
+        h.ended = Some((wait, drawn, std::time::Instant::now()));
+    }
+}
+
+/// Whether a live viewer's view change is waiting for its frames.
+pub(crate) fn view_hold_pending() -> bool {
+    VIEW_HOLD.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|h| h.pending.is_some())
+}
+
+/// The inset's resolution for picture-in-picture before it is drawn, from
+/// the window's last draw (the main view's bottom screen, see
+/// [`pip_scale_ahead`]'s fallback).
+fn pip_inset_ahead(state: &State) -> Option<u8> {
+    let main = state.ds_published[0].lock().unwrap();
+    let laid = &main.as_ref()?.layout;
+    let bottom = laid
+        .screens
+        .iter()
+        .rev()
+        .find(|(s, _)| *s == ds_layout::Screen::Bottom)
+        .map(|(_, m)| m[2].hypot(m[3]))?;
+    Some((bottom.floor().max(1.0) as i32).clamp(1, 16) as u8)
+}
+
+/// The view change a live viewer's window is holding back, if one is
+/// ([`hold_view`]), or the one just let go until the window has drawn
+/// its view: the view wanted (`None` let go) and what it waits for.
+fn view_hold(state: &State) -> Option<(Option<crate::config::OpponentView>, HoldFor)> {
+    let hold = VIEW_HOLD.lock().unwrap_or_else(|e| e.into_inner());
+    let h = hold.as_ref()?;
+    if let Some((view, _, wait)) = h.pending {
+        return Some((Some(view), wait));
+    }
+    let (wait, before, at) = h.ended?;
+    let drawn = state.ds_published[0]
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|p| (p.origin.0, p.origin.1, p.layout.max_screen_scale()));
+    // (Minimized, nothing is drawn: until it is.)
+    let drawing = sango_ui::widgets::window_size().is_some();
+    (drawn == Some(before) && (!drawing || at.elapsed() < std::time::Duration::from_millis(500))).then_some((None, wait))
+}
+
+/// Forget the view a live viewer's window showed: the next match it
+/// watches starts with the one it picks then, held for nothing.
+pub(crate) fn forget_view_hold() {
+    *VIEW_HOLD.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// [`live_opponent_view`]'s pick, `most` raised to the most any screen is
@@ -812,36 +1032,65 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
             let mut renderer = picked;
             let needed = needed_scale(ctx.state, ctx.opponent_view);
             let both = needed.is_some();
-            // A live viewer's stacking flip held back for its resolution
-            // (see `hold_stack_flip`): drawn and read back at it already,
-            // shown shrunk (exact) in the stacking still up.
-            let flip = needed.and(stack_flip_scale());
-            if let Some(mut needed) = needed {
-                if let Some(flip) = flip {
-                    needed = needed.max(flip);
-                }
+            // A live viewer's view change held back for its frames (see
+            // `hold_view`), or just let go and not drawn yet: the session
+            // draws for the view wanted already, whose frames are kept
+            // aside till they are all there.
+            let hold = if ctx.state.live.is_some() { view_hold(ctx.state) } else { None };
+            // Both consoles at one resolution: a stacking's, flipped to
+            // or from one console.
+            let stacked = match hold {
+                Some((_, HoldFor::Flip(need))) | Some((_, HoldFor::Double(Some(need)))) => Some(need),
+                _ => None,
+            };
+            if let Some(needed) = needed {
                 // Each console to its own screens: the main one to the
                 // main view, the inset's to the inset (below).
-                renderer.scale = renderer.scale.min(needed);
+                renderer.scale = renderer.scale.min(stacked.unwrap_or(needed));
             }
             // Read back no bigger than shown: the 3D is still drawn at
             // the resolution picked, as melonDS draws its big picture
             // into a smaller window.
             renderer.output_scale = if both { main_scale(ctx.state) } else { shown_scale(ctx.state) }.unwrap_or(0);
-            if let Some(flip) = flip {
-                renderer.output_scale = renderer.output_scale.max(flip);
+            if let Some(stacked) = stacked {
+                renderer.scale = picked.scale.min(stacked);
+                renderer.output_scale = stacked;
             }
-            if both {
+            // One console after two: the main one at the resolution
+            // picked, no longer held to the two's screens; and the same
+            // for the main console of a picture-in-picture after a stack.
+            if let Some((_, HoldFor::Single(need) | HoldFor::Inset(need, _))) = hold {
+                renderer.scale = picked.scale;
+                renderer.output_scale = need;
+            }
+            // Picture-in-picture after one console: the main one held to
+            // its view's size already (the same view as one console's).
+            if let Some((Some(crate::config::OpponentView::PictureInPicture), HoldFor::Double(None))) = hold {
+                if let Some(main) = main_scale(ctx.state) {
+                    renderer.scale = picked.scale.min(main);
+                }
+            }
+            // Two after one: the other console drawn as the view wanted
+            // draws it, beside or inside the one up.
+            let both_ctx = match hold {
+                Some((Some(view), HoldFor::Double(_))) => Some(Ctx { opponent_view: view, ..ctx }),
+                _ => both.then_some(ctx),
+            };
+            if let Some(both_ctx) = both_ctx {
                 // The other console's picture-in-picture, drawn and read
                 // back at no more than the inset shows: a small inset
                 // costs a small picture's drawing, not the main view's.
                 // Handed over first: the main one applies both at once.
                 let mut pip = picked;
-                if let Some(needed) = pip_scale(ctx.state).or_else(|| pip_scale_ahead(ctx)) {
-                    let needed = flip.map_or(needed, |flip| needed.max(flip));
+                let shown_pip = if both { pip_scale(ctx.state) } else { None };
+                let inset = match hold {
+                    Some((_, HoldFor::Inset(_, inset))) => Some(inset),
+                    _ => None,
+                };
+                if let Some(needed) = stacked.or(inset).or(shown_pip).or_else(|| pip_scale_ahead(both_ctx)) {
                     pip.scale = pip.scale.min(needed);
                     pip.output_scale = needed;
-                } else {
+                } else if both {
                     pip = renderer;
                 }
                 active.set_pip_display_renderer(pip);
@@ -849,6 +1098,21 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
                 // None while it is off: one from before would be stale
                 // when it comes back on.
                 active.set_pip_display_renderer(sango_match::DisplayRenderer::default());
+            }
+            if ctx.state.live.is_some() {
+                // A live viewer's other console drawn while either view
+                // (up, or held back) shows it.
+                let off = crate::config::OpponentView::Off;
+                let visible = ctx.opponent_view != off || matches!(hold, Some((Some(view), _)) if view != off);
+                if let Some(r) = ctx.state.active.as_deref().and_then(|s| s.downcast_ref::<crate::session::replay::ReplaySession>()) {
+                    r.keep_opponent_visible(visible);
+                }
+                // And its size as last drawn forgotten while it isn't:
+                // when it is again, it is sized ahead as it will be
+                // drawn, not as it was.
+                if !visible {
+                    *ctx.state.ds_published[1].lock().unwrap() = None;
+                }
             }
             active.set_display_renderer(renderer);
             // An OpenGL display renderer's frames can come straight from

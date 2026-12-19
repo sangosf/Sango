@@ -593,8 +593,12 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
             if let Some(live) = state.live.as_mut() {
                 live.view_picked = true;
             }
-            if let Some(s) = state.active_as::<ReplaySession>() {
-                s.set_opponent_visible(view != config::OpponentView::Off);
+            // A live viewer's window says when its other console is drawn,
+            // as the view up or held back for its frames shows it.
+            if state.live.is_none() {
+                if let Some(s) = state.active_as::<ReplaySession>() {
+                    s.set_opponent_visible(view != config::OpponentView::Off);
+                }
             }
             return Some(Effect::PersistOpponentView(view));
         }
