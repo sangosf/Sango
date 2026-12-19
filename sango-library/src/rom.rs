@@ -134,14 +134,21 @@ impl std::ops::Deref for Library {
 }
 
 impl Library {
-    /// A clean Black Ace and Red Joker of one region in `root`.
+    /// A clean Black Ace and Red Joker of one region in `root`: the
+    /// checklist's [`complete`](Sf3Checklist::complete), without making
+    /// the rest of it (this is asked several times per message).
     pub fn sf3_complete(&self, root: &Path) -> bool {
-        self.sf3_checklist(root).complete()
+        sf3_pair_complete(&self.sf3_verified(root))
+    }
+
+    /// Which releases have a clean source in `root`.
+    fn sf3_verified(&self, root: &Path) -> [bool; SF3_RELEASES.len()] {
+        std::array::from_fn(|i| self.sources[i].as_ref().is_some_and(|path| path.starts_with(root)))
     }
 
     pub fn sf3_checklist(&self, root: &Path) -> Sf3Checklist {
         Sf3Checklist {
-            verified: std::array::from_fn(|i| self.sources[i].as_ref().is_some_and(|path| path.starts_with(root))),
+            verified: self.sf3_verified(root),
             rejected: std::array::from_fn(|i| self.rejected[i].iter().filter(|item| item.path.starts_with(root)).cloned().collect()),
         }
     }
