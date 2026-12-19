@@ -90,7 +90,7 @@ pub(super) fn export_page<'a>(
                 video.height,
                 chip,
                 scale,
-                settings.pad_places(config.replay_input_pads),
+                settings.pad_places(),
             ),
             chip,
             players: settings.input_players,
@@ -110,7 +110,7 @@ pub(super) fn export_page<'a>(
         let card = crate::replay_inputs::PovCard::new(lang, settings.layout.opponent, &names[shown], &names[1 - shown]);
         let (w, h) = card.size();
         let scale = (video.height as f32 / 1080.0).max(0.5) * config.ui_scale;
-        let ((x, y), k) = super::canvas::pov_spot(video.width, video.height, (w, h), scale, settings.pov_place(config.replay_pov_place));
+        let ((x, y), k) = super::canvas::pov_spot(video.width, video.height, (w, h), scale, settings.pov_place());
         boxes.push(preview::PreviewBox {
             rect: iced::Rectangle {
                 x,
@@ -200,6 +200,7 @@ pub(super) fn export_page<'a>(
                 })
                 .collect(),
             on_place: Box::new(|slot, place| Message::Export(ExportMessage::SetOverlayPlace(slot, place))),
+            on_reset: Box::new(|slot| Message::Export(ExportMessage::ResetOverlayPlace(slot))),
         };
         iced::widget::stack![
             iced::widget::canvas(preview.clone()).width(Fill).height(Fill),
@@ -290,7 +291,7 @@ pub(super) fn export_page<'a>(
                 .text_size(TEXT_CAPTION)
                 .style(widgets::chunky_checkbox)
                 .on_toggle(|b| Message::Export(ExportMessage::SetCustomSpeedup(b))),
-            skip_custom_rows(lang, settings.skip_custom, state.export_skip_fields.as_ref(), false),
+            skip_custom_rows(lang, settings.skip_custom, state.export_skip_fields.as_ref()),
         ]
         .spacing(8)
         .into()
@@ -300,6 +301,19 @@ pub(super) fn export_page<'a>(
         .text_size(TEXT_CAPTION)
         .style(widgets::chunky_checkbox)
         .on_toggle(|b| Message::Export(ExportMessage::SetAdvanced(b)));
+    let advanced_toggle = row![
+        advanced_toggle,
+        iced::widget::space::horizontal(),
+        widgets::labeled_icon_button(
+            Icon::RotateCcw,
+            t!(lang, "replays-export-reset"),
+            Message::Export(ExportMessage::ResetSettings),
+            [4.0, 10.0],
+            widgets::neutral,
+        ),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
     // Without Advanced mode: the few settings most changed, in one list,
     // the rest kept as they are.
     let simple = || -> Element<'a, Message> {
@@ -313,12 +327,12 @@ pub(super) fn export_page<'a>(
                 settings.input_players,
                 player_labels.clone(),
             ),
-            skip_custom_rows(lang, settings.skip_custom, state.export_skip_fields.as_ref(), true),
             iced::widget::checkbox(settings.no_battle_music)
                 .label(t!(lang, "replays-export-no-battle-music"))
                 .text_size(TEXT_CAPTION)
                 .style(widgets::chunky_checkbox)
                 .on_toggle(|b| Message::Export(ExportMessage::SetNoBattleMusic(b))),
+            skip_custom_rows(lang, settings.skip_custom, state.export_skip_fields.as_ref()),
             text(t!(lang, "replays-export-advanced-hint")).size(TEXT_CAPTION).style(widgets::muted_text_style),
         ]
         .spacing(12)

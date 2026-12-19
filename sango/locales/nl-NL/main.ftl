@@ -548,6 +548,7 @@ replays-export-skip-wait-ok = Wachten op het "OK"-geluid
 replays-export-skip-hint-ok = Laat elke aangepaste schermweergave nog zo lang staan na het openen (de eerste van een ronde de eerste vertraging, terwijl de witte overgang nog kan lopen), knipt tot de getoonde speler op OK drukt, houdt het OK-geluid en knipt dan tot zo lang voor de volgende beurt. Gebruikt de wedstrijdanalyse van de replay.
 replays-export-advanced = Geavanceerde modus
 replays-export-advanced-hint = Zet de geavanceerde modus aan voor alle instellingen. De hier verborgen instellingen houden hun waarde.
+replays-export-reset = Standaardwaarden herstellen
 replays-export-seconds = s
 replays-export-skip-range = Voer 0 tot { $max } seconden in
 replays-export-skip-hint = Laat elke aangepaste schermweergave nog zo lang staan na het openen en knipt dan tot zo lang voor de volgende beurt. Gebruikt de wedstrijdanalyse van de replay.

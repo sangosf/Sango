@@ -115,6 +115,25 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            E::PersistExportAll(s) => {
+                let c = &mut self.config;
+                c.replay_export_rendering = s.rendering;
+                c.replay_export_layout = s.layout;
+                c.replay_export_scale = s.scale;
+                c.replay_export_encoding = s.encoding;
+                c.replay_export_inputs = s.input_display;
+                c.replay_export_input_players = s.input_players;
+                c.replay_export_custom_speedup = s.custom_screen_speedup;
+                c.replay_export_no_battle_music = s.no_battle_music;
+                c.replay_export_advanced = s.advanced;
+                c.replay_export_pov = s.pov;
+                c.replay_export_skip_custom = s.skip_custom;
+                c.replay_export_pads = s.pads;
+                c.replay_export_pov_place = s.pov_place;
+                c.replay_export_audio = s.audio;
+                self.persist_config();
+                iced::Task::none()
+            }
             E::PersistExportAdvanced(on) => {
                 self.config.replay_export_advanced = on;
                 self.persist_config();
@@ -520,7 +539,7 @@ impl App {
                         c.height,
                         chip,
                         scale,
-                        user_settings.pad_places(self.config.replay_input_pads),
+                        user_settings.pad_places(),
                     );
                     // No pads with the input display off (the POV
                     // indicator alone).
@@ -568,7 +587,7 @@ impl App {
                             c.height,
                             card.size(),
                             scale,
-                            user_settings.pov_place(self.config.replay_pov_place),
+                            user_settings.pov_place(),
                         );
                         (at, crate::replay_inputs::rasterize_pov(&card, colors, k))
                     });

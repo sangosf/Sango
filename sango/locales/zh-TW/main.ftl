@@ -543,6 +543,7 @@ replays-export-skip-wait-ok = 等待「OK」音效
 replays-export-skip-hint-ok = 每個自訂畫面在開啟後保留延遲時間（每回合第一個因白色轉場可能仍在播放，使用首次延遲），剪到顯示的玩家按下OK，保留OK音效，再剪到下一回合開始前的保留時間。使用重播的對戰分析。
 replays-export-advanced = 進階模式
 replays-export-advanced-hint = 開啟進階模式可顯示所有設定。此處隱藏的設定保持原值。
+replays-export-reset = 恢復預設
 replays-export-seconds = 秒
 replays-export-skip-range = 請輸入 0 到 { $max } 秒
 replays-export-skip-hint = 每個自訂畫面在開啟後保留延遲時間，然後剪到下一回合開始前的保留時間。使用重播的對戰分析。

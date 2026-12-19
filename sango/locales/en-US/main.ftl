@@ -282,6 +282,7 @@ replays-export-skip-wait-ok = Wait for "OK" sound
 replays-export-skip-hint-ok = Keeps each Custom Screen for the delay after it opens (a round's first one for the first delay, while the white transition may still play), cuts to when the shown player presses OK, keeps the OK sound, then cuts again to that long before the next turn starts. Uses the replay's match analysis.
 replays-export-advanced = Advanced mode
 replays-export-advanced-hint = Turn on Advanced mode for every setting. The settings hidden here keep their values.
+replays-export-reset = Reset to defaults
 replays-export-seconds = s
 replays-export-skip-range = Enter 0 to { $max } seconds
 replays-export-skip-hint = Keeps each Custom Screen for the delay after it opens, then cuts to that long before the next turn starts. Uses the replay's match analysis.

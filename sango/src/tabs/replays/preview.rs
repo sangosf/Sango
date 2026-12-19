@@ -280,6 +280,8 @@ pub(super) struct OverlayDrag<M> {
     /// (video pixels), colour.
     pub items: Vec<(usize, f32, Rectangle, Color)>,
     pub on_place: Box<dyn Fn(usize, crate::config::PadPlace) -> M>,
+    /// A box double-clicked: back to its default place and size.
+    pub on_reset: Box<dyn Fn(usize) -> M>,
 }
 
 #[derive(Clone, Copy)]
@@ -295,6 +297,8 @@ pub(super) struct Grabbed {
 pub(super) struct DragState {
     drag: Option<Grabbed>,
     hover: Option<(usize, bool)>,
+    /// The last press on a box: its slot and when, for a double click.
+    pressed: Option<(usize, std::time::Instant)>,
 }
 
 impl<M> OverlayDrag<M> {
@@ -356,6 +360,14 @@ impl<M> canvas::Program<M> for OverlayDrag<M> {
                 let p = at?;
                 let (i, resize) = self.hit(frame, p)?;
                 let (slot, factor, rect, _) = self.items[i];
+                // A double click, as in the replay viewer: the default
+                // place.
+                let now = std::time::Instant::now();
+                if state.pressed.take().is_some_and(|(s, t)| s == slot && now.duration_since(t).as_millis() < 400) {
+                    state.drag = None;
+                    return Some(Action::publish((self.on_reset)(slot)).and_capture());
+                }
+                state.pressed = Some((slot, now));
                 state.drag = Some(Grabbed {
                     slot,
                     factor,

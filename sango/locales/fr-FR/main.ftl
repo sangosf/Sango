@@ -548,6 +548,7 @@ replays-export-skip-wait-ok = Attendre le son « OK »
 replays-export-skip-hint-ok = Garde chaque écran personnalisé pendant le délai après son ouverture (le premier de chaque manche, le premier délai, pendant que la transition blanche peut encore jouer), coupe jusqu'à ce que le joueur montré appuie sur OK, garde le son du OK, puis coupe jusqu'à ce temps avant le tour suivant. Utilise l'analyse du match.
 replays-export-advanced = Mode avancé
 replays-export-advanced-hint = Activez le mode avancé pour voir tous les réglages. Ceux masqués ici gardent leurs valeurs.
+replays-export-reset = Réinitialiser par défaut
 replays-export-seconds = s
 replays-export-skip-range = Entrez de 0 à { $max } secondes
 replays-export-skip-hint = Garde chaque écran personnalisé pendant le délai après son ouverture, puis coupe jusqu'à ce temps avant le tour suivant. Utilise l'analyse du match.

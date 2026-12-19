@@ -315,6 +315,8 @@ pub enum Effect {
     /// The export's "Remove battle music" was turned on or off: likewise.
     PersistExportNoBattleMusic(bool),
     PersistExportAdvanced(bool),
+    /// "Reset to defaults": every export setting at once.
+    PersistExportAll(ExportSettings),
     PersistExportPov(bool),
     PersistExportOverlay([Option<config::PadPlace>; 2], Option<config::PadPlace>),
     /// "Fit to screens": the layout with its new size, and the overlay

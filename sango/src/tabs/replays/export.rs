@@ -93,6 +93,10 @@ pub enum ExportMessage {
     SetPov(bool),
     /// An overlay dragged in the Export page's preview: the input
     /// display's pad (slot 0 the shown player's, 1 the other's) or the
+    /// An overlay double-clicked in the preview: its default place.
+    ResetOverlayPlace(usize),
+    /// "Reset to defaults": every export setting back to its default.
+    ResetSettings,
     /// POV indicator ([`POV_SLOT`]), at its new place.
     SetOverlayPlace(usize, crate::config::PadPlace),
     /// The sound of a video showing both consoles.
@@ -161,15 +165,17 @@ pub enum ExportSection {
 pub const POV_SLOT: usize = 2;
 
 impl ExportSettings {
-    /// Where the video puts the pads: its own places, else the viewer's.
-    pub fn pad_places(&self, viewer: [Option<crate::config::PadPlace>; 2]) -> [Option<crate::config::PadPlace>; 2] {
-        [0, 1].map(|i| self.pads[i].or(viewer[i]))
+    /// Where the video puts the pads: its own places (dragged in its
+    /// preview, or copied by "Match the replay viewer"), else the
+    /// defaults.
+    pub fn pad_places(&self) -> [Option<crate::config::PadPlace>; 2] {
+        self.pads
     }
 
     /// Where the video puts the POV indicator: its own place, else the
-    /// viewer's.
-    pub fn pov_place(&self, viewer: Option<crate::config::PadPlace>) -> Option<crate::config::PadPlace> {
-        self.pov_place.or(viewer)
+    /// default.
+    pub fn pov_place(&self) -> Option<crate::config::PadPlace> {
+        self.pov_place
     }
 }
 
@@ -353,9 +359,12 @@ impl ReplaysState {
                 let one = DsLayoutKey::one(DsLayoutContext::Replays);
                 let (area, _) =
                     crate::ui::layout_editor::area_for(one, config.display(one), OpponentView::PictureInPicture);
-                let l = &mut self.export_settings.layout;
-                self.export_viewer_gaps = l.match_viewer(config, area);
-                Some(Effect::PersistExportLayout(*l))
+                let s = &mut self.export_settings;
+                self.export_viewer_gaps = s.layout.match_viewer(config, area);
+                // The overlays where the viewer has them too.
+                s.pads = config.replay_input_pads;
+                s.pov_place = config.replay_pov_place;
+                Some(Effect::PersistExportFit(s.layout, s.pads, s.pov_place))
             }
             ExportMessage::SetInputs(pick) => {
                 let s = &mut self.export_settings;
@@ -381,6 +390,30 @@ impl ReplaysState {
             ExportMessage::SetPov(on) => {
                 self.export_settings.pov = on;
                 Some(Effect::PersistExportPov(on))
+            }
+            ExportMessage::ResetOverlayPlace(slot) => {
+                let s = &mut self.export_settings;
+                match slot {
+                    0 | 1 => s.pads[slot] = None,
+                    _ => s.pov_place = None,
+                }
+                Some(Effect::PersistExportOverlay(s.pads, s.pov_place))
+            }
+            ExportMessage::ResetSettings => {
+                // Every setting back to its default; Advanced mode stays
+                // as picked.
+                let advanced = self.export_settings.advanced;
+                let mut s = ExportSettings::default();
+                s.advanced = advanced;
+                s.layout.size = Some(default_size());
+                self.export_settings = s;
+                self.export_custom_size = (!VIDEO_SIZES.contains(&default_size())).then(|| {
+                    let (w, h) = default_size();
+                    (w.to_string(), h.to_string())
+                });
+                self.export_skip_fields = None;
+                self.export_viewer_gaps.clear();
+                Some(Effect::PersistExportAll(s))
             }
             ExportMessage::SetOverlayPlace(slot, place) => {
                 let s = &mut self.export_settings;
@@ -435,9 +468,9 @@ impl ReplaysState {
                     y: ((p.y * before.height as f32 - dy) / h as f32).clamp(0.0, 1.0),
                     scale: p.scale,
                 };
-                let pads = s.pad_places(config.replay_input_pads);
+                let pads = s.pad_places();
                 s.pads = [0, 1].map(|i| pads[i].map(|p| moved(p, shift[i])));
-                s.pov_place = s.pov_place(config.replay_pov_place).map(|p| moved(p, shift[0]));
+                s.pov_place = s.pov_place().map(|p| moved(p, shift[0]));
                 s.layout = layout;
                 self.export_custom_size =
                     (!VIDEO_SIZES.contains(&(w, h))).then(|| (w.to_string(), h.to_string()));
@@ -926,8 +959,7 @@ impl ReplaysState {
         // No size picked yet (or "Fit the screens" from before it was a
         // button): the display's own resolution.
         if s.layout.size.is_none() {
-            let even = |v: u32| (v + (v & 1)).clamp(*CUSTOM_SIDE.start(), *CUSTOM_SIDE.end());
-            s.layout.size = Some(crate::platform::primary_monitor_size().map_or((1920, 1080), |(w, h)| (even(w), even(h))));
+            s.layout.size = Some(default_size());
         }
         // A remembered size that isn't one of the presets is a custom one.
         if let Some((w, h)) = s.layout.size.filter(|s| !VIDEO_SIZES.contains(s)) {
@@ -1276,6 +1308,13 @@ pub(super) fn audio_row<'a>(
 }
 
 /// The "Skip Custom Screen" times as their fields show them.
+/// The video size picked until one is: the primary display's, made
+/// even and kept within what the encoder takes.
+fn default_size() -> (u32, u32) {
+    let even = |v: u32| (v + (v & 1)).clamp(*CUSTOM_SIDE.start(), *CUSTOM_SIDE.end());
+    crate::platform::primary_monitor_size().map_or((1920, 1080), |(w, h)| (even(w), even(h)))
+}
+
 /// The "Skip Custom Screen" time fields, by index.
 pub const SKIP_DELAY: usize = 0;
 pub const SKIP_LEAD: usize = 1;
@@ -1290,7 +1329,6 @@ pub(super) fn skip_custom_rows<'a>(
     lang: &'a LanguageIdentifier,
     skip: crate::config::SkipCustomScreen,
     typed: Option<&'a [String; 3]>,
-    simple: bool,
 ) -> Element<'a, Message> {
     let mut col = column![iced::widget::checkbox(skip.on)
         .label(t!(lang, "replays-export-skip-custom"))
@@ -1298,7 +1336,7 @@ pub(super) fn skip_custom_rows<'a>(
         .style(widgets::chunky_checkbox)
         .on_toggle(|b| Message::Export(ExportMessage::SetSkipCustom(b)))]
     .spacing(6);
-    if !skip.on || simple {
+    if !skip.on {
         return col.into();
     }
     let shown = typed.cloned().unwrap_or_else(|| skip_fields(skip));
