@@ -56,7 +56,7 @@ encoder-facade = { path = "vendor/encoder-facade" }
 fluent-templates = "0.14"
 futures = "0.3"
 gamepad-facade = { git = "https://github.com/tangobattle/gamepad-facade", default-features = false }
-getgud = { git = "https://github.com/tangobattle/getgud" }
+getgud = { git = "https://github.com/sangosf/getgud" }
 iced = { version = "0.14", features = ["tokio", "image-without-codecs", "markdown", "canvas", "advanced"] }
 iced_graphics = { version = "0.14", features = ["geometry"] }
 iced_wgpu = "0.14"

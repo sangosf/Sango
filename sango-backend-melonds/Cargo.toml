@@ -12,8 +12,8 @@ license = "GPL-3.0-or-later"
 [dependencies]
 num-rational.workspace = true
 sango-match = { path = "../sango-match" }
-melonds = { git = "https://github.com/tangobattle/melonds-rs" }
-melonds-rollback = { git = "https://github.com/tangobattle/melonds-rollback" }
+melonds = { git = "https://github.com/sangosf/melonds-rs" }
+melonds-rollback = { git = "https://github.com/sangosf/melonds-rollback" }
 
 [lints]
 workspace = true

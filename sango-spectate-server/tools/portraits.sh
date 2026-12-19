@@ -27,9 +27,9 @@ done
 cd "$here/.."
 run_export() {
   cargo run --quiet --release \
-    --config 'patch."https://github.com/tangobattle/melonds-rs".melonds.path="../ref/melonds-rs"' \
-    --config 'patch."https://github.com/tangobattle/melonds-rollback".melonds-rollback.path="../ref/melonds-rollback"' \
-    --config 'patch."https://github.com/tangobattle/getgud".getgud.path="../ref/getgud"' "$@"
+    --config 'patch."https://github.com/sangosf/melonds-rs".melonds.path="../ref/melonds-rs"' \
+    --config 'patch."https://github.com/sangosf/melonds-rollback".melonds-rollback.path="../ref/melonds-rollback"' \
+    --config 'patch."https://github.com/sangosf/getgud".getgud.path="../ref/getgud"' "$@"
 }
 run_export -p sango-gamesupport-sf3-dataview --example noise_portraits -- "$out" "$@"
 run_export -p sango-gamesupport-sf3 --example spectate_card_art -- "$out" "$@"
