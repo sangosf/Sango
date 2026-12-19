@@ -500,6 +500,12 @@ fn card_key(card: usize) -> Option<u8> {
     rom::check_keys().map(|k| k.cards[card])
 }
 
+/// Where a card's 4-byte card list entry starts: the count, then (+1) the
+/// check byte, then (+2) the u16 order it was first got in.
+const fn card_entry(card: usize) -> usize {
+    CARD_LIST_ENTRIES + card * 4
+}
+
 /// The folders: four entries (u16 0x3000 + folder number, u16
 /// uneditable flag), then the four folders, 0x52 bytes each: a 9-char
 /// name, then 30 card IDs.
@@ -715,6 +721,12 @@ pub const NO_NOISE_CARD: u16 = NUM_NOISE_CARDS;
 /// 0x3000-0x303f also swaps in that ROM folder (`Folder_SetArchive`), the
 /// save's cards staying under it.
 const FOLDER_ENTRIES: usize = 0xb24;
+
+/// Where a folder entry's +2 u16 sits: 0 for a checked folder, else the
+/// uneditable 1 or a Transformation Archive ID.
+const fn folder_flag_at(folder: usize) -> usize {
+    FOLDER_ENTRIES + folder * 4 + 2
+}
 
 /// A profile's text fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1591,13 +1603,13 @@ impl Save {
     /// Whether the game holds the folder to its rules (copies, Mega and
     /// Giga counts): not when its entry's uneditable flag is set.
     pub fn folder_checked(&self, folder: usize) -> bool {
-        u16_at(&self.data, FOLDER_ENTRIES + folder * 4 + 2) == 0
+        u16_at(&self.data, folder_flag_at(folder)) == 0
     }
 
     /// Set or clear the folder entry's uneditable flag: an unchecked
     /// folder is written as 1.
     pub fn set_folder_checked(&mut self, folder: usize, checked: bool) {
-        put_u16(&mut self.data, FOLDER_ENTRIES + folder * 4 + 2, if checked { 0 } else { 1 });
+        put_u16(&mut self.data, folder_flag_at(folder), if checked { 0 } else { 1 });
         self.edited = true;
     }
 
@@ -1605,16 +1617,22 @@ impl Save {
     /// (0x3004-0x3021), or the 1 the "Mark as Transformation Archive
     /// folder" tick writes.
     pub fn folder_archive(&self, folder: usize) -> u16 {
-        u16_at(&self.data, FOLDER_ENTRIES + folder * 4 + 2)
+        u16_at(&self.data, folder_flag_at(folder))
     }
 
     /// The Transformation Archive the folder holds, if its entry names one
     /// of the 30 (needs a cart read once, [`rom::archive_table`]).
     pub fn folder_archive_loaded(&self, folder: usize) -> Option<&'static rom::Archive> {
+        Self::archive_on(&self.data, folder)
+    }
+
+    /// The Transformation Archive folder `folder` holds in the file `data`,
+    /// if its entry names one of the 30.
+    fn archive_on(data: &[u8], folder: usize) -> Option<&'static rom::Archive> {
         if folder >= NUM_ARCHIVE_FOLDERS {
             return None;
         }
-        let id = self.folder_archive(folder);
+        let id = u16_at(data, folder_flag_at(folder));
         rom::archive_table().iter().find(|a| a.id == id)
     }
 
@@ -1629,7 +1647,7 @@ impl Save {
     /// four folders can hold one ([`NUM_ARCHIVE_FOLDERS`]).
     pub fn set_folder_archive(&mut self, folder: usize, id: u16) {
         if folder < NUM_ARCHIVE_FOLDERS {
-            put_u16(&mut self.data, FOLDER_ENTRIES + folder * 4 + 2, id);
+            put_u16(&mut self.data, folder_flag_at(folder), id);
             self.edited = true;
         }
     }
@@ -1804,9 +1822,14 @@ impl Save {
         u16_at(&self.data, LINK_POWER)
     }
 
+    /// Where game flag `flag` is: the u16 at [`FLAGS`] + 2 * (`flag >> 4`).
+    fn flag_at(flag: usize) -> usize {
+        FLAGS + 2 * (flag >> 4)
+    }
+
     /// Game flag `flag`: bit `flag & 15` of the u16 at [`FLAGS`] + 2 * (`flag >> 4`).
     fn flag(&self, flag: usize) -> bool {
-        u16_at(&self.data, FLAGS + 2 * (flag >> 4)) & 1 << (flag & 15) != 0
+        u16_at(&self.data, Self::flag_at(flag)) & 1 << (flag & 15) != 0
     }
 
     /// The Link Power the game computes on opening the Ability Wave
@@ -1903,9 +1926,15 @@ impl Save {
         self.store_computed_link_power();
     }
 
+    /// Where the owned ability list's entry `index` (ability 0x3800 +
+    /// index) is: the count, then its check byte.
+    fn ability_entry_at(index: usize) -> usize {
+        ABILITY_LIST_ENTRIES + 2 * index
+    }
+
     fn ability_entry(id: u16) -> Option<usize> {
         let index = id.checked_sub(FIRST_ABILITY)? as usize;
-        (index < NUM_LISTED_ABILITIES).then_some(ABILITY_LIST_ENTRIES + 2 * index)
+        (index < NUM_LISTED_ABILITIES).then_some(Self::ability_entry_at(index))
     }
 
     /// How many of an ability the owned list holds.
@@ -1940,14 +1969,14 @@ impl Save {
     /// is 0xff in the high byte and its code - 0x20 in the low byte, and
     /// the codes below 0x80 are ASCII.
     pub fn folder_name(&self, folder: usize) -> String {
-        self.text_at(FOLDERS + folder * FOLDER_STRIDE, FOLDER_NAME_CHARS)
+        self.text_at(Self::folder_at(folder), FOLDER_NAME_CHARS)
     }
 
     /// Write the folder's name as [`Save::set_profile_text`] writes a
     /// line: the chars the game has codes for, up to 8, then zeros.
     pub fn set_folder_name(&mut self, folder: usize, name: &str) {
         let chars: Vec<u16> = name.chars().filter_map(encode_char).take(FOLDER_NAME_LEN).collect();
-        let at = FOLDERS + folder * FOLDER_STRIDE;
+        let at = Self::folder_at(folder);
         for i in 0..FOLDER_NAME_CHARS {
             put_u16(&mut self.data, at + i * 2, chars.get(i).copied().unwrap_or(0));
         }
@@ -2015,13 +2044,11 @@ impl Save {
             folder if folder < NUM_FOLDERS => folder,
             _ => 0,
         };
-        let archive = (folder < NUM_ARCHIVE_FOLDERS)
-            .then(|| u16_at(data, FOLDER_ENTRIES + folder * 4 + 2))
-            .and_then(|id| rom::archive_table().iter().find(|a| a.id == id));
+        let archive = Self::archive_on(data, folder);
         let mut ids: Vec<u16> = match archive {
             Some(archive) => archive.cards.to_vec(),
             None => (0..FOLDER_SIZE)
-                .map(|slot| u16_at(data, FOLDERS + folder * FOLDER_STRIDE + FOLDER_CARDS + slot * 2))
+                .map(|slot| u16_at(data, Self::folder_card_at(folder, slot)))
                 .collect(),
         };
         if *data.get(WHITE_CARD_ON)? != 0 {
@@ -2082,18 +2109,18 @@ impl Save {
         let gigas: &[(u16, u16)] = if keep_gigas { &[] } else { &VERSION_GIGAS };
         for &(ba, rj) in gigas {
             let (ba, rj) = (ba as usize, rj as usize);
-            let (a, b) = (CARD_LIST_ENTRIES + ba * 4, CARD_LIST_ENTRIES + rj * 4);
+            let (a, b) = (card_entry(ba), card_entry(rj));
             // Without a cart's keys, each card's own entry gives its key
             // (check XOR count), as right as the entry was.
             let keys = [ba, rj].map(|card| {
-                let entry = CARD_LIST_ENTRIES + card * 4;
+                let entry = card_entry(card);
                 card_key(card).unwrap_or(self.data[entry + 1] ^ self.data[entry])
             });
             for i in 0..4 {
                 self.data.swap(a + i, b + i);
             }
             for (card, key) in [ba, rj].into_iter().zip(keys) {
-                let entry = CARD_LIST_ENTRIES + card * 4;
+                let entry = card_entry(card);
                 self.data[entry + 1] = key ^ self.data[entry];
             }
             let swap = |id: u16| match id as usize {
@@ -2226,6 +2253,12 @@ impl Save {
         BROTHER_SLOTS + (slot - 1) * BROTHER_SLOT_SIZE
     }
 
+    /// Where Brother slot `slot` (1-6) keeps what it holds: a server's
+    /// number (u8) or an Opponent Noise item (u16).
+    fn slot_holds_at(slot: usize) -> usize {
+        Self::brother_slot_at(slot) + SLOT_HOLDS
+    }
+
     /// What Brother slot `slot` (1-6) holds.
     pub fn brother_slot(&self, slot: usize) -> BrotherSlot {
         let at = Self::brother_slot_at(slot);
@@ -2242,7 +2275,7 @@ impl Save {
     }
 
     fn set_flag(&mut self, flag: usize, on: bool) {
-        let at = FLAGS + 2 * (flag >> 4);
+        let at = Self::flag_at(flag);
         let bits = u16_at(&self.data, at) & !(1 << (flag & 15)) | (on as u16) << (flag & 15);
         put_u16(&mut self.data, at, bits);
     }
@@ -2253,18 +2286,29 @@ impl Save {
         (1..=NUM_SERVERS).contains(&server) && self.flag(SERVER_UNLOCKED_FLAG + server as usize)
     }
 
+    /// Boss record `record`'s place (0x81 up) in a profile's boss times,
+    /// if it has one.
+    fn boss_time_index(record: u16) -> Option<usize> {
+        (record as usize).checked_sub(rom::FIRST_BOSS_RECORD as usize).filter(|&i| i < NUM_BOSS_TIMES)
+    }
+
+    /// Where profile `profile`'s boss time `i` is.
+    fn boss_time_at(profile: usize, i: usize) -> usize {
+        Self::profile(profile) + PROFILE_BOSS_TIMES + 4 * i
+    }
+
     /// Profile `profile`'s (0 Mega Man, 1-6 the Brother slots) time
     /// for boss `record` (0x81 up), [`NO_BOSS_TIME`] none.
     pub fn boss_time(&self, profile: usize, record: u16) -> u32 {
-        match (record as usize).checked_sub(rom::FIRST_BOSS_RECORD as usize).filter(|&i| i < NUM_BOSS_TIMES) {
-            Some(i) => u32_at(&self.data, Self::profile(profile) + PROFILE_BOSS_TIMES + 4 * i),
+        match Self::boss_time_index(record) {
+            Some(i) => u32_at(&self.data, Self::boss_time_at(profile, i)),
             None => NO_BOSS_TIME,
         }
     }
 
     pub fn set_boss_time(&mut self, profile: usize, record: u16, time: u32) {
-        if let Some(i) = (record as usize).checked_sub(rom::FIRST_BOSS_RECORD as usize).filter(|&i| i < NUM_BOSS_TIMES) {
-            put_u32(&mut self.data, Self::profile(profile) + PROFILE_BOSS_TIMES + 4 * i, time);
+        if let Some(i) = Self::boss_time_index(record) {
+            put_u32(&mut self.data, Self::boss_time_at(profile, i), time);
             self.edited = true;
         }
     }
@@ -2322,12 +2366,18 @@ impl Save {
         Some(damage[rom::NUM_GA_DAMAGES - 1 - slower] as u32)
     }
 
+    /// Where Opponent Noise record `n` (0-7) starts: name, Noise form
+    /// (+0x16), White Card set (+0x17).
+    fn opponent_noise_at(n: usize) -> usize {
+        OPPONENT_NOISE + n * OPPONENT_NOISE_SIZE
+    }
+
     /// Opponent Noise record `n` (0-7) as the save holds it, owned or not.
     pub fn opponent_noise_record(&self, n: usize) -> Option<OpponentNoise> {
         if n >= NUM_OPPONENT_NOISE {
             return None;
         }
-        let at = OPPONENT_NOISE + n * OPPONENT_NOISE_SIZE;
+        let at = Self::opponent_noise_at(n);
         Some(OpponentNoise {
             name: self.text_at(at, OPPONENT_NOISE_NAME / 2),
             noise: self.data[at + OPPONENT_NOISE_NAME],
@@ -2356,7 +2406,7 @@ impl Save {
         }
         let chars: Vec<u16> =
             name.chars().filter_map(encode_char).take(OPPONENT_NOISE_NAME / 2 - 1).collect();
-        let at = OPPONENT_NOISE + n * OPPONENT_NOISE_SIZE;
+        let at = Self::opponent_noise_at(n);
         for i in 0..OPPONENT_NOISE_NAME / 2 {
             put_u16(&mut self.data, at + 2 * i, chars.get(i).copied().unwrap_or(0));
         }
@@ -2366,7 +2416,7 @@ impl Save {
     /// Set record `n`'s Noise form, 1-10 (the game stores no other).
     pub fn set_opponent_noise_form(&mut self, n: usize, form: u8) {
         if n < NUM_OPPONENT_NOISE && (1..=10).contains(&form) {
-            self.data[OPPONENT_NOISE + n * OPPONENT_NOISE_SIZE + OPPONENT_NOISE_NAME] = form;
+            self.data[Self::opponent_noise_at(n) + OPPONENT_NOISE_NAME] = form;
             self.edited = true;
         }
     }
@@ -2374,7 +2424,7 @@ impl Save {
     /// Set record `n`'s White Card set.
     pub fn set_opponent_noise_white_card(&mut self, n: usize, set: u8) {
         if n < NUM_OPPONENT_NOISE {
-            self.data[OPPONENT_NOISE + n * OPPONENT_NOISE_SIZE + OPPONENT_NOISE_NAME + 1] = set;
+            self.data[Self::opponent_noise_at(n) + OPPONENT_NOISE_NAME + 1] = set;
             self.edited = true;
         }
     }
@@ -2384,7 +2434,7 @@ impl Save {
         if n >= NUM_OPPONENT_NOISE || self.data[OPPONENT_NOISE_OWNED + n] == 0 {
             return None;
         }
-        let at = OPPONENT_NOISE + n * OPPONENT_NOISE_SIZE;
+        let at = Self::opponent_noise_at(n);
         Some(OpponentNoise {
             name: self.text_at(at, OPPONENT_NOISE_NAME / 2),
             noise: self.data[at + OPPONENT_NOISE_NAME],
@@ -2475,7 +2525,7 @@ impl Save {
             BrotherSlot::Empty => self.data[Self::profile(slot) + PROFILE_TEAM_BONUS] = 0,
             _ => {}
         }
-        let card = BROTHER_CARDS + 4 * (slot - 1);
+        let card = Self::brother_card_at(slot);
         if byte == 0 {
             self.data[card..card + 4].fill(0);
         } else {
@@ -2485,23 +2535,29 @@ impl Save {
         self.edited = true;
     }
 
+    /// Where Brother slot `slot`'s (1-6) Brother card entry is
+    /// ([`BROTHER_CARDS`]: ID base u16, then the on byte).
+    fn brother_card_at(slot: usize) -> usize {
+        BROTHER_CARDS + 4 * (slot - 1)
+    }
+
     /// Whether Brother slot `slot` (1-6) has a Brother card entry
     /// ([`BROTHER_CARDS`], set for every kind but empty), so the folder
     /// screen can turn its card on or off.
     pub fn has_brother_card(&self, slot: usize) -> bool {
-        (1..=6).contains(&slot) && u16_at(&self.data, BROTHER_CARDS + 4 * (slot - 1)) != 0
+        (1..=6).contains(&slot) && u16_at(&self.data, Self::brother_card_at(slot)) != 0
     }
 
     /// The folder screen's switch for Brother slot `slot`'s card (entry
     /// +2, 1 on): off, the Brother card stays out of every folder (RJ US
     /// `func_0202c6fc`; ov112 writes it with `func_0202c618`).
     pub fn brother_card_on(&self, slot: usize) -> bool {
-        self.has_brother_card(slot) && self.data[BROTHER_CARDS + 4 * (slot - 1) + 2] != 0
+        self.has_brother_card(slot) && self.data[Self::brother_card_at(slot) + 2] != 0
     }
 
     pub fn set_brother_card_on(&mut self, slot: usize, on: bool) {
         if self.has_brother_card(slot) {
-            self.data[BROTHER_CARDS + 4 * (slot - 1) + 2] = on as u8;
+            self.data[Self::brother_card_at(slot) + 2] = on as u8;
             self.edited = true;
         }
     }
@@ -2630,7 +2686,7 @@ impl Save {
                 let n = holds.wrapping_sub(FIRST_OPPONENT_NOISE_ITEM) as usize;
                 let free = self.opponent_noise(n).is_some() && !self.opponent_noise_in_slots(slot).contains(&n);
                 let value = if free { holds } else { NO_OPPONENT_NOISE };
-                put_u16(&mut self.data, Self::brother_slot_at(slot) + SLOT_HOLDS, value);
+                put_u16(&mut self.data, Self::slot_holds_at(slot), value);
             }
             _ => {}
         }
@@ -2673,7 +2729,7 @@ impl Save {
         if (1..=NUM_SERVERS).contains(&old) {
             self.set_flag(SERVER_IN_SLOT_FLAG + old as usize, false);
         }
-        self.data[Self::brother_slot_at(slot) + SLOT_HOLDS] = server;
+        self.data[Self::slot_holds_at(slot)] = server;
         self.set_flag(SERVER_IN_SLOT_FLAG + server as usize, true);
         self.edited = true;
     }
@@ -2688,12 +2744,12 @@ impl Save {
             return;
         }
         let profile = Self::profile(slot);
-        let from = OPPONENT_NOISE + n * OPPONENT_NOISE_SIZE;
+        let from = Self::opponent_noise_at(n);
         self.data.copy_within(from..from + OPPONENT_NOISE_NAME, profile);
         self.data[profile + PROFILE_NOISE] = self.data[from + OPPONENT_NOISE_NAME];
         self.data[profile + PROFILE_WHITE_CARD] = self.data[from + OPPONENT_NOISE_NAME + 1];
         self.data[profile + PROFILE_VERSION] = self.data[PROFILES + PROFILE_VERSION];
-        put_u16(&mut self.data, Self::brother_slot_at(slot) + SLOT_HOLDS, FIRST_OPPONENT_NOISE_ITEM + n as u16);
+        put_u16(&mut self.data, Self::slot_holds_at(slot), FIRST_OPPONENT_NOISE_ITEM + n as u16);
         self.edited = true;
     }
 
@@ -2915,24 +2971,24 @@ impl Save {
 
     /// The folder's default card slot, `None` if unset (or not a slot).
     pub fn folder_default(&self, folder: usize) -> Option<usize> {
-        let slot = self.data[FOLDERS + folder * FOLDER_STRIDE + FOLDER_DEFAULT] as usize;
+        let slot = self.data[Self::folder_at(folder) + FOLDER_DEFAULT] as usize;
         (slot < FOLDER_SIZE).then_some(slot)
     }
 
     pub fn set_folder_default(&mut self, folder: usize, slot: Option<usize>) {
-        self.data[FOLDERS + folder * FOLDER_STRIDE + FOLDER_DEFAULT] = slot.map_or(NO_SLOT, |s| s as u8);
+        self.data[Self::folder_at(folder) + FOLDER_DEFAULT] = slot.map_or(NO_SLOT, |s| s as u8);
         self.edited = true;
     }
 
     /// The folder's tag card pair, `None` unless both are slots.
     pub fn folder_tags(&self, folder: usize) -> Option<[usize; 2]> {
-        let at = FOLDERS + folder * FOLDER_STRIDE + FOLDER_TAGS;
+        let at = Self::folder_at(folder) + FOLDER_TAGS;
         let [a, b] = [self.data[at] as usize, self.data[at + 1] as usize];
         (a < FOLDER_SIZE && b < FOLDER_SIZE).then_some([a, b])
     }
 
     pub fn set_folder_tags(&mut self, folder: usize, slots: Option<[usize; 2]>) {
-        let at = FOLDERS + folder * FOLDER_STRIDE + FOLDER_TAGS;
+        let at = Self::folder_at(folder) + FOLDER_TAGS;
         let [a, b] = slots.map_or([NO_SLOT; 2], |t| t.map(|s| s as u8));
         self.data[at] = a;
         self.data[at + 1] = b;
@@ -2945,11 +3001,17 @@ impl Save {
         self.profile_noise(0) == GEMINI_NOISE
     }
 
+    /// Where folder `folder` (0-3) starts: its name, then its cards, tags
+    /// and default card.
+    fn folder_at(folder: usize) -> usize {
+        FOLDERS + folder * FOLDER_STRIDE
+    }
+
     /// A card's place in the save, in one of the folders or a Brother's.
     fn folder_card_at(folder: usize, slot: usize) -> usize {
         match folder.checked_sub(FIRST_BROTHER_FOLDER) {
             Some(brother) => Self::profile(brother + 1) + PROFILE_FOLDER + slot * 2,
-            None => FOLDERS + folder * FOLDER_STRIDE + FOLDER_CARDS + slot * 2,
+            None => Self::folder_at(folder) + FOLDER_CARDS + slot * 2,
         }
     }
 
@@ -2967,7 +3029,7 @@ impl Save {
         if card >= NUM_LISTED_CARDS {
             return 0;
         }
-        self.data[CARD_LIST_ENTRIES + card * 4] as usize
+        self.data[card_entry(card)] as usize
     }
 
     /// Whether an entry's check byte matches its count. The game clears
@@ -2976,7 +3038,7 @@ impl Save {
     pub fn card_count_valid(&self, card: usize) -> bool {
         card >= NUM_LISTED_CARDS
             || card_key(card).is_none_or(|key| {
-                self.data[CARD_LIST_ENTRIES + card * 4 + 1] == key ^ self.data[CARD_LIST_ENTRIES + card * 4]
+                self.data[card_entry(card) + 1] == key ^ self.data[card_entry(card)]
             })
     }
 
@@ -2993,7 +3055,7 @@ impl Save {
             return;
         }
         let count = count.min(MAX_CARD_COUNT) as u8;
-        let entry = CARD_LIST_ENTRIES + card * 4;
+        let entry = card_entry(card);
         let old = (self.data[entry], self.data[entry + 1]);
         if count > 0 && self.data[entry] == 0 && u16_at(&self.data, entry + 2) == 0 {
             let order = u16_at(&self.data, CARD_LIST);
@@ -3014,7 +3076,7 @@ impl Save {
             return;
         }
         let order = u16_at(&self.data, CARD_LIST);
-        put_u16(&mut self.data, CARD_LIST_ENTRIES + card * 4 + 2, order);
+        put_u16(&mut self.data, card_entry(card) + 2, order);
         put_u16(&mut self.data, CARD_LIST, order.saturating_sub(1));
     }
 
@@ -3041,10 +3103,8 @@ impl Save {
     /// other cards.
     fn give_owner_key(&mut self, card: usize) {
         if let Some(key) = self.owner_key(card) {
-            put_u32(&mut self.data, OWNER_KEYS + 4 * (card - OWNED_CARDS[0].0), key as u32);
-            let at = FLAGS + 2 * (FLAG_DISTRIBUTION_CARD >> 4);
-            let flags = u16_at(&self.data, at) | 1 << (FLAG_DISTRIBUTION_CARD & 15);
-            put_u16(&mut self.data, at, flags);
+            put_u32(&mut self.data, Self::owner_key_at(card), key as u32);
+            self.set_flag(FLAG_DISTRIBUTION_CARD, true);
         }
     }
 
@@ -3058,11 +3118,16 @@ impl Save {
         Some((!sum).wrapping_add(*constant))
     }
 
+    /// Where distribution card `card`'s owner key (u32) is ([`OWNED_CARDS`]).
+    fn owner_key_at(card: usize) -> usize {
+        OWNER_KEYS + 4 * (card - OWNED_CARDS[0].0)
+    }
+
     /// Whether a distribution card's owner key matches this save (the
     /// game's `CardOwnerKey_Check`); `None` for other cards.
     pub fn owner_key_valid(&self, card: usize) -> Option<bool> {
         let key = self.owner_key(card)?;
-        Some(u32_at(&self.data, OWNER_KEYS + 4 * (card - OWNED_CARDS[0].0)) == key as u32)
+        Some(u32_at(&self.data, Self::owner_key_at(card)) == key as u32)
     }
 
     /// Whether a check of the game's anti-cheat passes.
@@ -3073,7 +3138,7 @@ impl Save {
             SaveCheck::AbilityList => {
                 u16_at(&self.data, ABILITY_LIST_CLEAN) == ABILITY_LIST_CLEAN_VALUE
                     && (0..NUM_LISTED_ABILITIES).all(|i| {
-                        let at = ABILITY_LIST_ENTRIES + 2 * i;
+                        let at = Self::ability_entry_at(i);
                         ability_key(i).is_none_or(|key| self.data[at + 1] == key ^ self.data[at])
                     })
             }
@@ -3150,7 +3215,7 @@ impl Save {
             SaveCheck::AbilityList if clean => {
                 // Without a cart's keys the entries stay as they are.
                 for i in 0..NUM_LISTED_ABILITIES {
-                    let at = ABILITY_LIST_ENTRIES + 2 * i;
+                    let at = Self::ability_entry_at(i);
                     if let Some(key) = ability_key(i) {
                         self.data[at + 1] = key ^ self.data[at];
                     }
@@ -3188,7 +3253,7 @@ impl Save {
                 (false, 0) => 1,
                 (false, _) => 0,
             };
-            put_u32(&mut self.data, OWNER_KEYS + 4 * (card - OWNED_CARDS[0].0), stored);
+            put_u32(&mut self.data, Self::owner_key_at(card), stored);
         }
         self.edited = true;
     }
@@ -3214,14 +3279,14 @@ impl Save {
             }
             let entries = (0..NUM_LISTED_CARDS)
                 .map(|card| {
-                    let entry = CARD_LIST_ENTRIES + card * 4;
+                    let entry = card_entry(card);
                     (self.data[entry], self.data[entry + 1])
                 })
                 .collect();
             self.card_list_before_fix = Some(entries);
             // Without a cart's keys the entries stay as they are.
             for card in 0..NUM_LISTED_CARDS {
-                let entry = CARD_LIST_ENTRIES + card * 4;
+                let entry = card_entry(card);
                 if let Some(key) = card_key(card) {
                     self.data[entry + 1] = key ^ self.data[entry];
                 }
@@ -3230,7 +3295,7 @@ impl Save {
         } else {
             if let Some(entries) = self.card_list_before_fix.take() {
                 for (card, (count, check)) in entries.into_iter().enumerate() {
-                    let entry = CARD_LIST_ENTRIES + card * 4;
+                    let entry = card_entry(card);
                     if self.data[entry] == count {
                         self.data[entry + 1] = check;
                     }
