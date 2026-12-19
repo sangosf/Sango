@@ -331,8 +331,6 @@ impl Sounds {
 /// checks the settings as it fires.
 pub fn sound_traps(nds: &mut Nds, seat: usize, hiding: Option<Arc<Hiding>>, music: Option<bool>) -> (Vec<Trap>, Vec<Trap>) {
     let Some(a) = addrs_of(nds) else { return (Vec::new(), Vec::new()) };
-    let mut traps: Vec<Trap> = Vec::new();
-
     // The card class is covered on screen alone ([`Filter`]): giving
     // every class square Standard's frame changed their animation's work.
 
@@ -343,8 +341,24 @@ pub fn sound_traps(nds: &mut Nds, seat: usize, hiding: Option<Arc<Hiding>>, musi
     // it. The traps follow each request through the engine to the
     // channels that play it ([`snd`]).
     let sounds = Arc::new(Mutex::new(Sounds::new(SoundRule { seat, a, hiding, music })));
-    let s = sounds.clone();
-    traps.push((
+    let traps: Vec<Trap> = vec![
+        play_se_trap(a, sounds.clone()),
+        play_se_end_trap(a, sounds.clone()),
+        queued_trap(sounds.clone()),
+        starting_trap(sounds.clone()),
+        prepare_trap(sounds.clone()),
+    ];
+    let traps7: Vec<Trap> = vec![
+        arm7_prepare_trap(sounds.clone()),
+        arm7_update_trap(a.sound_work, sounds.clone()),
+        arm7_start_timer_trap(sounds),
+    ];
+    (traps, traps7)
+}
+
+/// `Sound_PlaySe`'s entry: the sound asked for, hidden or not.
+fn play_se_trap(a: &'static Addrs, s: Arc<Mutex<Sounds>>) -> Trap {
+    (
         a.sound_play_se,
         Box::new(move |nds: &mut Nds| {
             // r0 is the sound object, r1 the sound's ID, r3 its volume
@@ -358,16 +372,23 @@ pub fn sound_traps(nds: &mut Nds, seat: usize, hiding: Option<Arc<Hiding>>, musi
             }
             s.asking = Some((se as u16, hidden));
         }),
-    ));
-    // A request the queue never takes (the same sound twice in a frame,
-    // a full queue) leaves nothing behind.
-    let s = sounds.clone();
-    traps.push((
+    )
+}
+
+/// `Sound_PlaySe`'s return: the request asked for is done with.
+///
+/// A request the queue never takes (the same sound twice in a frame,
+/// a full queue) leaves nothing behind.
+fn play_se_end_trap(a: &'static Addrs, s: Arc<Mutex<Sounds>>) -> Trap {
+    (
         a.sound_play_se + PLAY_SE_END,
         Box::new(move |_: &mut Nds| s.lock().unwrap().asking = None),
-    ));
-    let s = sounds.clone();
-    traps.push((
+    )
+}
+
+/// The queue taking a request ([`snd::QUEUED`]): queued, hidden or not.
+fn queued_trap(s: Arc<Mutex<Sounds>>) -> Trap {
+    (
         snd::QUEUED,
         Box::new(move |nds: &mut Nds| {
             let mut s = s.lock().unwrap();
@@ -395,9 +416,12 @@ pub fn sound_traps(nds: &mut Nds, seat: usize, hiding: Option<Arc<Hiding>>, musi
                 }
             }
         }),
-    ));
-    let s = sounds.clone();
-    traps.push((
+    )
+}
+
+/// The sound thread starting the oldest request ([`snd::STARTING`]).
+fn starting_trap(s: Arc<Mutex<Sounds>>) -> Trap {
+    (
         snd::STARTING,
         Box::new(move |nds: &mut Nds| {
             let mut s = s.lock().unwrap();
@@ -411,9 +435,13 @@ pub fn sound_traps(nds: &mut Nds, seat: usize, hiding: Option<Arc<Hiding>>, musi
                 None => s.unsure > 0 && s.rule.hides(nds, se as u32),
             });
         }),
-    ));
-    let s = sounds.clone();
-    traps.push((
+    )
+}
+
+/// The ARM9 preparing a player ([`snd::PREPARE`]), for a sound or the
+/// music.
+fn prepare_trap(s: Arc<Mutex<Sounds>>) -> Trap {
+    (
         snd::PREPARE,
         Box::new(move |nds: &mut Nds| {
             let mut s = s.lock().unwrap();
@@ -438,11 +466,13 @@ pub fn sound_traps(nds: &mut Nds, seat: usize, hiding: Option<Arc<Hiding>>, musi
                 s.prepared.pop_front();
             }
         }),
-    ));
+    )
+}
 
-    let mut traps7: Vec<Trap> = Vec::new();
-    let s = sounds.clone();
-    traps7.push((
+/// The ARM7 driver preparing a player ([`snd::ARM7_PREPARE`]): the
+/// player hidden or not.
+fn arm7_prepare_trap(s: Arc<Mutex<Sounds>>) -> Trap {
+    (
         snd::ARM7_PREPARE,
         Box::new(move |nds: &mut Nds| {
             let mut s = s.lock().unwrap();
@@ -460,12 +490,16 @@ pub fn sound_traps(nds: &mut Nds, seat: usize, hiding: Option<Arc<Hiding>>, musi
                 s.players &= !(1 << player);
             }
         }),
-    ));
-    // A channel is its sound's from its start to its next one, release
-    // included (a stopped sequence's notes fade on with no owner).
-    let work = a.sound_work;
-    let s = sounds.clone();
-    traps7.push((
+    )
+}
+
+/// The ARM7 driver's pass ([`snd::ARM7_UPDATE`]), its channels at
+/// `work`: the channels set going muted or not.
+///
+/// A channel is its sound's from its start to its next one, release
+/// included (a stopped sequence's notes fade on with no owner).
+fn arm7_update_trap(work: u32, s: Arc<Mutex<Sounds>>) -> Trap {
+    (
         snd::ARM7_UPDATE,
         Box::new(move |nds: &mut Nds| {
             let mut s = s.lock().unwrap();
@@ -484,9 +518,13 @@ pub fn sound_traps(nds: &mut Nds, seat: usize, hiding: Option<Arc<Hiding>>, musi
             }
             s.mute(nds, channels);
         }),
-    ));
-    let s = sounds;
-    traps7.push((
+    )
+}
+
+/// The ARM9 setting its own channels going ([`snd::ARM7_START_TIMER`]):
+/// those unmuted.
+fn arm7_start_timer_trap(s: Arc<Mutex<Sounds>>) -> Trap {
+    (
         snd::ARM7_START_TIMER,
         Box::new(move |nds: &mut Nds| {
             let mut s = s.lock().unwrap();
@@ -494,6 +532,5 @@ pub fn sound_traps(nds: &mut Nds, seat: usize, hiding: Option<Arc<Hiding>>, musi
             let channels = s.channels & !(nds.arm7_reg(5) as u16);
             s.mute(nds, channels);
         }),
-    ));
-    (traps, traps7)
+    )
 }
