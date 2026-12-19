@@ -209,6 +209,9 @@ pub struct ReplaysState {
     /// Missing entries just hide that line until the worker fills
     /// them in.
     pub stats: std::collections::HashMap<std::path::PathBuf, crate::library::replays::ReplayStats>,
+    /// The tick counts behind `stats`, kept on disk between launches so
+    /// a launch reads only the replays added or changed since.
+    pub tick_cache: crate::library::replays::TickCache,
     /// Normalized per-round HP charts keyed by replay path, built on
     /// focus from the replay's `.stats` sidecar when one exists (written
     /// at match teardown, or by an earlier focus) and re-simulated

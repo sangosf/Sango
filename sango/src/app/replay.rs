@@ -779,18 +779,20 @@ impl App {
 
     /// Spawn a streaming task that decodes each not-yet-cached
     /// replay on a blocking worker, one at a time, posting each
-    /// result back as a `StatsLoaded` message. Returns Task::none
-    /// when there's no work to do.
+    /// result back as a `StatsLoaded` message. Tick counts kept from
+    /// an earlier launch are taken instead of decoding (see
+    /// [`replays::TickCache`]). Returns Task::none when there's no
+    /// work to do.
     fn kick_replay_stats_loader(&self) -> iced::Task<tabs::replays::Message> {
-        let paths: Vec<std::path::PathBuf> = self
+        let todo: Vec<replays::ScannedReplay> = self
             .scanners
             .replays
             .read()
             .iter()
             .filter(|r| !self.replays.stats.contains_key(&r.path))
-            .map(|r| r.path.clone())
+            .cloned()
             .collect();
-        if paths.is_empty() {
+        if todo.is_empty() {
             return iced::Task::none();
         }
         use futures::StreamExt;
@@ -799,24 +801,40 @@ impl App {
         // where there is one, and the caption goes without until then.
         let cache_path = self.config.cache_path();
         let replays_path = self.config.replays_path();
-        let stream = futures::stream::iter(paths)
-            .then(move |path| {
-                let (cache_path, replays_path) = (cache_path.clone(), replays_path.clone());
+        let ticks = self.replays.tick_cache.clone();
+        let (finish_ticks, scanner) = (ticks.clone(), self.scanners.replays.clone());
+        let stream = futures::stream::iter(todo)
+            .then(move |replay| {
+                let (cache_path, replays_path, ticks) = (cache_path.clone(), replays_path.clone(), ticks.clone());
                 async move {
-                    let p = path.clone();
+                    let path = replay.path.clone();
                     let stats = tokio::task::spawn_blocking(move || {
-                        let mut stats = replays::compute_stats(crate::library::storage(), &p).ok()?;
-                        stats.round_count =
-                            replays::load_match_stats(&cache_path, &replays_path, &p).map(|s| s.rounds.len() as u32);
+                        let storage = crate::library::storage();
+                        let mut stats = ticks.stats(storage, &cache_path, &replays_path, &replay).ok()?;
+                        stats.round_count = replays::load_match_stats(&cache_path, &replays_path, &replay.path)
+                            .map(|s| s.rounds.len() as u32);
                         Some(stats)
                     })
                     .await
                     .ok()
                     .flatten();
-                    (path, stats)
+                    stats.map(|s| tabs::replays::Message::StatsLoaded(path, s))
                 }
             })
-            .filter_map(|(path, stats)| async move { stats.map(|s| tabs::replays::Message::StatsLoaded(path, s)) });
+            // Then the counts not yet written out go to disk, less the
+            // replays gone from the folder by now.
+            .chain(futures::stream::once(async move {
+                let _ = tokio::task::spawn_blocking(move || {
+                    let live: Vec<std::path::PathBuf> = scanner.read().iter().map(|r| r.path.clone()).collect();
+                    let live = live.iter().map(|p| p.as_path());
+                    if let Err(e) = finish_ticks.finish(crate::library::storage(), live) {
+                        log::warn!("replay tick cache write failed: {e}");
+                    }
+                })
+                .await;
+                None
+            }))
+            .filter_map(|message| async move { message });
         iced::Task::stream(stream)
     }
 

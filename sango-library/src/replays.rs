@@ -7,6 +7,9 @@
 use crate::scanner;
 use crate::storage::{Entry, Listing, Storage};
 
+mod tick_cache;
+pub use tick_cache::TickCache;
+
 #[derive(Clone)]
 pub struct ScannedReplay {
     pub path: std::path::PathBuf,
@@ -264,7 +267,8 @@ pub fn scan_replays_reusing(storage: &dyn Storage, listing: &Listing, known: &mu
 /// Stats computation for a single replay: reads the whole file and
 /// walks every input tick, stepping over the two saves rather than
 /// unpacking them ([`sango_replay::read_tick_count`]). Spawn this on a
-/// worker thread, never from the UI path.
+/// worker thread, never from the UI path. [`TickCache::stats`] is this
+/// with the counts kept between launches.
 pub fn compute_stats(storage: &dyn Storage, path: &std::path::Path) -> Result<ReplayStats, sango_replay::DecodeError> {
     let (tick_count, is_complete) = sango_replay::read_tick_count(storage.open(path)?)?;
     Ok(ReplayStats {

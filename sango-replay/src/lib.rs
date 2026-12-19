@@ -62,6 +62,11 @@ pub const EXTENSION: &str = "sangoreplay";
 pub const VERSION: u8 = 0x1F;
 const VERSION_WITH_DEFAULT_FIRMWARE: u8 = 0x1E;
 
+/// The revision of how [`read_tick_count`] counts. Anything that keeps
+/// its results (the replay list's tick cache) keys on this and
+/// [`VERSION`], so bumping either drops what was kept.
+pub const TICK_COUNT_VERSION: u32 = 1;
+
 pub struct Writer {
     /// Everything after the header framing is the shared stream
     /// encoding.
@@ -180,6 +185,9 @@ fn read_zstd_frame(r: &mut impl std::io::BufRead) -> std::io::Result<Vec<u8>> {
 /// The two saves are stepped over by their zstd frame sizes instead of
 /// unpacked: unpacking them is most of a full decode's time, and a
 /// listing never looks at them.
+///
+/// Bump [`TICK_COUNT_VERSION`] with any change to what this (or
+/// [`stream::Stream::read`] under it) reports for a given file.
 pub fn read_tick_count(r: impl std::io::Read) -> Result<(usize, bool), DecodeError> {
     let mut r = std::io::BufReader::new(r);
     read_metadata(&mut r)?;
