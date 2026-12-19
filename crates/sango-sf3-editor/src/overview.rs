@@ -1623,7 +1623,6 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     )))
         .style(widgets::chunky_scrollable)
         .spacing(style::PANE_GAP)
-        .round_clip(widgets::PANE_RADIUS)
         .width(Fill)
         .height(Fill)
         .into();
