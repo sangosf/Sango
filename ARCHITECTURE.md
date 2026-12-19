@@ -50,14 +50,14 @@ Files are listed in the order the data flows, from the tab to the engine.
 
 | Feature | Start here |
 | --- | --- |
-| Replays: list, playback, stats, video export | `sango/src/tabs/replays/mod.rs`, `sango/src/app/replay.rs`, `sango-library/src/replays.rs`, `sango-session/src/replay.rs`, `sango-replay-renderer/src/lib.rs` |
+| Replays: list, playback, stats, video export | `sango/src/tabs/replays/`, `sango/src/app/replay.rs`, `sango-library/src/replays.rs`, `sango-session/src/replay/`, `sango-replay-renderer/src/lib.rs` |
 | Spectating | `sango/src/tabs/spectate.rs`, `sango/src/app/spectate.rs`, `sango-session/src/pvp/snapshots.rs`, `sango-spectate/src/lib.rs` (streaming) and `watch.rs` (watching), `sango-spectate-server/server.mjs` |
 | Spectator hiding | `sango-match/src/spectator.rs` (the rules), `sango-gamesupport-sf3/src/spectator.rs` (what SF3 hides) |
 | Mods and Patches | `sango/src/tabs/patches.rs`, `sango/src/tabs/play/loadout_strip.rs` (the Play tab pickers), `sango-library/src/mods.rs`, `sango-library/src/download.rs`, `sango-mods/src/manifest.rs`, `sango-mods/src/apply.rs` |
-| The SF3 save editor | `sango-gamesupport-sf3-ui/src/lib.rs` (the tabs), `sango-gamesupport-common-ui/src/editor/mod.rs` (the shell), `sango-gamesupport-sf3-dataview/src/edit.rs`, `sango-gamesupport-sf3-dataview/src/save.rs`, `sango-library/src/loadout/resolve.rs` (`Resolver::preview`) |
+| The SF3 save editor | `sango-gamesupport-sf3-ui/src/lib.rs` (the tabs), `sango-gamesupport-common-ui/src/editor/` (the shell), `sango-gamesupport-sf3-dataview/src/edit.rs`, `sango-gamesupport-sf3-dataview/src/save/`, `sango-library/src/loadout/resolve.rs` (`Resolver::preview`) |
 | The screen editor | `sango/src/tabs/settings/graphics.rs`, `sango/src/ui/layout_editor.rs` (the editor, and the DS screen geometry the game view and export share), `sango/src/platform/video/ds_layout.rs` (melonDS's screen layout and touch mapping) |
 | Netplay matches | `sango/src/tabs/play/lobby.rs`, `sango/src/app/lobby.rs`, `sango-lobby/src/state.rs`, `sango-matchmaking-server/src/index.ts`, `sango-session/src/pvp/driver.rs`, `sango-match/src/engine.rs`, `sango-gamesupport-sf3/src/pvp/` (`engine.rs` and `rules.rs` the sim versions, `priming/` the walk and the input feed) |
-| Settings and `config.json` | `sango/src/tabs/settings/mod.rs`, `sango/src/app/settings.rs`, `sango/src/config.rs`, `sango-library/src/config.rs` |
+| Settings and `config.json` | `sango/src/tabs/settings/`, `sango/src/app/settings.rs`, `sango/src/config.rs`, `sango-library/src/config.rs` |
 | ROM and save scanning, first launch | `sango/src/tabs/welcome.rs`, `sango/src/app/library.rs`, `sango-library/src/rom.rs`, `sango-library/src/save.rs` |
 
 ## Dependencies
@@ -289,7 +289,9 @@ Disable the session crate's default `netplay` feature for offline drivers.
 - `pvp/supervisor.rs` receives network input, watches the connection,
   reconnects, and announces orderly shutdown.
 - `pvp/recording.rs` builds metadata and opens the host's replay store.
-- `pvp/mod.rs` exposes controls, status, and shared state.
+- `pvp/session.rs` and `pvp/readouts.rs` expose controls and status,
+  `pvp/state.rs` the shared state, `pvp/frame_delay.rs` the Frame Delay
+  rules.
 - `pvp/setup.rs` assembles the session (`PvpSession::new`): shared state,
   transport, drivers and recording.
 - `pvp/arrival.rs` tells a late input from a stalled link.

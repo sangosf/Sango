@@ -98,7 +98,8 @@ not bypass these adapters with direct filesystem or networking calls.
 
 Within the larger modules:
 
-- `sango/src/app/mod.rs` owns state, initialization, and subscriptions.
+- `sango/src/app/` owns state (`state.rs`), initialization (`startup.rs`),
+  and subscriptions (`screens.rs`).
   `message.rs` defines messages and destinations; `dispatch.rs` routes
   messages and tracks screen transitions. Feature modules (`play`,
   `replay`, `spectate`, `patches` (the Mods and Patches tab and package
@@ -114,7 +115,8 @@ Within the larger modules:
   the per-kind screens.
 - `sango-session/src/pvp/` separates the public session controls from
   setup, frame driving, network supervision, and recording.
-  `replay.rs` holds the playback session; `replay/workers.rs` its three
+  `replay/` holds the playback session (`session.rs`, `controls.rs`,
+  `scrub.rs`, `perspective.rs`); `replay/workers.rs` its three
   loops and `replay/speed.rs` its speed dial.
 - `sango-library::loadout` holds the `Selection` policy; its `Resolver`
   (`loadout/resolve.rs`) prepares and validates exact launch inputs. `sango-gamesupport-common-dataview::model` owns
@@ -142,7 +144,7 @@ Within the larger modules:
   checks it against the list's hash and its manifest; `mod_maker.rs`
   builds a package from edited ROMs. The package format itself lives in
   `sango-mods/src/`.
-- `sango-gamesupport-common-ui/src/editor/view/mod.rs` composes the editor
+- `sango-gamesupport-common-ui/src/editor/view/screen.rs` composes the editor
   shell. `state.rs` owns preferences and edit transitions, `actions.rs`
   defines inputs and host effects, and `components.rs` contains reusable
   controls. The game's own `-ui` crate renders its sections (for SF3,
