@@ -1,7 +1,7 @@
 //! The save/ROM dataview substrate — formerly the public
 //! `tango-dataview` crate. The traits every game crate's `dataview`
 //! module implements (`save::Save`, `rom::Assets`) plus the shared
-//! helpers (msg decoding, NDS images). No UI dependencies anywhere below this crate, so headless
+//! helpers (NDS images, LZ77). No UI dependencies anywhere below this crate, so headless
 //! game builds (pvp probes, engine hosts) get save parsing with no UI
 //! toolkit linked.
 //!
@@ -13,7 +13,6 @@
 
 pub mod build;
 pub mod model;
-pub mod msg;
 pub mod nds;
 pub mod rom;
 pub mod save;
