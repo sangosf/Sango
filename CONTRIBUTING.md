@@ -47,7 +47,7 @@ cargo test --locked --bin sango --all-features
 
 Patch integration tests start a local HTTP server and use temporary
 directories. Only tests that require SF3's registry entries are gated by
-`gamesupport-sf3`; native adapter tests are gated by `native`.
+`gamesupport-sf3`.
 
 The `checks` workflow runs formatting, workspace conventions, an unused
 dependency audit (`cargo machete`), and the core and desktop test suites for pull requests and pushes to `main`.
@@ -100,8 +100,7 @@ Within the larger modules:
   `replay.rs` holds the playback session; `replay/workers.rs` its three
   loops and `replay/speed.rs` its speed dial.
 - `sango-library::loadout` holds the `Selection` policy; its `Resolver`
-  (`loadout/resolve.rs`) prepares and validates exact launch inputs for
-  both hosts. `sango-gamesupport-common-dataview::model` owns
+  (`loadout/resolve.rs`) prepares and validates exact launch inputs. `sango-gamesupport-common-dataview::model` owns
   save edits and snapshots; UI code formats its validation findings.
 - `sango-lobby/src/state.rs` is the lobby state machine; the ready
   handshake (`handshake.rs`), the handoff into a match

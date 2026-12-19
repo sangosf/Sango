@@ -1,5 +1,5 @@
 //! Pick and resolve launch inputs independently of UI, devices, and
-//! session scheduling: the selection policy both hosts share, and the
+//! session scheduling: the selection policy, and the
 //! preparation that turns a selection into a bootable ROM and save.
 use crate::{config::Config, game, mods, rom, Catalog};
 use std::path::{Path, PathBuf};

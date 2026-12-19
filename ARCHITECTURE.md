@@ -100,7 +100,7 @@ handler, which does no allocation or stderr I/O.
 | Settings effects (data folder, updater) and welcome screen effects | `app/settings.rs` |
 | Clipboard, file manager, external links, window events, Discord | `app/desktop.rs` |
 
-`sango_library::config::Config` holds only what both hosts read: the data
+`sango_library::config::Config` holds only the library's settings: the data
 and cache paths, the matchmaking and patch endpoints, and the selection
 memory (last game and family, save per family, patch per save, match type per
 family, favorite patches). `sango/src/config.rs` owns every other setting,
@@ -179,7 +179,7 @@ library catalogs and emulator backends. Hosts resolve compatibility facts
 `sango-net-protocol::compat::Facts`, sits below both crates, so the library
 returns it and the lobby consumes it unchanged.
 
-After every lobby report and every local change, both hosts call
+After every lobby report and every local change, the host calls
 `State::reconcile`, passing their Settings builder and fact resolver. It
 resends Settings with deduplication, withdraws readiness when the verdict is
 not Compatible, and returns any patch the host should fetch.
@@ -219,7 +219,7 @@ Disable the session crate's default `netplay` feature for offline drivers.
 - `pvp/mod.rs` exposes controls, status, and shared state.
 
 `sango-session::Priming` (from `dyn Session::priming`) reports where a
-session stands on its priming walk, for both hosts' notices.
+session stands on its priming walk, for the host's notices.
 `pvp::clamp_frame_delay` and `pvp::initial_frame_delay` are the frame-delay rules.
 
 The host must call `Drive::finish` when a driver ends, so recordings receive
@@ -235,7 +235,7 @@ Simulation details and invariants are in
 ## Loadout preparation
 
 `sango-library::Catalog` bundles the ROM, save, patch, and replay scanners.
-Both hosts rescan through it (`Catalog::list`, then `rescan`, `rescan_library`,
+The host rescans through it (`Catalog::list`, then `rescan`, `rescan_library`,
 or `rescan_replays`), and build preparation inputs with `Catalog::resolver`,
 `Catalog::open_replay`, and `Catalog::compatibility_facts` rather than
 assembling them by hand.
@@ -252,7 +252,7 @@ lookup (patch templates override bundled ones), creation, duplication,
 renaming, deletion, name sanitizing and disambiguation, and game detection.
 Hosts only format labels.
 
-Both hosts use `sango-library::loadout::Resolver` for single-player, training,
+The host uses `sango-library::loadout::Resolver` for single-player, training,
 and live matches, and for save-editor previews. It resolves the exact game and patch, parses either the
 saved file or an explicitly supplied snapshot, derives patched assets, and
 returns structured validation findings without creating an editor or emulator.

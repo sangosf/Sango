@@ -1,6 +1,5 @@
-//! The netplay wire protocol, shared by every tango client
-//! implementation (the desktop app and tango-web) so they speak
-//! byte-identical framing by construction: the control-plane packet
+//! The netplay wire protocol, so both peers speak byte-identical
+//! framing by construction: the control-plane packet
 //! codec ([`control`]), the data-plane element/meta codec over rennet
 //! ([`data`]), the determinism-critical derivations both peers must
 //! compute identically ([`derive`]), and the data-channel identity

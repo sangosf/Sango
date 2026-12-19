@@ -13,7 +13,7 @@
 //!
 //! Hosts own persistence through recording and statistics sinks. Disable the default `netplay`
 //! feature to use single-player, training, and replays without transport
-//! dependencies. Direct UDP transport in `sango-net` remains native-only.
+//! dependencies.
 
 // The session kinds. Each hands a host a [`Drive`] and publishes what
 // the host shows; nothing here spawns or sleeps.
@@ -239,7 +239,7 @@ impl InputCell {
 /// A pause flag a drive thread can block on — flag + condvar instead of
 /// a poll-sleep, so a parked loop costs zero wakeups. A pumped host
 /// reads the flag and simply doesn't tick; only [`PauseGate::wait`]
-/// parks a thread, which is why it's the one native-only part.
+/// parks a thread.
 ///
 /// `wait` carries a defensive timeout so a cancellation signalled
 /// without a `set(false)` (or a lost notify) degrades to a slow

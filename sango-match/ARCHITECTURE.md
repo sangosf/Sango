@@ -71,12 +71,12 @@ re-simulation begins.
 - `SeekController` lets a newer seek supersede work on an older target.
 
 `sango-session::replay` exposes the work as driven workers. The desktop gives
-playback, seeking, and prefetching their own threads. The browser uses a
-combined driver that budgets the work across event-loop turns.
+playback, seeking, and prefetching their own threads. The probe examples
+use a combined driver that budgets the work in slices.
 `sango-session::replay::EngineReplay` is the one mapping from a decoded
 recording to the local seat's backend and its `ReplayConfig`; playback,
-headless analysis (`sango-session::replay::analyze`), and both hosts' video
-export build from it.
+headless analysis (`sango-session::replay::analyze`), and video export build
+from it.
 
 `analysis::StatsBuilder` folds confirmed samples and events for live matches
 and offline replay analysis. `telemetry` stores rollback-aware observations;
