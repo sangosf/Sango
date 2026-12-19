@@ -252,9 +252,6 @@ pub struct EditState {
     /// Star Force 3 Brother editor: the open server slot page's cards are
     /// shown on a screen of their own, twice the size.
     pub zoomed_server_cards: bool,
-    /// Star Force 3 Brother editor: the card whose right-click menu is
-    /// open.
-    pub brother_menu: Option<usize>,
     /// Star Force 3 Brother editor: the Team logo warning on a profile
     /// page ([`Action::BrotherLogoNotice`]).
     pub brother_logo_notice: Option<(usize, Vec<u8>, String)>,
@@ -694,7 +691,6 @@ impl State {
                             *count = count.saturating_add_signed(delta);
                         }
                     }
-                    e.brother_menu = None;
                 }
                 iced::Task::none()
             }
@@ -866,7 +862,6 @@ impl State {
                     e.selected_brother = *profile;
                     e.zoomed_server_cards = false;
                     e.link_power_page = false;
-                    e.brother_menu = None;
                     e.brother_logo_notice = None;
                 }
                 iced::Task::none()
@@ -877,17 +872,8 @@ impl State {
                 }
                 iced::Task::none()
             }
-            Action::BrotherMenu(profile) => {
-                if let Some(e) = self.editing.as_mut() {
-                    e.brother_menu = *profile;
-                }
-                iced::Task::none()
-            }
             Action::CopyBrother(copy) => {
                 *BROTHER_CLIPBOARD.lock().unwrap() = Some(copy.clone());
-                if let Some(e) = self.editing.as_mut() {
-                    e.brother_menu = None;
-                }
                 iced::Task::none()
             }
             Action::ZoomServerCards(zoomed) => {
@@ -941,7 +927,6 @@ impl State {
             Action::Game(_) => {
                 if let Some(e) = self.editing.as_mut() {
                     e.emptied_field = None;
-                    e.brother_menu = None;
                 }
                 iced::Task::none()
             }

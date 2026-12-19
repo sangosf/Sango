@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use iced::widget::{button, column, container, image, mouse_area, row, stack, text, tooltip, Space};
+use iced::widget::{button, column, container, image, row, stack, text, tooltip, Space};
 use iced::{Alignment, Element, Fill, Length};
 use sweeten::widget::pick_list;
 use lucide_icons::Icon;
@@ -1089,60 +1089,6 @@ fn corner_button<'a>(icon: Icon, tip: String, action: Option<Action>) -> Element
     )
     .into()
 }
-
-/// One entry of a card's right-click menu, grayed out without `action`.
-#[allow(dead_code)]
-fn menu_item<'a>(label: String, action: Option<Action>) -> Element<'a, Action> {
-    button(text(label).size(TEXT_CAPTION + 1.0))
-        .width(Fill)
-        .padding([3, 8])
-        .style(widgets::neutral)
-        .on_press_maybe(action)
-        .into()
-}
-
-/// Not used for now (kept for later): a card while editing that,
-/// right-clicked, opens its menu (`open`) over
-/// its right side: Copy, Paste (Brother slots) and Paste to all empty
-/// slots, the paste entries grayed out with nothing copied, or when the
-/// copy is a BCD Access Port and no slot can take another.
-#[allow(dead_code)]
-fn with_menu<'a>(
-    lang: &LanguageIdentifier,
-    save: &Save,
-    card: Element<'a, Action>,
-    profile: usize,
-    open: bool,
-) -> Element<'a, Action> {
-    let area: Element<'a, Action> = mouse_area(card).on_right_press(Action::BrotherMenu(Some(profile))).into();
-    if !open {
-        return area;
-    }
-    let copied = brother_clipboard();
-    let paste = |slots: Vec<usize>| {
-        let copy = copied.clone()?;
-        let slots: Vec<usize> = slots.into_iter().filter(|&s| save.can_paste_brother(s, &copy)).collect();
-        (!slots.is_empty()).then(|| Action::Game(Arc::new(PasteBrother(slots, copy))))
-    };
-    let mut items = column![menu_item(
-        t!(lang, "brother-menu-copy"),
-        Some(Action::CopyBrother(Arc::new(save.copy_brother(profile))))
-    )]
-    .spacing(2);
-    if profile != 0 {
-        items = items.push(menu_item(t!(lang, "brother-menu-paste"), paste(vec![profile])));
-    }
-    let empty: Vec<usize> = (1..=6).filter(|&s| save.brother_kind(s) == 0).collect();
-    items = items.push(menu_item(t!(lang, "brother-menu-paste-empty"), paste(empty)));
-    let menu = container(items)
-        .width(Length::Fixed(MENU_WIDTH))
-        .padding(4)
-        .style(widgets::pane);
-    stack![area, container(menu).align_right(Fill).padding(4)].into()
-}
-
-/// A card menu's width: room for "Paste to all empty slots".
-const MENU_WIDTH: f32 = 170.0;
 
 /// Where a card's copy and paste buttons go: on its outer side, or
 /// under it (Mega Man's, in the middle).
