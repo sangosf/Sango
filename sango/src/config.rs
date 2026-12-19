@@ -26,10 +26,6 @@ pub(crate) fn nickname_overflow(nickname: &str) -> Option<usize> {
     nickname.char_indices().nth(MAX_NICKNAME_CHARS).map(|(index, _)| index)
 }
 
-fn default_spectate_public_preset() -> sango_net_protocol::control::SpectatorPreset {
-    sango_net_protocol::control::Spectators::default().public_preset
-}
-
 /// What a preset shows spectators without the password, item by item.
 pub fn preset_shown(preset: sango_net_protocol::control::SpectatorPreset) -> u32 {
     use sango_match::spectator as s;
@@ -82,40 +78,11 @@ impl Config {
     }
 }
 
-fn default_spectate_password_preset() -> sango_net_protocol::control::SpectatorPreset {
-    sango_net_protocol::control::Spectators::default().password_preset
-}
-
-fn default_true() -> bool {
-    true
-}
-
-fn default_volume() -> f32 {
-    1.0
-}
-
-fn default_frame_delay() -> u32 {
-    crate::session::pvp::DEFAULT_FRAME_DELAY
-}
-
-fn both_players() -> [bool; 2] {
-    [true; 2]
-}
-
 /// A new install's replay export scale: 4x, an even upscale, since the
 /// encoder's 4:2:0 colour is stored per 2x2 block of pixels, and an odd
 /// scale lets each DS pixel's colour bleed into its neighbour's block.
 pub fn default_replay_export_scale() -> u8 {
     4
-}
-
-fn default_ui_scale() -> f32 {
-    1.0
-}
-
-/// 0: the window's default (see the session's drawers).
-fn default_setup_pane_widths() -> [f32; 2] {
-    [0.0; 2]
 }
 
 fn default_language() -> unic_langid::LanguageIdentifier {
@@ -207,10 +174,6 @@ impl OpponentView {
     pub fn from_shortcut_digit(digit: u8) -> Option<OpponentView> {
         Self::ORDER.get(usize::from(digit.checked_sub(b'1')?)).copied()
     }
-}
-
-fn default_live_opponent_view() -> OpponentView {
-    OpponentView::StackVertically
 }
 
 /// Read the old `show_opponent_pip: bool` setting as well as the new
@@ -659,14 +622,6 @@ pub fn joint_sizing(sizing: ds_layout::Sizing) -> ds_layout::Sizing {
     }
 }
 
-fn default_ds_custom_top() -> String {
-    "5".to_string()
-}
-
-fn default_ds_custom_bottom() -> String {
-    "2".to_string()
-}
-
 impl DsDisplay {
     /// An older build's Hybrid layout as it is kept now: Natural with
     /// Hybrid mode on (read so, never rewritten until changed).
@@ -1089,21 +1044,18 @@ pub struct Config {
     /// true; off leaves the fetch at startup and on Reload / Rescan.
     /// The name is from Tango's patch autoupdater, kept so config
     /// files keep their setting.
-    #[serde(default = "default_true")]
     pub enable_patch_autoupdate: bool,
     /// GPU upscale effect applied to the emulator frame while it's
     /// drawn (the native frame is uploaded once and magnified in the
     /// fragment shader). Empty = nearest-neighbor pass-through
     /// (default). Other values: "hq2x", "hq3x", "hq4x", "mmpx".
     /// See `video::framebuffer::EFFECTS`.
-    #[serde(default)]
     pub video_filter: String,
     /// When true, the emulator frame uses the full fractional
     /// scale that fits the window. Default (false) snaps to the
     /// largest whole-integer multiple of the source texture so
     /// every source pixel maps to the same host-pixel count —
     /// no bilinear shimmer at non-integer scales.
-    #[serde(default)]
     pub fractional_scaling: bool,
     /// How a DS game's screens are laid out in the emulator pane.
     /// Applied at draw time, so changing it mid-session re-lays the pane
@@ -1114,7 +1066,6 @@ pub struct Config {
     /// both consoles, Live spectating, Live spectating with both
     /// consoles; see [`DsLayoutKey::stored`]); `None` while one still
     /// follows Playing's (both consoles with Emphasize top).
-    #[serde(default)]
     pub ds_display_for: [Option<DsDisplay>; 4],
     /// Live spectating's two with both bottom screens hidden (one
     /// console, both); `None` while one still follows the same without
@@ -1122,181 +1073,142 @@ pub struct Config {
     /// whose length older builds read exactly (an unknown key they
     /// skip). The second is only read from older builds now (see
     /// [`Self::ds_display_joint`]).
-    #[serde(default)]
     pub ds_display_hidden: [Option<DsDisplay>; 2],
     /// Both consoles' top screens as one console's two
     /// ([`DsLayoutKey::joint`]): their own settings, `None` while they
     /// follow. Apart from `ds_display_hidden[1]`, where older builds
     /// kept a copy of the settings with both bottom screens shown, read
     /// only while this is unset (see [`older_joint`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ds_display_joint: Option<DsDisplay>,
     /// The Custom sizing's size multipliers as typed; each valid edit
     /// sets [`DsDisplay::custom_top`] / `custom_bottom`.
-    #[serde(default = "default_ds_custom_top")]
     pub ds_custom_top: String,
-    #[serde(default = "default_ds_custom_bottom")]
     pub ds_custom_bottom: String,
     /// Settings > Graphics: the screens set up with rows of settings or
     /// in the screen editor.
-    #[serde(default)]
     pub ds_edit_mode: DsEditMode,
     /// How a DS's picture is rendered for display (melonDS's video
     /// settings). Applied live to the presented console.
-    #[serde(default)]
     pub ds_rendering: DsRendering,
     /// The same choice for watching a replay, apart from the one above:
     /// set from the replay player's bar.
-    #[serde(default)]
     pub replay_view_rendering: DsRendering,
     /// The same choice for rendering a replay to video (the Render
     /// popover and the player's clip export).
-    #[serde(default)]
     pub replay_export_rendering: DsRendering,
     /// The exported video's size and screen arrangement.
-    #[serde(default)]
     pub replay_export_layout: ReplayExportLayout,
     /// The export's output scale: 0 writes raw video (RGB24 + PCM),
     /// 1 to 10 an MP4 at that whole multiple of the screens' size. With
     /// a set video size, only the raw-or-MP4 half of it counts.
-    #[serde(default = "default_replay_export_scale")]
     pub replay_export_scale: u8,
     /// The MP4 encoder's quality, speed and colour choices (a raw render
     /// ignores them).
-    #[serde(default)]
     pub replay_export_encoding: sango_replay_renderer::Encoding,
     /// Draw the input display into exported videos.
-    #[serde(default)]
     pub replay_export_inputs: bool,
     /// Which players' pads exported videos show, by player number
     /// (player 1, player 2). The export's own pick, apart from the
     /// viewer's [`Self::replay_input_players`].
-    #[serde(default = "both_players")]
     pub replay_export_input_players: [bool; 2],
     /// Play open custom screens at 2x in exported videos.
-    #[serde(default)]
     pub replay_export_custom_speedup: bool,
     /// Leave the battle music out of exported videos (Star Force 3).
     /// The video's own choice, whatever the app's "Mute battle music".
-    #[serde(default)]
     pub replay_export_no_battle_music: bool,
     /// The Export page shows every setting ("Advanced mode"), not only
     /// the few most changed.
-    #[serde(default)]
     pub replay_export_advanced: bool,
     /// Cut the Custom Screens out of exported videos.
-    #[serde(default)]
     pub replay_export_skip_custom: SkipCustomScreen,
     /// Draw the POV indicator (who is on which screens) into exported
     /// videos, where the replay viewer has its card.
-    #[serde(default)]
     pub replay_export_pov: bool,
     /// Where exported videos put the input display's pads (shown player
     /// first) and the POV indicator, as shares of the video, dragged in
     /// the Export page's preview. `None` follows the replay viewer's
     /// spot ([`Self::replay_input_pads`], [`Self::replay_pov_place`]).
-    #[serde(default)]
     pub replay_export_pads: [Option<PadPlace>; 2],
-    #[serde(default)]
     pub replay_export_pov_place: Option<PadPlace>,
     /// The sound of exported videos showing both players' consoles: the
     /// shown player's, both mixed, or a track each. A video of one
     /// console always has that console's sound.
-    #[serde(default)]
     pub replay_export_audio: sango_replay_renderer::ExportAudio,
     /// Where the input display's pads are, shown player first; `None`
     /// is the default spot (bottom left / bottom right).
-    #[serde(default)]
     pub replay_input_pads: [Option<PadPlace>; 2],
     /// Which players' pads the viewer's input display shows, by player
     /// number (player 1, player 2).
-    #[serde(default = "both_players")]
     pub replay_input_players: [bool; 2],
     /// Present in step with the display's refresh. Taken when the window
     /// is created, so a change applies after a restart.
-    #[serde(default)]
     pub vsync: bool,
     /// With VSync on, present with one frame in flight instead of two:
     /// VSync's delay down to what it is without, at the cost of the
     /// window waiting on a busy GPU. Taken with `vsync`, at the start.
-    #[serde(default)]
     pub fast_vsync: bool,
     /// When true, the PvP telemetry bar (the netgraph) takes its height
     /// off the bottom of the game region only, moving the game screen up.
     /// Default (false) keeps the same space free at the top so the screen
     /// stays centred.
-    #[serde(default)]
     pub netgraph_moves_screen: bool,
     /// Hide the PvP telemetry bar during matches.
-    #[serde(default)]
     pub hide_netgraph: bool,
     /// Show the frames per second the game screen gets, in a corner of
     /// every session.
-    #[serde(default)]
     pub show_fps: bool,
     /// Where the game is drawn during a session.
-    #[serde(default)]
     pub game_window: GameWindow,
     /// The game windows' places: one-window mode and the top screen's
     /// window use the first, the bottom screen's window the second.
-    #[serde(default)]
     pub game_window_places: [GameWindowPlace; 2],
     /// The Debug tab shows in the top bar. Turned on and off by clicking
     /// the logo 7 times, then searching "debug" in the Play tab.
-    #[serde(default)]
     pub show_debug_tab: bool,
     /// Debug tab: the netgraph's network conditions flyout, for testing
     /// bad connections on purpose.
-    #[serde(default)]
     pub net_sim_tester: bool,
     /// Settings > Netplay: Star Force 3 matches on sim 15 (longer CPU
     /// slices) instead of sim 14. Both players must agree.
-    #[serde(default)]
     pub sf3_sim15: bool,
     /// Debug tab: in a match, show the frame before instead of one that
     /// may show a guessed opponent input (late input only).
-    #[serde(default)]
     pub hold_guessed_frames: bool,
     /// When true, replay playback shows the input display overlay:
     /// one pad chip per side with the recorded buttons lit at the
     /// playhead. Toggled from the replay transport bar.
-    #[serde(default)]
     pub show_replay_inputs: bool,
     /// When true, replay playback (and a live match being watched)
     /// shows the card naming whose view is on each screen. Toggled from
     /// the transport bar.
-    #[serde(default = "default_true")]
     pub show_replay_pov: bool,
     /// Where that card was dragged; `None` is its default spot (top left).
-    #[serde(default)]
     pub replay_pov_place: Option<PadPlace>,
     /// How replay playback and training present the opponent's screen.
     /// The renderer only runs while this is not [`OpponentView::Off`].
     /// `show_opponent_pip` is the pre-menu field name and remains a read
     /// alias so existing configs migrate in place.
-    #[serde(default, alias = "show_opponent_pip", deserialize_with = "de_opponent_view")]
+    #[serde(alias = "show_opponent_pip", deserialize_with = "de_opponent_view")]
     pub opponent_view: OpponentView,
     /// The same, for watching a live match: its own, stacked vertically
     /// by default (both players at once).
-    #[serde(default = "default_live_opponent_view", deserialize_with = "de_opponent_view")]
+    #[serde(deserialize_with = "de_opponent_view")]
     pub live_opponent_view: OpponentView,
     /// Width in logical pixels of each PvP setup drawer, `[self,
     /// opponent]`. Dragged from the drawer's inner edge during a match
     /// and persisted on release, so the next one opens the panes where
     /// the user left them.
-    #[serde(default = "default_setup_pane_widths")]
     pub pvp_setup_pane_widths: [f32; 2],
     /// When true, the self-updater (`updater::Updater`) runs in
     /// the background and downloads any newer GitHub release.
     /// Toggle takes effect immediately via Settings; downloaded
     /// updates are applied on the next launch (or via the
     /// "Update Now" button in About).
-    #[serde(default = "default_true")]
     pub enable_updater: bool,
     /// When true, the updater treats prereleases (semver pre
     /// segment, or GitHub-marked) as upgrade candidates.
     /// Sampled once at start; toggling requires a restart.
-    #[serde(default)]
     pub allow_prerelease_upgrades: bool,
     /// Last unmaximized window size (logical pixels). Used as the
     /// `iced::window::Settings::size` at startup so the window comes
@@ -1304,11 +1216,9 @@ pub struct Config {
     /// event *only* when the window isn't currently maximized — so
     /// maximizing + closing doesn't overwrite the restore size with
     /// the screen dimensions.
-    #[serde(default)]
     pub last_window_size: Option<(f32, f32)>,
     /// Whether the window was maximized at last shutdown. Used to set
     /// `iced::window::Settings::maximized` at startup.
-    #[serde(default)]
     pub last_window_maximized: bool,
     /// Safe mode for the geometry above: written just before the window
     /// is built with it, cleared as soon as the window opens. Finding it
@@ -1322,7 +1232,6 @@ pub struct Config {
     /// rather than an error. Which monitor that will be is unknowable
     /// before the window exists, so instead we notice the crash after
     /// the fact and drop the geometry instead of looping on it.
-    #[serde(default)]
     pub window_geometry_unverified: bool,
     /// Last *fullscreen* window position (logical pixels) — the
     /// monitor origin the window parks at while fullscreen. Updated on
@@ -1332,7 +1241,6 @@ pub struct Config {
     /// persisted: restoring an exact x/y is janky on multi-monitor
     /// setups (saved coords can land off-screen or on the wrong
     /// display).
-    #[serde(default)]
     pub last_window_position: Option<(f32, f32)>,
     /// Whether the app should launch (and stay) in fullscreen. The
     /// graphics-settings toggle calls `iced::window::set_mode` live;
@@ -1342,43 +1250,36 @@ pub struct Config {
     /// Global UI scale factor, fed to `iced::application().scale_factor`.
     /// `1.0` = native; higher values enlarge every widget uniformly.
     /// Independent of the OS DPI scale — multiplies on top of it.
-    #[serde(default = "default_ui_scale")]
     pub ui_scale: f32,
 
     /// Master output volume in `[0.0, 1.0]`. Multiplied into each
     /// audio sample by the frontend's audio binder; takes effect on
     /// the next buffer fill.
-    #[serde(default = "default_volume")]
     pub volume: f32,
     /// Keep the music's pitch when playback runs at another speed
     /// (replay speeds, fast-forward, a sim that can't keep up): time
     /// stretched instead of pitched up or down.
-    #[serde(default = "default_true")]
     pub keep_audio_pitch: bool,
     /// Hold a smaller sound queue in single player and training: sound
     /// ~25 ms sooner, but a gap on any tick that runs ~15 ms late.
-    #[serde(default)]
     pub low_latency_audio: bool,
     /// Star Force 3: leave the battle music out of what this PC plays, in
     /// matches, training and replays (the consoles still play it, so it
     /// changes nothing for the opponent). Live.
-    #[serde(default)]
     pub sf3_no_battle_music: bool,
     /// Local frame delay in frames for PvP — how far behind the live
     /// netcode frontier the display core renders. Purely local (not negotiated
     /// with the peer); snapshotted into the match at start.
-    #[serde(default = "default_frame_delay", deserialize_with = "de_frame_delay")]
+    #[serde(deserialize_with = "de_frame_delay")]
     pub frame_delay: u32,
     /// Relay (TURN) usage policy for matchmaking connections. See
     /// [`RelayMode`]. Sampled at connect time.
-    #[serde(default)]
     pub relay_mode: RelayMode,
     /// Last "blind my setup from the opponent" choice made in the
     /// netplay lobby. Seeded into `LobbyState::blind_setup` at connect
     /// time so the checkbox comes back the way the user last left it;
     /// each lobby remains independently toggleable thereafter. Blind
     /// (Reveal setup off) until the user picks otherwise.
-    #[serde(default = "default_true")]
     pub last_blind_setup: bool,
     /// Spectate tab: "Don't allow spectators" (keeps this player's
     /// matches out of the public list; they can still be watched with
@@ -1386,28 +1287,21 @@ pub struct Config {
     /// without and with this player's password (see
     /// `sango_net_protocol::control::Spectators`). The password itself
     /// is made fresh for every match, so it isn't stored.
-    #[serde(default)]
     pub spectate_dont_allow: bool,
-    #[serde(default = "default_spectate_public_preset")]
     pub spectate_public_preset: sango_net_protocol::control::SpectatorPreset,
-    #[serde(default = "default_spectate_password_preset")]
     pub spectate_password_preset: sango_net_protocol::control::SpectatorPreset,
     /// What spectators without the password see, item by item
     /// (`sango_match::spectator` bits): set by the preset, then each
     /// advanced toggle. `None`: the preset's.
-    #[serde(default)]
     pub spectate_public_shown: Option<u32>,
     /// The same for spectators with the password. `None`: the password
     /// preset's.
-    #[serde(default)]
     pub spectate_password_shown: Option<u32>,
     /// Watching: a player's hidden Noise number shows as its range
     /// ("<50%", "<200%", ">200%") rather than question marks. Replaced
     /// by `spectate_hidden_noise`, which starts from it.
-    #[serde(default)]
     pub spectate_noise_ranges: bool,
     /// Watching: what stands where a hidden Noise number would.
-    #[serde(default)]
     pub spectate_hidden_noise: Option<sango_match::spectator::HiddenNoise>,
     /// Slide the opponent's setup drawer open automatically at PvP
     /// match start (when they haven't blinded their setup). Off, the
@@ -1421,13 +1315,11 @@ pub struct Config {
     /// battle, skipping the game's own two-frame wireless input delay.
     /// Both players must have the same setting. Applied at launch and
     /// on change, for matches started afterwards.
-    #[serde(default = "default_true")]
     pub sf3_direct_input: bool,
 
     /// Star Force 3 in single player: boot with the "Faster battle input"
     /// edit, so a local battle acts on this frame's buttons instead of
     /// last frame's. Sampled when a single-player session starts.
-    #[serde(default = "default_true")]
     pub sf3_solo_input: bool,
 
     /// User-editable input bindings (keyboard + gamepad). See
@@ -1481,8 +1373,8 @@ impl Default for Config {
             ds_display_for: [None; 4],
             ds_display_hidden: [None; 2],
             ds_display_joint: None,
-            ds_custom_top: default_ds_custom_top(),
-            ds_custom_bottom: default_ds_custom_bottom(),
+            ds_custom_top: "5".to_string(),
+            ds_custom_bottom: "2".to_string(),
             ds_edit_mode: DsEditMode::Manual,
             ds_rendering: DsRendering::default(),
             replay_view_rendering: DsRendering::default(),
@@ -1517,8 +1409,9 @@ impl Default for Config {
             show_replay_pov: true,
             replay_pov_place: None,
             opponent_view: OpponentView::Off,
-            live_opponent_view: default_live_opponent_view(),
-            pvp_setup_pane_widths: default_setup_pane_widths(),
+            live_opponent_view: OpponentView::StackVertically,
+            // 0: the window's default (see the session's drawers).
+            pvp_setup_pane_widths: [0.0; 2],
             enable_updater: true,
             allow_prerelease_upgrades: false,
             last_window_size: None,
@@ -1526,17 +1419,17 @@ impl Default for Config {
             window_geometry_unverified: false,
             last_window_position: None,
             fullscreen: true,
-            ui_scale: default_ui_scale(),
-            volume: default_volume(),
+            ui_scale: 1.0,
+            volume: 1.0,
             keep_audio_pitch: true,
             low_latency_audio: false,
             sf3_no_battle_music: false,
-            frame_delay: default_frame_delay(),
+            frame_delay: crate::session::pvp::DEFAULT_FRAME_DELAY,
             relay_mode: RelayMode::default(),
             last_blind_setup: true,
             spectate_dont_allow: false,
-            spectate_public_preset: default_spectate_public_preset(),
-            spectate_password_preset: default_spectate_password_preset(),
+            spectate_public_preset: sango_net_protocol::control::Spectators::default().public_preset,
+            spectate_password_preset: sango_net_protocol::control::Spectators::default().password_preset,
             spectate_public_shown: None,
             spectate_password_shown: None,
             spectate_noise_ranges: false,
@@ -2330,6 +2223,22 @@ mod tests {
         assert_eq!(config.pvp_setup_pane_widths, [0.0; 2]);
         assert_eq!(config.language, sango_library::lang::FALLBACK_LANG);
         assert_eq!(config.opponent_view, OpponentView::Off);
+    }
+
+    /// A config.json with no keys at all loads as a fresh install, but
+    /// for the three fields whose field-level `#[serde(default)]` gives
+    /// their type's default instead (fullscreen, show_opponent_setup,
+    /// ds_display).
+    #[test]
+    fn an_empty_config_loads_as_a_fresh_install() {
+        let loaded = serde_json::to_value(serde_json::from_str::<Config>("{}").unwrap()).unwrap();
+        let fresh = serde_json::to_value(Config::default()).unwrap();
+        let (serde_json::Value::Object(loaded), serde_json::Value::Object(fresh)) = (loaded, fresh) else {
+            panic!("a config serializes to an object");
+        };
+        let differ: Vec<&String> = fresh.keys().filter(|k| loaded.get(*k) != fresh.get(*k)).collect();
+        assert_eq!(differ, ["ds_display", "fullscreen", "show_opponent_setup"]);
+        assert_eq!(loaded.len(), fresh.len());
     }
 
     #[test]
