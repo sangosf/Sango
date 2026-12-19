@@ -105,78 +105,14 @@ pub(super) fn pov_overlay<'a>(
             .width(Length::Fixed(cw))
             .height(Length::Fixed(ch))
             .style(hud_chip_plate);
-            let body = iced::widget::mouse_area(body)
-                .on_press(press(false))
-                .on_double_click(Message::PadReset(POV_SLOT))
-                .interaction(if dragging.is_some() {
-                    iced::mouse::Interaction::Grabbing
-                } else {
-                    iced::mouse::Interaction::Grab
-                });
-            // As the input display's pads: an outline and a resize grip at
-            // the bottom right, lit while hovered or dragged.
-            let active = dragging.is_some() || state.scrub.pad_hover == Some(POV_SLOT);
-            let outline = container(iced::widget::Space::new().width(Fill).height(Fill))
+            let hovered = state.scrub.pad_hover == Some(POV_SLOT);
+            let card = super::inputs::movable(body, POV_SLOT, (dragging.is_some(), hovered), press, (cw, ch));
+            iced::widget::Stack::new()
                 .width(Fill)
                 .height(Fill)
-                .style(move |theme: &iced::Theme| iced::widget::container::Style {
-                    border: iced::Border {
-                        radius: 6.0.into(),
-                        width: 1.5,
-                        color: if active { theme.palette().primary } else { iced::Color::TRANSPARENT },
-                    },
-                    ..Default::default()
-                });
-            const GRIP: f32 = 14.0;
-            let grip = container(
-                iced::widget::mouse_area(container(iced::widget::Space::new().width(GRIP).height(GRIP)).style(
-                    move |theme: &iced::Theme| iced::widget::container::Style {
-                        background: active.then(|| theme.palette().primary.into()),
-                        border: iced::Border {
-                            radius: iced::border::Radius {
-                                top_left: GRIP,
-                                top_right: 0.0,
-                                bottom_right: 6.0,
-                                bottom_left: 0.0,
-                            },
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    },
-                ))
-                .on_press(press(true))
-                .interaction(iced::mouse::Interaction::ResizingDiagonallyDown),
-            )
-            .width(Fill)
-            .height(Fill)
-            .align_x(iced::alignment::Horizontal::Right)
-            .align_y(iced::alignment::Vertical::Bottom);
-            let card = iced::widget::Stack::new()
-                .width(Length::Fixed(cw))
-                .height(Length::Fixed(ch))
-                .push(body)
-                .push(outline)
-                .push(grip);
-            let card = iced::widget::mouse_area(card)
-                .on_enter(Message::PadHover(Some(POV_SLOT)))
-                .on_exit(Message::PadHover(None));
-            let mut layers = iced::widget::Stack::new()
-                .width(Fill)
-                .height(Fill)
-                .push(iced::widget::pin(card).x(x).y(y));
-            // On top: follows the cursor for a drag, and ends it on the
-            // button going up anywhere in the pane (as the pads' own).
-            let mut tracker = iced::widget::mouse_area(iced::widget::Space::new().width(Fill).height(Fill))
-                .on_move(Message::PadCursor);
-            if let Some(d) = dragging {
-                tracker = tracker.on_release(Message::PadRelease).interaction(if d.press.resize {
-                    iced::mouse::Interaction::ResizingDiagonallyDown
-                } else {
-                    iced::mouse::Interaction::Grabbing
-                });
-            }
-            layers = layers.push(tracker);
-            layers.into()
+                .push(iced::widget::pin(card).x(x).y(y))
+                .push(super::inputs::drag_tracker(dragging))
+                .into()
         })
         .into(),
     )

@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::config::PadPlace;
-use crate::session::update::replay::PadPress;
+use crate::session::update::replay::{PadDrag, PadPress};
 
 /// The resize grip's size, in the pane's pixels.
 const GRIP: f32 = 14.0;
@@ -108,92 +108,111 @@ pub(super) fn input_display_overlay<'a>(
                     })
                 };
                 let picture = pad_image(state, slot, joys[slot], &nicks, colors, scale);
-                let body = iced::widget::mouse_area(
-                    iced::widget::image(picture)
-                        .width(Length::Fixed(cw))
-                        .height(Length::Fixed(ch))
-                        .filter_method(iced::widget::image::FilterMethod::Linear),
-                )
-                .on_press(press(false))
-                .on_double_click(Message::PadReset(slot))
-                .interaction(if dragging.is_some() {
-                    iced::mouse::Interaction::Grabbing
-                } else {
-                    iced::mouse::Interaction::Grab
-                });
-                let active = dragging.is_some() || state.scrub.pad_hover == Some(slot);
-                // The outline and the grip are always laid out, just
-                // invisible at rest: a grip that came and went with the
-                // hover would take the hover away from the pad under it.
-                let outline = container(iced::widget::Space::new().width(Fill).height(Fill))
-                    .width(Fill)
-                    .height(Fill)
-                    .style(move |theme: &iced::Theme| iced::widget::container::Style {
-                        border: iced::Border {
-                            radius: 6.0.into(),
-                            width: 1.5,
-                            color: if active {
-                                theme.palette().primary
-                            } else {
-                                iced::Color::TRANSPARENT
-                            },
-                        },
-                        ..Default::default()
-                    });
-                let grip = container(
-                    iced::widget::mouse_area(container(iced::widget::Space::new().width(GRIP).height(GRIP)).style(
-                        move |theme: &iced::Theme| iced::widget::container::Style {
-                            background: active.then(|| theme.palette().primary.into()),
-                            border: iced::Border {
-                                radius: iced::border::Radius {
-                                    top_left: GRIP,
-                                    top_right: 0.0,
-                                    bottom_right: 6.0,
-                                    bottom_left: 0.0,
-                                },
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        },
-                    ))
-                    .on_press(press(true))
-                    .interaction(iced::mouse::Interaction::ResizingDiagonallyDown),
-                )
-                .width(Fill)
-                .height(Fill)
-                .align_x(iced::alignment::Horizontal::Right)
-                .align_y(iced::alignment::Vertical::Bottom);
-                let pad = iced::widget::Stack::new()
+                let body = iced::widget::image(picture)
                     .width(Length::Fixed(cw))
                     .height(Length::Fixed(ch))
-                    .push(body)
-                    .push(outline)
-                    .push(grip);
-                // Hover is the whole pad's, grip included, so moving onto
-                // the grip doesn't count as leaving.
-                let pad = iced::widget::mouse_area(pad)
-                    .on_enter(Message::PadHover(Some(slot)))
-                    .on_exit(Message::PadHover(None));
+                    .filter_method(iced::widget::image::FilterMethod::Linear);
+                let hovered = state.scrub.pad_hover == Some(slot);
+                let pad = movable(body, slot, (dragging.is_some(), hovered), press, (cw, ch));
                 layers = layers.push(iced::widget::pin(pad).x(x).y(y));
             }
-            // On top: follows the cursor for a drag, and ends it on the
-            // button going up anywhere in the pane. It never takes a
-            // press, so everything beneath stays clickable.
-            let mut tracker = iced::widget::mouse_area(iced::widget::Space::new().width(Fill).height(Fill))
-                .on_move(Message::PadCursor);
-            if state.scrub.pad_drag.is_some() {
-                tracker = tracker.on_release(Message::PadRelease).interaction(
-                    if state.scrub.pad_drag.is_some_and(|d| d.press.resize) {
-                        iced::mouse::Interaction::ResizingDiagonallyDown
-                    } else {
-                        iced::mouse::Interaction::Grabbing
-                    },
-                );
-            }
-            layers.push(tracker).into()
+            layers.push(drag_tracker(state.scrub.pad_drag)).into()
         })
         .into(),
     )
+}
+
+/// One of the overlay's movable cards (a pad, or the POV card,
+/// [`super::pov`]) at `w` x `h`: `body`, which drags the card and puts it
+/// back on a double-click, under an outline and a resize grip at its
+/// bottom right, both lit while the card is `dragging` or `hovered`.
+/// `press(resize)` is what a press on the body (`false`) or on the grip
+/// (`true`) sends.
+pub(super) fn movable<'a>(
+    body: impl Into<Element<'a, Message>>,
+    slot: usize,
+    (dragging, hovered): (bool, bool),
+    press: impl Fn(bool) -> Message,
+    (w, h): (f32, f32),
+) -> Element<'a, Message> {
+    let body = iced::widget::mouse_area(body)
+        .on_press(press(false))
+        .on_double_click(Message::PadReset(slot))
+        .interaction(if dragging {
+            iced::mouse::Interaction::Grabbing
+        } else {
+            iced::mouse::Interaction::Grab
+        });
+    let active = dragging || hovered;
+    // The outline and the grip are always laid out, just invisible at
+    // rest: a grip that came and went with the hover would take the hover
+    // away from the card under it.
+    let outline = container(iced::widget::Space::new().width(Fill).height(Fill))
+        .width(Fill)
+        .height(Fill)
+        .style(move |theme: &iced::Theme| iced::widget::container::Style {
+            border: iced::Border {
+                radius: 6.0.into(),
+                width: 1.5,
+                color: if active {
+                    theme.palette().primary
+                } else {
+                    iced::Color::TRANSPARENT
+                },
+            },
+            ..Default::default()
+        });
+    let grip = container(
+        iced::widget::mouse_area(container(iced::widget::Space::new().width(GRIP).height(GRIP)).style(
+            move |theme: &iced::Theme| iced::widget::container::Style {
+                background: active.then(|| theme.palette().primary.into()),
+                border: iced::Border {
+                    radius: iced::border::Radius {
+                        top_left: GRIP,
+                        top_right: 0.0,
+                        bottom_right: 6.0,
+                        bottom_left: 0.0,
+                    },
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        ))
+        .on_press(press(true))
+        .interaction(iced::mouse::Interaction::ResizingDiagonallyDown),
+    )
+    .width(Fill)
+    .height(Fill)
+    .align_x(iced::alignment::Horizontal::Right)
+    .align_y(iced::alignment::Vertical::Bottom);
+    let card = iced::widget::Stack::new()
+        .width(Length::Fixed(w))
+        .height(Length::Fixed(h))
+        .push(body)
+        .push(outline)
+        .push(grip);
+    // Hover is the whole card's, grip included, so moving onto the grip
+    // doesn't count as leaving.
+    iced::widget::mouse_area(card)
+        .on_enter(Message::PadHover(Some(slot)))
+        .on_exit(Message::PadHover(None))
+        .into()
+}
+
+/// The layer on top of the movable cards: follows the cursor for `drag`,
+/// and ends it on the button going up anywhere in the pane. It never
+/// takes a press, so everything beneath stays clickable.
+pub(super) fn drag_tracker<'a>(drag: Option<PadDrag>) -> Element<'a, Message> {
+    let mut tracker =
+        iced::widget::mouse_area(iced::widget::Space::new().width(Fill).height(Fill)).on_move(Message::PadCursor);
+    if let Some(d) = drag {
+        tracker = tracker.on_release(Message::PadRelease).interaction(if d.press.resize {
+            iced::mouse::Interaction::ResizingDiagonallyDown
+        } else {
+            iced::mouse::Interaction::Grabbing
+        });
+    }
+    tracker.into()
 }
 
 /// The picture of `slot`'s pad with `joy` held at `scale`, drawn once and
