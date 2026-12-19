@@ -2,6 +2,8 @@
 #![recursion_limit = "512"]
 
 // Foundations.
+#[cfg(test)]
+mod gpu_smoke;
 mod config;
 mod i18n;
 mod library; // sango-library bound to the native filesystem + HTTP, plus desktop-only jobs
