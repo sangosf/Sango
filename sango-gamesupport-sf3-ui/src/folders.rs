@@ -81,7 +81,13 @@ pub(crate) fn shows_archive(loaded: &OpenSave, folder: Option<usize>) -> bool {
         return false;
     };
     let shown = folder.filter(|&f| f < FIRST_OWN_CARDS_FOLDER + NUM_FOLDERS).unwrap_or(save.equipped_folder());
-    matches!(view_folder(shown), (f, false) if save.folder_archive_loaded(f).is_some())
+    let archives = archives(crate::abilities::cart_of(loaded));
+    matches!(view_folder(shown), (f, false) if save.folder_archive_loaded(f, archives).is_some())
+}
+
+/// The Transformation Archives of the loaded cart, none without one.
+pub(crate) fn archives(cart: Option<&rom::Assets>) -> &[rom::Archive] {
+    cart.map_or(&[], rom::Assets::archives)
 }
 
 /// A folder's name, or "Folder n" for one without.
@@ -95,21 +101,15 @@ pub(crate) fn name(lang: &LanguageIdentifier, save: &Save, folder: usize) -> Str
 /// The color a folder's name is drawn in: red for a folder marked as a
 /// Transformation Archive folder that holds no archive, else the text's
 /// own (with an archive, only the archive's name is red).
-pub(crate) fn name_color(save: &Save, folder: usize) -> Option<ThemeColor> {
-    (!save.folder_checked(folder) && save.folder_archive_loaded(folder).is_none())
+pub(crate) fn name_color(save: &Save, cart: Option<&rom::Assets>, folder: usize) -> Option<ThemeColor> {
+    (!save.folder_checked(folder) && save.folder_archive_loaded(folder, archives(cart)).is_none())
         .then_some(transformation_archive_color as ThemeColor)
 }
 
 /// The name of the archive the folder holds, in the loaded cart's
 /// language.
 pub(crate) fn archive_name(save: &Save, cart: Option<&rom::Assets>, folder: usize) -> Option<String> {
-    let archive = save.folder_archive_loaded(folder)?;
-    Some(
-        cart.and_then(|c| c.archive(archive.id))
-            .map(|a| a.name.clone())
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| archive.name.clone()),
-    )
+    Some(save.folder_archive_loaded(folder, archives(cart))?.name.clone())
 }
 
 /// A folder's line in the picker: the folder list's "E" on the equipped
@@ -133,7 +133,7 @@ pub(crate) fn label(lang: &LanguageIdentifier, save: &Save, cart: Option<&rom::A
             marked = true;
         }
     }
-    line.push(Span { text: name(lang, save, folder), color: name_color(save, folder), picture: None });
+    line.push(Span { text: name(lang, save, folder), color: name_color(save, cart, folder), picture: None });
     if let Some(archive) = archive_name(save, cart, folder) {
         line.push(Span::plain(" ["));
         line.push(Span { text: archive, color: Some(transformation_archive_color), picture: None });
@@ -157,7 +157,6 @@ fn archive_picker<'a>(
     let archive_label = |id: u16| {
         let name = cart
             .and_then(|c| c.archive(id))
-            .or_else(|| rom::archive_table().iter().find(|a| a.id == id))
             .map(|a| a.name.clone())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| format!("0x{id:04X}"));
@@ -196,7 +195,7 @@ pub fn unobtainable_reason(lang: &LanguageIdentifier, loaded: &OpenSave, folder_
     // A folder marked as a Transformation Archive folder isn't checked:
     // it may hold either version's cards and unobtainable ones (owner,
     // 2026-12-16).
-    if loaded.save.view_chips().is_some_and(|v| !v.folder_checked(folder_idx)) {
+    if loaded.save.view_chips(loaded.assets.as_ref()).is_some_and(|v| !v.folder_checked(folder_idx)) {
         return None;
     }
     if crate::abilities::cart_of(loaded).is_some_and(|cart| cart.never_obtainable(id)) {
@@ -389,7 +388,7 @@ pub fn controls<'a>(
         }
     }
     if editing {
-        let name_red = name_color(save, folder);
+        let name_red = name_color(save, cart, folder);
         controls = controls
             // The "Name" label and its field are one part: they wrap together.
             .push(

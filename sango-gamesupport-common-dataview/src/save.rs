@@ -155,11 +155,15 @@ where
         None
     }
 
-    fn view_chips(&self) -> Option<Box<dyn ChipsView + '_>> {
+    /// The folders and Card Box as the cart in use (`assets`) reads them:
+    /// a folder can show the ROM's own cards (Star Force 3's
+    /// Transformation Archives).
+    fn view_chips<'a>(&'a self, _assets: &'a dyn crate::rom::Assets) -> Option<Box<dyn ChipsView + 'a>> {
         None
     }
 
-    fn view_chips_mut(&mut self) -> Option<Box<dyn ChipsViewMut + '_>> {
+    /// [`view_chips`](Self::view_chips), writable.
+    fn view_chips_mut<'a>(&'a mut self, _assets: &'a dyn crate::rom::Assets) -> Option<Box<dyn ChipsViewMut + 'a>> {
         None
     }
 

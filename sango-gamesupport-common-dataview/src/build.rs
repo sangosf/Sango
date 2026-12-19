@@ -44,7 +44,7 @@ impl FolderUsage {
         let mut giga = 0;
         let mut copies = std::collections::HashMap::new();
         let mut custom = std::collections::BTreeMap::new();
-        if let Some(view) = save.view_chips() {
+        if let Some(view) = save.view_chips(assets) {
             for slot in 0..view.folder_size() {
                 let Some(chip) = view.chip(folder_idx, slot) else {
                     continue;
@@ -130,7 +130,7 @@ impl FolderUsage {
         slot: usize,
         limits: &save::FolderLimits,
     ) -> Vec<BuildViolationKind> {
-        let Some(view) = save.view_chips() else {
+        let Some(view) = save.view_chips(assets) else {
             return vec![];
         };
         let Some(chip) = view.chip(folder_idx, slot) else {
@@ -144,7 +144,7 @@ impl FolderUsage {
 /// at all for a folder the game doesn't check
 /// ([`save::ChipsView::folder_checked`]).
 pub fn folder_limits(save: &dyn save::Save, assets: &dyn rom::Assets, folder_idx: usize) -> save::FolderLimits {
-    if save.view_chips().is_some_and(|v| !v.folder_checked(folder_idx)) {
+    if save.view_chips(assets).is_some_and(|v| !v.folder_checked(folder_idx)) {
         // The game's own checks skip such a folder, but its battle still
         // enforces the folder rules on a Mega or Giga DEF or tag card.
         let navi = save.view_navi();
@@ -160,7 +160,7 @@ pub fn folder_limits(save: &dyn save::Save, assets: &dyn rom::Assets, folder_idx
 }
 
 pub fn folder_violations(save: &dyn save::Save, assets: &dyn rom::Assets) -> Vec<BuildViolation> {
-    let Some(view) = save.view_chips() else {
+    let Some(view) = save.view_chips(assets) else {
         return vec![];
     };
     let folder_idx = view.equipped_folder_index();

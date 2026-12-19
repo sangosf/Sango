@@ -127,12 +127,20 @@ impl save::Save for Save {
     /// The checks are written with the file, on the way out.
     fn rebuild_checksum(&mut self) {}
 
-    fn view_chips(&self) -> Option<Box<dyn save::ChipsView + '_>> {
-        Some(Box::new(ChipsView { save: self }))
+    /// A folder holding a Transformation Archive shows that cart's
+    /// archive (`assets`'), none without an SF3 cart.
+    fn view_chips<'a>(
+        &'a self,
+        assets: &'a dyn sango_gamesupport_common_dataview::rom::Assets,
+    ) -> Option<Box<dyn save::ChipsView + 'a>> {
+        Some(Box::new(ChipsView { save: self, archives: cart_archives(assets) }))
     }
 
-    fn view_chips_mut(&mut self) -> Option<Box<dyn save::ChipsViewMut + '_>> {
-        Some(Box::new(ChipsView { save: self }))
+    fn view_chips_mut<'a>(
+        &'a mut self,
+        assets: &'a dyn sango_gamesupport_common_dataview::rom::Assets,
+    ) -> Option<Box<dyn save::ChipsViewMut + 'a>> {
+        Some(Box::new(ChipsView { save: self, archives: cart_archives(assets) }))
     }
 
     /// Mega Man, for his max HP and the folder rules the shared editor
@@ -222,16 +230,24 @@ impl save::NaviView for NaviView<'_> {
     }
 }
 
-pub(super) struct ChipsView<S> {
-    pub(super) save: S,
+/// The Transformation Archives of the SF3 cart behind `assets`, none
+/// for other assets.
+fn cart_archives(assets: &dyn sango_gamesupport_common_dataview::rom::Assets) -> &[rom::Archive] {
+    assets.underlying_any().downcast_ref::<rom::Assets>().map_or(&[], rom::Assets::archives)
 }
 
-impl<S: std::ops::Deref<Target = Save>> ChipsView<S> {
+pub(super) struct ChipsView<'a, S> {
+    pub(super) save: S,
+    /// The cart's archives, for a folder that holds one.
+    pub(super) archives: &'a [rom::Archive],
+}
+
+impl<'a, S: std::ops::Deref<Target = Save>> ChipsView<'a, S> {
     /// The archive whose cards `folder_index` shows: a folder's own index
     /// while it holds one, not its own-cards index.
-    fn archive_shown(&self, folder_index: usize) -> Option<&'static rom::Archive> {
+    fn archive_shown(&self, folder_index: usize) -> Option<&'a rom::Archive> {
         match view_folder(folder_index) {
-            (folder, false) => self.save.folder_archive_loaded(folder),
+            (folder, false) => self.save.folder_archive_loaded(folder, self.archives),
             (_, true) => None,
         }
     }
@@ -245,7 +261,7 @@ impl<S: std::ops::Deref<Target = Save>> ChipsView<S> {
     }
 }
 
-impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
+impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<'_, S> {
     /// Mega Man's 4, the 6 Brothers', then Folders 1-3's own cards
     /// ([`FIRST_OWN_CARDS_FOLDER`]).
     fn num_folders(&self) -> usize {
@@ -329,7 +345,7 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
     }
 }
 
-impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
+impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<'_, S> {
     fn set_equipped_folder(&mut self, folder_index: usize) -> bool {
         if folder_index >= NUM_FOLDERS {
             return false;

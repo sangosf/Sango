@@ -69,7 +69,7 @@ pub trait GameSaveEditor: Send + Sync {
     /// The default is [`view::standard_tabs`], which probes the shared
     /// views.
     fn tabs(&self, loaded: &OpenSave) -> Vec<Tab> {
-        crate::editor::view::standard_tabs(loaded.save.as_ref())
+        crate::editor::view::standard_tabs(loaded.save.as_ref(), loaded.assets.as_ref())
     }
 
     /// Whether this game draws `tab`'s "Group by card" tick in its own

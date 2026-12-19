@@ -123,16 +123,18 @@ pub fn set_sf3_no_battle_music(on: bool) {
 
 /// The Noise form a player's save goes into battle with (0 none, then
 /// Libra ... Rogue; the same in every version): the Transformation
-/// Archive's on the equipped folder, else Mega Man's own. For the live
-/// spectating list's portraits. `None` for another game, or a save that
-/// doesn't read.
-pub fn spectate_noise_form(family: &str, save: &[u8]) -> Option<u32> {
+/// Archive's on the equipped folder, as `rom` (the ROM the match runs for
+/// them, their Mod and Patches in) has it, else Mega Man's own. For the
+/// live spectating list's portraits. `None` for another game, or a save
+/// that doesn't read.
+pub fn spectate_noise_form(family: &str, save: &[u8], rom: &[u8]) -> Option<u32> {
     #[cfg(feature = "gamesupport-sf3")]
     if family == "sf3" || family == "rnr3" {
         let save = sango_gamesupport_sf3::dataview::save::Save::new(save).ok()?;
-        return Some(save.archive_noise().unwrap_or_else(|| save.profile_noise(0)) as u32);
+        let archives = sango_gamesupport_sf3::dataview::rom::archives_from_rom(rom).unwrap_or_default();
+        return Some(save.archive_noise(&archives).unwrap_or_else(|| save.profile_noise(0)) as u32);
     }
-    let _ = (family, save);
+    let _ = (family, save, rom);
     None
 }
 

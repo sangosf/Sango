@@ -703,6 +703,9 @@ pub struct PickerCards {
     pub cards: Vec<Option<(u8, image::RgbaImage)>>,
     /// The White Card sets' four cards, by set number.
     pub white_cards: Vec<[u16; 4]>,
+    /// The cart's Transformation Archives ([`Assets::archives`]), for a
+    /// folder that holds one.
+    pub archives: Vec<Archive>,
 }
 
 /// Every Noise form's portrait (0 none ... 11 Rogue; the same forms in
@@ -950,8 +953,7 @@ impl HudArt {
 const NUM_NOISE_FORM_PICTURES: usize = 12;
 
 /// [`PickerCards`] from an SF3 cart. Builds the whole [`Assets`] once and
-/// keeps only that (which also loads [`archive_table`]). None for a cart
-/// that isn't a supported SF3 one.
+/// keeps only that. None for a cart that isn't a supported SF3 one.
 pub fn picker_cards(rom: &[u8]) -> Option<PickerCards> {
     let offsets: &'static Offsets = match rom.get(0x0c..0x10)? {
         b"CRRE" => &CRRE_00,
@@ -973,6 +975,7 @@ pub fn picker_cards_from(assets: &Assets) -> PickerCards {
     PickerCards {
         cards,
         white_cards: assets.white_cards.clone(),
+        archives: assets.archives.clone(),
     }
 }
 
@@ -1408,15 +1411,44 @@ pub(crate) fn test_cart_keys() -> Option<&'static CheckKeys> {
     load_check_keys(&rom).then(|| CHECK_KEYS.get()).flatten()
 }
 
-/// The archives of the first cart read: the table is the same in all
-/// four carts, and the save's folder view needs it without a cart at hand
-/// ([`archive_table`]).
-static ARCHIVE_TABLE: std::sync::OnceLock<Vec<Archive>> = std::sync::OnceLock::new();
+/// The Transformation Archives in the folder table's entry 1 (`folders`,
+/// [`FOLDERS_ENTRY`]), named from the folder names (`names`,
+/// [`FOLDER_NAMES_BLOCK`]).
+fn archives_of(folders: &[u8], names: &[String]) -> Vec<Archive> {
+    folders
+        .chunks_exact(FOLDER_RECORD)
+        .enumerate()
+        .skip(FIRST_ARCHIVE_ENTRY)
+        .take(NUM_ARCHIVES)
+        .map(|(entry, r)| Archive {
+            id: 0x3000 + entry as u16,
+            name: names.get(entry).map(|n| n.trim().to_string()).unwrap_or_default(),
+            cards: std::array::from_fn(|i| u16::from_le_bytes([r[2 * i], r[2 * i + 1]])),
+            noise: r[0x3c],
+        })
+        .collect()
+}
 
-/// The Transformation Archives as read from a cart (any; the four hold
-/// the same table), empty until one is read.
-pub fn archive_table() -> &'static [Archive] {
-    ARCHIVE_TABLE.get().map_or(&[], Vec::as_slice)
+/// The Transformation Archives of an SF3 cart (the one a match runs, its
+/// Mod and Patches in), read without building its [`Assets`]: the same
+/// table [`Assets::archives`] gives for it, names as the cart spells them.
+/// None for a cart that isn't a supported SF3 one.
+pub fn archives_from_rom(rom: &[u8]) -> Option<Vec<Archive>> {
+    let offsets: &'static Offsets = match rom.get(0x0c..0x10)? {
+        b"CRRE" => &CRRE_00,
+        b"CRBE" => &CRBE_00,
+        b"CRRJ" => &CRRJ_01,
+        b"CRBJ" => &CRBJ_01,
+        _ => return None,
+    };
+    let cart = nds::Cart::new(rom.to_vec());
+    let folders = archive_entry(cart.file(offsets.infotbl), FOLDERS_ENTRY).unwrap_or_default();
+    let names: Vec<String> = message_table(cart.file(offsets.names.0), FOLDER_NAMES_BLOCK)
+        .unwrap_or_default()
+        .iter()
+        .map(|m| if offsets.japanese { decode_japanese(m) } else { decode(m) })
+        .collect();
+    Some(archives_of(&folders, &names))
 }
 
 pub struct Assets {
@@ -1708,21 +1740,7 @@ impl Assets {
             .collect();
 
         let folder_names = text((offsets.names.0, FOLDER_NAMES_BLOCK));
-        let archives = infotbl(FOLDERS_ENTRY)
-            .chunks_exact(FOLDER_RECORD)
-            .enumerate()
-            .skip(FIRST_ARCHIVE_ENTRY)
-            .take(NUM_ARCHIVES)
-            .map(|(entry, r)| Archive {
-                id: 0x3000 + entry as u16,
-                name: folder_names.get(entry).map(|n| n.trim().to_string()).unwrap_or_default(),
-                cards: std::array::from_fn(|i| u16_at(r, 2 * i)),
-                noise: r[0x3c],
-            })
-            .collect::<Vec<_>>();
-        if archives.len() == NUM_ARCHIVES {
-            let _ = ARCHIVE_TABLE.set(archives.clone());
-        }
+        let archives = archives_of(&infotbl(FOLDERS_ENTRY), &folder_names);
 
         let (fieldobj, none, libra) = offsets.portraits;
         let (subscreen, cards_entry, symbols_entry) = offsets.noise_art;
@@ -2504,6 +2522,7 @@ mod tests {
             let with_art = cards.cards.iter().flatten().count();
             assert_eq!(cards.cards[1].as_ref().unwrap().1.dimensions(), CARD_PICTURE_SIZE);
             assert!(cards.white_cards.len() > 1);
+            assert_eq!(cards.archives.len(), NUM_ARCHIVES, "{var}");
             eprintln!("{var}: {with_art} cards with art of {}", cards.cards.len());
         }
     }
@@ -2673,6 +2692,29 @@ mod tests {
                 assert_eq!(picture.map(|p| p.dimensions()), Some(CARD_PICTURE_SIZE), "server {server} card {id:#x}");
             }
         }
+    }
+
+    /// [`archives_from_rom`] reads the same table [`Assets::archives`]
+    /// does, from each cart set in `SF3_ROM`, `SF3_ROM_BA_US`,
+    /// `SF3_ROM_RJ_JP` and `SF3_ROM_BA_JP`.
+    #[test]
+    #[ignore = "needs SF3_ROM (and the other carts' variables to check them too)"]
+    fn archives_from_rom_match_the_assets() {
+        for var in ["SF3_ROM", "SF3_ROM_BA_US", "SF3_ROM_RJ_JP", "SF3_ROM_BA_JP"] {
+            let Ok(path) = std::env::var(var) else { continue };
+            let rom = std::fs::read(path).unwrap();
+            let from_rom = archives_from_rom(&rom).unwrap();
+            let offsets: &'static Offsets = match &rom[0x0c..0x10] {
+                b"CRRE" => &CRRE_00,
+                b"CRBE" => &CRBE_00,
+                b"CRRJ" => &CRRJ_01,
+                _ => &CRBJ_01,
+            };
+            let assets = Assets::new(offsets, rom);
+            assert_eq!(from_rom.len(), NUM_ARCHIVES, "{var}");
+            assert_eq!(format!("{from_rom:?}"), format!("{:?}", assets.archives()), "{var}");
+        }
+        assert!(archives_from_rom(&[0u8; 0x200]).is_none(), "not an SF3 cart");
     }
 
     /// Against real JP carts in `SF3_ROM_RJ_JP` and `SF3_ROM_BA_JP`; the

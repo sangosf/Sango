@@ -522,7 +522,7 @@ impl State {
     /// The shown folder's tag pair, as the staged toggles hold it.
     fn shown_folder_tags(&self, loaded: Option<&OpenSave>) -> Vec<usize> {
         loaded
-            .and_then(|l| l.save.view_chips())
+            .and_then(|l| l.save.view_chips(l.assets.as_ref()))
             .and_then(|v| v.tag_chip_indexes(crate::dataview::save::shown_folder(&*v, self.folder)))
             .flatten()
             .map(|[a, b]| vec![a, b])

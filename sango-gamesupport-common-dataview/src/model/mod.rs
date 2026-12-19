@@ -43,11 +43,15 @@ impl SaveModel {
     }
 }
 
-/// Probe every section's writable view once. Constructing a mutable view
-/// has no side effects, so this is a pure capability check.
-pub fn probe_editability(save: &mut (dyn crate::save::Save + Send + Sync)) -> Editability {
+/// Probe every section's writable view once, against the ROM assets the
+/// save is shown with. Constructing a mutable view has no side effects,
+/// so this is a pure capability check.
+pub fn probe_editability(
+    save: &mut (dyn crate::save::Save + Send + Sync),
+    assets: &dyn crate::rom::Assets,
+) -> Editability {
     Editability {
-        folder: save.view_chips_mut().is_some(),
+        folder: save.view_chips_mut(assets).is_some(),
     }
 }
 
@@ -87,13 +91,14 @@ pub fn prepare_with_assets(
 /// Convert the concrete prepared envelope into the editor's mutable model.
 pub fn from_prepared(prepared: sango_gamesupport::PreparedSave) -> SaveModel {
     let mut save = crate::unwrap_save(prepared.save);
-    let editability = probe_editability(&mut *save);
+    let assets = crate::unwrap_assets(prepared.assets);
+    let editability = probe_editability(&mut *save, &*assets);
     SaveModel {
         game: prepared.game,
         save_path: prepared.save_path,
         save,
         editability,
-        assets: crate::unwrap_assets(prepared.assets),
+        assets,
     }
 }
 

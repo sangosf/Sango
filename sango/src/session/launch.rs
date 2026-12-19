@@ -278,7 +278,7 @@ pub async fn spawn_pvp(
         blind_setup: pre_match.terms.local_settings.blind_setup,
         remote_hidden: pre_match.terms.remote_settings.spectators.hidden,
     };
-    let spectate = match spectate_config(&config, &pre_match, local_game) {
+    let spectate = match spectate_config(&config, &pre_match, local_game, [&prepared.local.rom, &prepared.remote.rom]) {
         Some(sc) => {
             let (streamer, status) = sango_spectate::Streamer::new(&tokio::runtime::Handle::current(), sc);
             spectate_info.status = Some(status);
@@ -325,11 +325,13 @@ pub async fn spawn_pvp(
 /// upload every match (the server keeps one copy, and either keeps it
 /// going for viewers when the other drops). Listed unless either player
 /// said "don't allow spectators"; each player's presets and password hash
-/// come from their own Settings.
+/// come from their own Settings. `roms` are the ones the match runs
+/// (local, remote), each with that player's Mod and Patches.
 fn spectate_config(
     config: &config::Config,
     pre_match: &crate::netplay::PreMatchData,
     local_game: &'static sango_gamesupport::Game,
+    roms: [&[u8]; 2],
 ) -> Option<sango_spectate::Config> {
     use sango_net_protocol::control::{PasswordHash, Settings, SpectatorPreset, DS_FIRMWARE_COLOR_COUNT};
     use sango_spectate::proto;
@@ -345,7 +347,7 @@ fn spectate_config(
     } as i32;
     // Local first; the streamer seats players and passwords by the
     // player index the session hands it with the header.
-    let player = |s: &Settings, save: &[u8]| {
+    let player = |s: &Settings, save: &[u8], rom: &[u8]| {
         let own_mods = s.game_info.as_ref().map(mod_entries).unwrap_or_default();
         let gi = s.game_info.as_ref();
         let game = gi.and_then(|gi| sango_library::game::find_by_family_and_variant(&gi.family_and_variant.0, gi.family_and_variant.1));
@@ -374,7 +376,7 @@ fn spectate_config(
                 .unwrap_or_default(),
             // The save's own, never the battle's: a Noise Change would
             // tell more than the list should.
-            noise_form: gi.and_then(|gi| sango_library::game::spectate_noise_form(&gi.family_and_variant.0, save)),
+            noise_form: gi.and_then(|gi| sango_library::game::spectate_noise_form(&gi.family_and_variant.0, save, rom)),
             mods: own_mods,
             firmware_color: s.firmware_color.filter(|&index| index < DS_FIRMWARE_COLOR_COUNT).map(u32::from),
         }
@@ -402,8 +404,8 @@ fn spectate_config(
             // The variant number, as the replay metadata records it.
             version: game_info.family_and_variant.1.to_string(),
             players: vec![
-                player(local, &terms.local_save_data),
-                player(remote, &terms.remote_save_data),
+                player(local, &terms.local_save_data, roms[0]),
+                player(remote, &terms.remote_save_data, roms[1]),
             ],
             mods,
             sim_version: local_game.pvp.sim_version(),

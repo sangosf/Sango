@@ -36,6 +36,45 @@ fn lead_cards_of_real_saves() {
     }
 }
 
+/// The archive a folder holds, its Noise form, the cards the folder view
+/// shows and the card the save picker leads with all come from the table
+/// passed in (the cart in use, a Mod's included), not one for the run.
+#[test]
+fn archives_come_from_the_table_passed() {
+    use sango_gamesupport_common_dataview::save::ChipsView as _;
+    let archive = |cards: [u16; 30], noise| rom::Archive {
+        id: rom::FIRST_ARCHIVE_ID,
+        name: String::new(),
+        cards,
+        noise,
+    };
+    let clean = vec![archive([0x011; 30], 3)];
+    let modded = vec![archive([0x022; 30], 7)];
+    let mut data = vec![0u8; DATA_SIZE];
+    put_u16(&mut data, CARD_LIST, 0xffff);
+    let mut save = Save::new(&flash_with(&data)).unwrap();
+    for slot in 0..FOLDER_SIZE {
+        save.set_folder_card(1, slot, 0x033);
+    }
+    save.set_equipped_folder(1);
+    save.set_folder_archive(1, rom::FIRST_ARCHIVE_ID);
+
+    assert_eq!(save.folder_archive_loaded(1, &clean).map(|a| a.cards[0]), Some(0x011));
+    assert_eq!(save.folder_archive_loaded(1, &modded).map(|a| a.cards[0]), Some(0x022));
+    assert!(save.folder_archive_loaded(1, &[]).is_none(), "no cart: no archive");
+    assert_eq!(save.archive_noise(&clean), Some(3));
+    assert_eq!(save.archive_noise(&modded), Some(7));
+    assert_eq!(save.archive_noise(&[]), None);
+
+    let cards = |archives| rom::PickerCards { cards: vec![], white_cards: vec![], archives };
+    assert_eq!(Save::lead_card(save.data(), &cards(clean.clone())), Some(0x011));
+    assert_eq!(Save::lead_card(save.data(), &cards(modded.clone())), Some(0x022));
+    assert_eq!(Save::lead_card(save.data(), &cards(vec![])), Some(0x033), "no archive: the folder's own");
+
+    assert_eq!(ChipsView { save: &save, archives: &modded }.chip(1, 0).map(|c| c.id), Some(0x022));
+    assert_eq!(ChipsView { save: &save, archives: &[] }.chip(1, 0).map(|c| c.id), Some(0x033));
+}
+
 #[test]
 fn text_chars_round_trip() {
     for ch in "Az09!~ ¥éÿŒœ".chars() {
@@ -281,7 +320,7 @@ fn attack_bonuses_on_real_saves() {
     assert_eq!(shown(&save, 0x030), (120, 20), "Heat Upper 1: Fire");
     assert_eq!(shown(&save, 0x150), (70, 20), "Gemini Spark: Elec, sword and break");
     assert_eq!(shown(&save, MURAMASA).1, 0);
-    let view = ChipsView { save: &save };
+    let view = ChipsView { save: &save, archives: &[] };
     assert_eq!(save::ChipsView::attack_bonus(&view, &cart, 3, 0x013), 20);
     assert_eq!(save::ChipsView::attack_bonus(&view, &cart, FIRST_BROTHER_FOLDER, 0x013), 0, "Brothers: none");
 
@@ -449,7 +488,7 @@ fn removing_a_card_empties_the_last_slot() {
     for slot in 0..FOLDER_SIZE {
         save.set_folder_card(0, slot, 1 + slot as u16);
     }
-    let mut chips = save.view_chips_mut().unwrap();
+    let mut chips = save.view_chips_mut(&sango_gamesupport_common_dataview::rom::EmptyAssets).unwrap();
     assert!(chips.clear_chip(0, FOLDER_SIZE - 1));
     assert!(chips.chip(0, FOLDER_SIZE - 1).is_none());
     assert_eq!(chips.chip(0, FOLDER_SIZE - 2).unwrap().id, FOLDER_SIZE - 1);
@@ -468,7 +507,7 @@ fn default_and_tag_cards_read_and_write_their_bytes() {
     data[FOLDERS + 2 * FOLDER_STRIDE + FOLDER_DEFAULT] = 30;
     let mut save = Save::new(&flash_with(&data)).unwrap();
 
-    let chips = save.view_chips().unwrap();
+    let chips = save.view_chips(&sango_gamesupport_common_dataview::rom::EmptyAssets).unwrap();
     assert_eq!(chips.regular_chip_index(1), Some(Some(0x18)));
     assert_eq!(chips.regular_chip_index(0), Some(None));
     assert_eq!(chips.regular_chip_index(2), Some(None), "past the folder: none");
@@ -476,7 +515,7 @@ fn default_and_tag_cards_read_and_write_their_bytes() {
     drop(chips);
 
     save.set_profile_noise(0, GEMINI_NOISE);
-    let mut chips = save.view_chips_mut().unwrap();
+    let mut chips = save.view_chips_mut(&sango_gamesupport_common_dataview::rom::EmptyAssets).unwrap();
     assert_eq!(chips.tag_chip_indexes(1), Some(Some([3, 7])));
     assert_eq!(chips.tag_chip_indexes(0), Some(None), "one tag card isn't a pair");
 
@@ -499,11 +538,11 @@ fn emptying_a_tag_cards_slot_drops_the_pair_even_when_hidden() {
     put_u16(&mut data, CARD_LIST, 0xffff);
     data[FOLDERS + FOLDER_TAGS..][..2].copy_from_slice(&[3, 7]);
     let mut save = Save::new(&flash_with(&data)).unwrap();
-    let mut chips = save.view_chips_mut().unwrap();
+    let mut chips = save.view_chips_mut(&sango_gamesupport_common_dataview::rom::EmptyAssets).unwrap();
     assert!(chips.clear_chip(0, 5));
     drop(chips);
     assert_eq!(save.folder_tags(0), Some([3, 7]), "another slot: kept");
-    let mut chips = save.view_chips_mut().unwrap();
+    let mut chips = save.view_chips_mut(&sango_gamesupport_common_dataview::rom::EmptyAssets).unwrap();
     assert!(chips.clear_chip(0, 7));
     drop(chips);
     assert_eq!(save.folder_tags(0), None);
@@ -525,7 +564,7 @@ fn folder_names_round_trip() {
 fn brother_folders_are_the_profiles_cards() {
     let mut save = Save::new(&flash_with(&vec![0u8; DATA_SIZE])).unwrap();
     let brother = FIRST_BROTHER_FOLDER + 2;
-    let mut view = ChipsView { save: &mut save };
+    let mut view = ChipsView { save: &mut save, archives: &[] };
     assert_eq!(save::ChipsView::regular_chip_index(&view, brother), None, "no default card");
     assert_eq!(save::ChipsView::tag_chip_indexes(&view, brother), None, "no tag cards");
     let card = save::Chip { id: 0x123 };
@@ -1122,7 +1161,7 @@ fn box_counts_leave_out_the_folders() {
     save.set_folder_card(1, 1, 2);
     // A Brother's folder isn't the player's: its copies stay in the box.
     save.set_folder_card(FIRST_BROTHER_FOLDER, 0, 1);
-    let counts = ChipsView { save: &save }.box_counts();
+    let counts = ChipsView { save: &save, archives: &[] }.box_counts();
     assert_eq!(counts[1], 1);
     assert_eq!(counts[2], 0, "never below none");
 }
@@ -1138,7 +1177,7 @@ fn arranging_the_box_lists_it_in_the_order_given() {
     }
     save.set_card_count(5, 1);
     save.set_folder_card(0, 0, 5);
-    ChipsView { save: &mut save }.arrange_box(&[4, 1, 5, 3, 2]);
+    ChipsView { save: &mut save, archives: &[] }.arrange_box(&[4, 1, 5, 3, 2]);
 
     let order = |save: &Save, card: usize| u16_at(&save.data, CARD_LIST_ENTRIES + card * 4 + 2);
     let mut box_cards = vec![1, 2, 3, 4];

@@ -65,7 +65,7 @@ impl GameSaveEditor for Ui {
         if abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some() {
             tabs.push(Tab::Overview);
         }
-        tabs.extend(sv::standard_tabs(loaded.save.as_ref()));
+        tabs.extend(sv::standard_tabs(loaded.save.as_ref(), loaded.assets.as_ref()));
         if abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some() {
             tabs.push(Tab::Abilities);
             tabs.push(Tab::NoiseCards);

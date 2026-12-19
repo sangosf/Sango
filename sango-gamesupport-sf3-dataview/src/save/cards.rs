@@ -155,26 +155,26 @@ impl Save {
     }
 
     /// The Transformation Archive the folder holds, if its entry names one
-    /// of the 30 (needs a cart read once, [`rom::archive_table`]).
-    pub fn folder_archive_loaded(&self, folder: usize) -> Option<&'static rom::Archive> {
-        Self::archive_on(&self.data, folder)
+    /// of `archives` (the cart's in use, [`rom::Assets::archives`]).
+    pub fn folder_archive_loaded<'a>(&self, folder: usize, archives: &'a [rom::Archive]) -> Option<&'a rom::Archive> {
+        Self::archive_on(&self.data, folder, archives)
     }
 
     /// The Transformation Archive folder `folder` holds in the file `data`,
-    /// if its entry names one of the 30.
-    fn archive_on(data: &[u8], folder: usize) -> Option<&'static rom::Archive> {
+    /// if its entry names one of `archives`.
+    fn archive_on<'a>(data: &[u8], folder: usize, archives: &'a [rom::Archive]) -> Option<&'a rom::Archive> {
         if folder >= NUM_ARCHIVE_FOLDERS {
             return None;
         }
         let id = u16_at(data, folder_flag_at(folder));
-        rom::archive_table().iter().find(|a| a.id == id)
+        archives.iter().find(|a| a.id == id)
     }
 
-    /// The Noise form the equipped folder's Transformation Archive gives
-    /// Mega Man in battle, over his own (`func_0202cd54`); `None` without
-    /// one.
-    pub fn archive_noise(&self) -> Option<u8> {
-        self.folder_archive_loaded(self.equipped_folder()).map(|a| a.noise).filter(|&n| n != 0)
+    /// The Noise form the equipped folder's Transformation Archive (one of
+    /// `archives`, the cart's in use) gives Mega Man in battle, over his
+    /// own (`func_0202cd54`); `None` without one.
+    pub fn archive_noise(&self, archives: &[rom::Archive]) -> Option<u8> {
+        self.folder_archive_loaded(self.equipped_folder(), archives).map(|a| a.noise).filter(|&n| n != 0)
     }
 
     /// Put archive `id` on the folder, or take it off with 0. Any of the
@@ -204,7 +204,8 @@ impl Save {
 
     /// The card a file (`data`, its `gSaveData`) leads with in the save
     /// picker: the one with the most copies in the equipped folder (a
-    /// Transformation Archive's cards when it holds one), Mega Man's own
+    /// Transformation Archive's cards, as `cards`' cart has them, when it
+    /// holds one), Mega Man's own
     /// White Cards counted in while they're switched on. A tie goes to
     /// the first such card whose element is one Mega Man's Noise form
     /// powers up (Libra Fire and Aqua, Corvus, Taurus Fire, Cancer,
@@ -213,7 +214,7 @@ impl Save {
     /// folder.
     pub fn lead_card(data: &[u8], cards: &rom::PickerCards) -> Option<u16> {
         let folder = equipped_folder_of(*data.get(EQUIPPED_FOLDER)?);
-        let archive = Self::archive_on(data, folder);
+        let archive = Self::archive_on(data, folder, &cards.archives);
         let mut ids: Vec<u16> = match archive {
             Some(archive) => archive.cards.to_vec(),
             None => (0..FOLDER_SIZE)

@@ -424,7 +424,7 @@ fn profile_panel<'a>(
                 save,
                 Some(cart),
                 0,
-                brothers::shown_noise_text(lang, save, 0, TEXT_BODY, false),
+                brothers::shown_noise_text(lang, save, Some(cart), 0, TEXT_BODY, false),
             );
             column![shown, noise_row(noise), version_row()]
                 .spacing(4)
@@ -636,7 +636,7 @@ fn profile_panel<'a>(
                 brothers::art(
                     Some(cart),
                     Art::Portrait,
-                    if editing { save.profile_noise(0) } else { brothers::shown_noise(save, 0) },
+                    if editing { save.profile_noise(0) } else { brothers::shown_noise(save, Some(cart), 0) },
                     brothers::portrait_times(),
                 ),
                 lines,
@@ -1531,7 +1531,7 @@ fn folder_panel<'a>(
     }
     let name = text(folders::name(lang, save, folder)).size(TEXT_CAPTION);
     // A Transformation Archive folder's name is red, as on the Folder tab.
-    let name: Element<'a, Action> = match folders::name_color(save, folder) {
+    let name: Element<'a, Action> = match folders::name_color(save, Some(cart), folder) {
         Some(color) => name.style(move |theme: &iced::Theme| iced::widget::text::Style { color: Some(color(theme)) }).into(),
         None => name.style(muted_text_style).into(),
     };

@@ -127,13 +127,13 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
     /// Regular or a Tag chip).
     fn slot_may(save: &SaveModel, folder_idx: usize, slot: usize, rule: fn(&dyn crate::rom::Chip) -> bool) -> bool {
         save.save
-            .view_chips()
+            .view_chips(&*save.assets)
             .and_then(|v| v.chip(folder_idx, slot))
             .and_then(|c| save.assets.chip(c.id))
             .is_some_and(|c| rule(c.as_ref()))
     }
 
-    let folder_idx = match save.save.view_chips() {
+    let folder_idx = match save.save.view_chips(&*save.assets) {
         Some(v) => crate::save::shown_folder(&*v, folder),
         None => return,
     };
@@ -148,7 +148,7 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
             // Clearing is free.
             let current = save
                 .save
-                .view_chips()
+                .view_chips(&*save.assets)
                 .and_then(|v| v.regular_chip_index(folder_idx))
                 .flatten();
             if current != Some(*slot) {
@@ -174,7 +174,7 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
         _ => {}
     }
 
-    let Some(mut chips) = save.save.view_chips_mut() else {
+    let Some(mut chips) = save.save.view_chips_mut(&*save.assets) else {
         return;
     };
     let folder_size = chips.folder_size();

@@ -140,7 +140,8 @@ impl<G: GameSaveEditor + 'static> sango_gamesupport::SaveEditor for SaveEditorSh
                 None
             }
             Some(Outcome::Commit { box_order }) => {
-                if let (Some(order), Some(mut chips_view)) = (box_order, open.save.view_chips_mut()) {
+                let model = &mut open.model;
+                if let (Some(order), Some(mut chips_view)) = (box_order, model.save.view_chips_mut(&*model.assets)) {
                     chips_view.arrange_box(&order);
                 }
                 // Every staged edit already kept its derived caches in
@@ -191,7 +192,7 @@ impl<G: GameSaveEditor + 'static> sango_gamesupport::SaveEditor for SaveEditorSh
         // the save and what it can edit change.
         let open = loaded::open_mut(&mut *data.payload);
         let mut save = crate::dataview::unwrap_save(save);
-        open.model.editability = crate::model::probe_editability(&mut *save);
+        open.model.editability = crate::model::probe_editability(&mut *save, &*open.model.assets);
         open.model.save = save;
         true
     }

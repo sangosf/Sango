@@ -739,7 +739,13 @@ fn card<'a>(
         (1.., BrotherSlot::Server(server)) if editing => card_server_input(lang, cart, save, profile, server),
         (1.., BrotherSlot::Server(server)) => caption(server_level_label(lang, cart, server)),
         _ if editing => archive_override_tip(lang, save, cart, profile, card_noise_input(lang, save, profile)),
-        _ => archive_override_tip(lang, save, cart, profile, shown_noise_text(lang, save, profile, TEXT_CAPTION, true)),
+        _ => archive_override_tip(
+            lang,
+            save,
+            cart,
+            profile,
+            shown_noise_text(lang, save, cart, profile, TEXT_CAPTION, true),
+        ),
     };
     layers = layers.push(container(top_right).align_right(Fill));
     // The version icon and pen, bottom right. On a switched-off card they
@@ -803,8 +809,8 @@ pub(crate) fn wash<'a>() -> Element<'a, Action> {
 /// The Noise form a profile's pictures show: for Mega Man, the equipped
 /// folder's Transformation Archive's when it has one (the form he fights
 /// in), else the saved one. The pickers keep the saved one.
-pub(crate) fn shown_noise(save: &Save, profile: usize) -> u8 {
-    match (profile, save.archive_noise()) {
+pub(crate) fn shown_noise(save: &Save, cart: Option<&rom::Assets>, profile: usize) -> u8 {
+    match (profile, save.archive_noise(crate::folders::archives(cart))) {
         (0, Some(noise)) => noise,
         _ => save.profile_noise(profile),
     }
@@ -812,9 +818,16 @@ pub(crate) fn shown_noise(save: &Save, profile: usize) -> u8 {
 
 /// A profile's Noise form as text in view mode, in the Transformation
 /// Archive red while an archive's form stands in for Mega Man's.
-pub(crate) fn shown_noise_text<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize, size: f32, muted: bool) -> iced::widget::Text<'a> {
-    let label = text(noise_label(lang, shown_noise(save, profile))).size(size);
-    if profile == 0 && save.archive_noise().is_some() {
+pub(crate) fn shown_noise_text<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    cart: Option<&rom::Assets>,
+    profile: usize,
+    size: f32,
+    muted: bool,
+) -> iced::widget::Text<'a> {
+    let label = text(noise_label(lang, shown_noise(save, cart, profile))).size(size);
+    if profile == 0 && save.archive_noise(crate::folders::archives(cart)).is_some() {
         label.style(|theme: &iced::Theme| iced::widget::text::Style {
             color: Some(crate::folders::transformation_archive_color(theme)),
         })
@@ -835,7 +848,7 @@ pub(crate) fn archive_override_tip<'a>(
     profile: usize,
     content: impl Into<Element<'a, Action>>,
 ) -> Element<'a, Action> {
-    let archive = (profile == 0 && save.archive_noise().is_some())
+    let archive = (profile == 0 && save.archive_noise(crate::folders::archives(cart)).is_some())
         .then(|| crate::folders::archive_name(save, cart, save.equipped_folder()))
         .flatten();
     let Some(archive) = archive else {
@@ -1008,7 +1021,12 @@ fn mega_man_card<'a>(
         editing,
         Some(save.profile_version(0)),
         // Editing, his own form, as the picker has it.
-        vec![art(cart, Art::Portrait, if editing { save.profile_noise(0) } else { shown_noise(save, 0) }, portrait_times())],
+        vec![art(
+            cart,
+            Art::Portrait,
+            if editing { save.profile_noise(0) } else { shown_noise(save, cart, 0) },
+            portrait_times(),
+        )],
         vec![
             caption_with_signs(
                 t!(lang, "brother-player"),

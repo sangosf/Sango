@@ -221,7 +221,7 @@ pub fn render_folder_read_only_edit<'a>(
     );
     let count = loaded
         .save
-        .view_chips()
+        .view_chips(loaded.assets.as_ref())
         .map(|v| {
             let size = v.folder_size();
             let filled = (0..size).filter(|&i| v.chip(folder_idx, i).is_some()).count();
@@ -262,7 +262,7 @@ fn view_card_rows<M: 'static>(
     tail_room: bool,
 ) -> Option<(sweeten::widget::Column<'static, M>, usize, usize)> {
     let grouped = opts.folder_grouped;
-    let chips_view = loaded.save.view_chips()?;
+    let chips_view = loaded.save.view_chips(loaded.assets.as_ref())?;
     let assets = loaded.assets.as_ref();
     let folder_idx = crate::dataview::save::shown_folder(&*chips_view, opts.folder);
     let limits = crate::dataview::build::folder_limits(loaded.save.as_ref(), assets, folder_idx);
@@ -449,7 +449,7 @@ pub fn icon_strip<'a, M: 'a>(
     folder: Option<usize>,
     extra: Vec<StripItem>,
 ) -> Option<Element<'a, M>> {
-    let view = loaded.save.view_chips()?;
+    let view = loaded.save.view_chips(loaded.assets.as_ref())?;
     let assets = loaded.assets.as_ref();
     let folder_idx = crate::dataview::save::shown_folder(&*view, folder);
     let regular = view.regular_chip_index(folder_idx).flatten();
@@ -678,7 +678,7 @@ pub fn render_folder_edit<'a>(
     let Some(edit) = state.editing.as_ref() else {
         return placeholder(t!(lang, "save-empty"));
     };
-    let Some(chips_view) = loaded.save.view_chips() else {
+    let Some(chips_view) = loaded.save.view_chips(loaded.assets.as_ref()) else {
         return placeholder(t!(lang, "save-empty"));
     };
     let folder_idx = crate::dataview::save::shown_folder(&*chips_view, state.folder);
@@ -1368,7 +1368,7 @@ pub(super) fn folder_order(
     sort: LibrarySort,
     descending: bool,
 ) -> Vec<usize> {
-    let Some(chips_view) = loaded.save.view_chips() else {
+    let Some(chips_view) = loaded.save.view_chips(loaded.assets.as_ref()) else {
         return Vec::new();
     };
     let folder_idx = crate::dataview::save::shown_folder(&*chips_view, folder);
@@ -1399,7 +1399,7 @@ fn sorted_library_entries(
     descending: bool,
 ) -> Vec<(usize, String)> {
     let assets = loaded.assets.as_ref();
-    let box_counts = match (sort, loaded.save.view_chips()) {
+    let box_counts = match (sort, loaded.save.view_chips(loaded.assets.as_ref())) {
         (LibrarySort::Number, Some(chips_view)) => chips_view.box_counts(),
         _ => Vec::new(),
     };
@@ -2039,7 +2039,7 @@ fn attack_bonus(loaded: &OpenSave, folder: Option<usize>, id: usize) -> u32 {
     };
     loaded
         .save
-        .view_chips()
+        .view_chips(loaded.assets.as_ref())
         .map_or(0, |view| view.attack_bonus(loaded.assets.as_ref(), folder, id))
 }
 
@@ -2101,7 +2101,7 @@ struct ClipboardRow {
 /// HTML clipboard representations.
 fn clipboard_rows(loaded: &OpenSave, opts: RenderOpts) -> Option<Vec<ClipboardRow>> {
     let assets = loaded.assets.as_ref();
-    let chips_view = loaded.save.view_chips()?;
+    let chips_view = loaded.save.view_chips(loaded.assets.as_ref())?;
     let folder_idx = crate::dataview::save::shown_folder(&*chips_view, opts.folder);
     let grouped = opts.folder_grouped;
     let rows = folder_items(&*chips_view, folder_idx, grouped)
@@ -2492,7 +2492,10 @@ fn extra_edit_row<'a>(loaded: &'a OpenSave, extra: FolderExtra, row_idx: usize, 
     };
     let mut inner = row![named, mark_cell].spacing(8).align_y(Alignment::Center);
     // The tag toggle's room only where the folder cards have one.
-    let tag_supported = loaded.save.view_chips().is_some_and(|v| v.tag_chip_indexes(folder).is_some());
+    let tag_supported = loaded
+        .save
+        .view_chips(loaded.assets.as_ref())
+        .is_some_and(|v| v.tag_chip_indexes(folder).is_some());
     if tag_supported {
         inner = inner.push(toggle_room("TAG"));
     }

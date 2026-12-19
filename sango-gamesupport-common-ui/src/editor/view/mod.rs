@@ -623,11 +623,11 @@ pub fn available_tabs(loaded: &OpenSave, _streamer_mode: bool) -> Vec<Tab> {
 }
 
 /// The standard section tabs, in display order, for whichever of the
-/// shared views `save` hands out — the default
+/// shared views `save` hands out with the ROM's `assets` — the default
 /// [`crate::editor::GameSaveEditor::tabs`].
-pub fn standard_tabs(save: &dyn crate::dataview::save::Save) -> Vec<Tab> {
+pub fn standard_tabs(save: &dyn crate::dataview::save::Save, assets: &dyn crate::dataview::rom::Assets) -> Vec<Tab> {
     let mut tabs = vec![];
-    if save.view_chips().is_some() {
+    if save.view_chips(assets).is_some() {
         tabs.push(Tab::Folder);
     }
     tabs
