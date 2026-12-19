@@ -74,6 +74,7 @@ pub struct Container<
     horizontal_alignment: alignment::Horizontal,
     vertical_alignment: alignment::Vertical,
     clip: bool,
+    round_clip: bool,
     content: Element<'a, Message, Theme, Renderer>,
     class: Theme::Class<'a>,
 }
@@ -100,6 +101,7 @@ where
             horizontal_alignment: alignment::Horizontal::Left,
             vertical_alignment: alignment::Vertical::Top,
             clip: false,
+            round_clip: false,
             class: Theme::default(),
             content,
         }
@@ -206,6 +208,17 @@ where
     /// overflow.
     pub fn clip(mut self, clip: bool) -> Self {
         self.clip = clip;
+        self
+    }
+
+    /// Sango: cuts the contents to the inside of the [`Container`]'s
+    /// rounded border, so square rows or backgrounds running to its
+    /// edges leave its corners round and its border line showing. Their
+    /// quads are cut on the curve; text and pictures to the square
+    /// bounds.
+    pub fn round_clip(mut self) -> Self {
+        self.clip = true;
+        self.round_clip = true;
         self
     }
 
@@ -351,23 +364,40 @@ where
         if let Some(clipped_viewport) = bounds.intersection(viewport) {
             draw_background(renderer, &style, bounds);
 
-            self.content.as_widget().draw(
-                tree,
-                renderer,
-                theme,
-                &renderer::Style {
-                    text_color: style
-                        .text_color
-                        .unwrap_or(renderer_style.text_color),
-                },
-                layout.children().next().unwrap(),
-                cursor,
-                if self.clip {
-                    &clipped_viewport
-                } else {
-                    viewport
-                },
-            );
+            let draw_content = |renderer: &mut Renderer| {
+                self.content.as_widget().draw(
+                    tree,
+                    renderer,
+                    theme,
+                    &renderer::Style {
+                        text_color: style
+                            .text_color
+                            .unwrap_or(renderer_style.text_color),
+                    },
+                    layout.children().next().unwrap(),
+                    cursor,
+                    if self.clip {
+                        &clipped_viewport
+                    } else {
+                        viewport
+                    },
+                );
+            };
+
+            if self.round_clip {
+                // Sango: the inside of the border, its corners rounded
+                // by what is left of the radius.
+                let width = style.border.width.max(0.0);
+                let inside = bounds.shrink(width);
+                let radii: [f32; 4] = style.border.radius.into();
+                crate::graphics::layer::round_next_layer(
+                    inside,
+                    radii.map(|r| (r - width).max(0.0)),
+                );
+                renderer.with_layer(clipped_viewport, draw_content);
+            } else {
+                draw_content(renderer);
+            }
         }
     }
 

@@ -180,6 +180,7 @@ impl ReplaysState {
             .max_height(QUEUE_MAX_H)
             .width(Fill)
             .style(widgets::pane)
+            .round_clip()
             .into(),
         )
     }

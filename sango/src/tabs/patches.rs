@@ -396,6 +396,7 @@ impl PatchesState {
             .width(Length::Fixed(280.0))
             .height(Fill)
             .style(widgets::pane)
+            .round_clip()
             .into()
     }
 

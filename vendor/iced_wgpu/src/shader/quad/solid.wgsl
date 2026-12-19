@@ -95,8 +95,8 @@ fn solid_fs_main(
         ) / 2.0;
         let shadow_alpha = 1.0 - smoothstep(-input.shadow_blur_radius, input.shadow_blur_radius, max(shadow_dist, 0.0));
 
-        return mix(quad_color, input.shadow_color, (1.0 - quad_alpha) * shadow_alpha);
+        return mix(quad_color, input.shadow_color, (1.0 - quad_alpha) * shadow_alpha) * clip_coverage(input.position.xy);
     } else {
-        return quad_color;
+        return quad_color * clip_coverage(input.position.xy);
     }
 }

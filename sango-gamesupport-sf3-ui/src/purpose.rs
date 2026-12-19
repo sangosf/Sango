@@ -546,6 +546,7 @@ fn bonuses_pane<'a>(
         .width(Fill)
         .height(Length::Shrink)
         .style(widgets::pane)
+        .round_clip()
         .into()
 }
 
@@ -670,7 +671,8 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         let places = container(column![header(lang, save, &order), widgets::hover_gaps(list)].push(mugshot))
             .width(Fill)
             .height(Length::Shrink)
-            .style(widgets::pane);
+            .style(widgets::pane)
+            .round_clip();
         let bonuses = bonuses_pane(lang, cart, save, false);
         if size.width >= 2.0 * VIEW_PANE_MIN_WIDTH + style::PANE_GAP {
             row![places, bonuses]
@@ -810,7 +812,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         ])
         .width(Fill)
         .height(Length::Shrink)
-        .style(widgets::pane);
+        .style(widgets::pane)
+        .round_clip();
         // Editing, the bonuses go under the places, keeping the two panes; the
         // gap between them drags, giving the bonuses more room and the places
         // less (they scroll), down to their header and one row.

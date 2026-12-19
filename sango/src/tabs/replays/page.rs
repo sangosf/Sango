@@ -377,7 +377,8 @@ pub(super) fn export_page<'a>(
     let settings_pane = container(scrollable(sango_ui::widgets::scroll_snap(sections)).style(widgets::chunky_scrollable).height(Fill))
         .width(Length::Fixed(SETTINGS_W))
         .height(Fill)
-        .style(widgets::pane);
+        .style(widgets::pane)
+        .round_clip();
 
     // The bottom bar: what the video comes out as, then Render, or the
     // render's progress or outcome in its place.

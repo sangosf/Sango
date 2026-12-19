@@ -771,7 +771,7 @@ impl ReplaysState {
         } else {
             scrollable(sango_ui::widgets::scroll_snap(list)).style(widgets::chunky_scrollable).height(Fill).into()
         };
-        let list_pane = container(left_body).width(Fill).height(Fill).style(widgets::pane);
+        let list_pane = container(left_body).width(Fill).height(Fill).style(widgets::pane).round_clip();
         // The queue is its own pane under the list it was built from, and
         // only exists when something is in it — an empty bar would be a
         // standing reminder of a feature most sessions never touch.

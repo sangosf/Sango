@@ -160,7 +160,11 @@ pub fn render_folder_with<M: 'static>(
     // Rows are flush to the pane edges; the outer scrollable in
     // `view` handles vertical overflow once total content exceeds
     // the available height.
-    container(crate::widgets::hover_gaps(body)).width(Fill).style(crate::widgets::pane).into()
+    container(crate::widgets::hover_gaps(body))
+        .width(Fill)
+        .style(crate::widgets::pane)
+        .round_clip()
+        .into()
 }
 
 /// A folder shown read-only while editing (one showing its

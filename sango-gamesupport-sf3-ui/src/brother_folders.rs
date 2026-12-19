@@ -335,7 +335,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         // the columns' row with no height to share in a scrolling pane.
         widgets::hover_gaps(list.height(Length::Shrink))
     });
-    container(list).width(Fill).style(widgets::pane).into()
+    container(list).width(Fill).style(widgets::pane).round_clip().into()
 }
 
 /// One editor slot: the card with its remove button, or "—", under the

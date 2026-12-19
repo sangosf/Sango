@@ -658,6 +658,7 @@ fn hand_pane<'a>(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16]
         .width(Fill)
         .height(Length::Shrink)
         .style(widgets::pane)
+        .round_clip()
         .into()
 }
 
@@ -698,7 +699,8 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, inverted: 
     let cards = container(column![header, widgets::hover_gaps(list)])
         .width(Fill)
         .height(Length::Shrink)
-        .style(widgets::pane);
+        .style(widgets::pane)
+        .round_clip();
     column![cards, hand].spacing(style::PANE_GAP).width(Fill).into()
 }
 
@@ -813,7 +815,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     ])
     .width(Fill)
     .height(Length::Shrink)
-    .style(widgets::pane);
+    .style(widgets::pane)
+    .round_clip();
     let left = column![slots_pane, hand_pane(lang, cart, &equipped, true)]
         .spacing(style::PANE_GAP)
         .width(Fill)

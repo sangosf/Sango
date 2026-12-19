@@ -363,6 +363,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         .width(Fill)
         .height(Length::Shrink)
         .style(widgets::pane)
+        .round_clip()
         .into()
 }
 

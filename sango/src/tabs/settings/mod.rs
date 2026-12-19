@@ -561,7 +561,8 @@ pub fn view<'a>(
     )
     .width(Fill)
     .height(Fill)
-    .style(widgets::pane);
+    .style(widgets::pane)
+    .round_clip();
     // Section-switch entrance: just this pane glides in,
     // vertically along the direction of travel in the sidebar.
     let body_wrap: Element<'a, Message> = crate::ui::anim::slide_in_opt(

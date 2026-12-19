@@ -265,13 +265,10 @@ pub fn editor_pane<'a>(
     ])
     .width(Fill)
     .height(Fill)
-    // The list stops a corner's radius short of the pane's bottom, so its
-    // square rows don't cover the rounded corners (owner, 2026-12-16).
-    .padding(iced::Padding {
-        bottom: crate::widgets::PANE_RADIUS,
-        ..iced::Padding::ZERO
-    })
+    // The list runs to the pane's bottom, its rows cut to the rounded
+    // corners (owner, 2026-12-16 and 2026-12-19).
     .style(crate::widgets::pane)
+    .round_clip()
     .into()
 }
 

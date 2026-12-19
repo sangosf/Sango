@@ -112,6 +112,7 @@ fn pane<'a>(header: Element<'a, Message>, body: Element<'a, Message>) -> Element
     .width(Fill)
     .height(Fill)
     .style(widgets::pane)
+    .round_clip()
     .into()
 }
 

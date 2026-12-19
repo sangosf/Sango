@@ -364,6 +364,9 @@ impl Renderer {
                     &layer.quads,
                     viewport.projection(),
                     scale_factor,
+                    layer.rounding.map(|(rect, radii)| {
+                        (rect * scale_factor, radii.map(|r| r * scale_factor))
+                    }),
                 );
 
                 prepare_span.finish();

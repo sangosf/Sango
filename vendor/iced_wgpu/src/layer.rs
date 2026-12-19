@@ -18,6 +18,8 @@ pub type Stack = layer::Stack<Layer>;
 #[derive(Debug)]
 pub struct Layer {
     pub bounds: Rectangle,
+    /// Sango: the rounded rectangle this layer's quads are cut to.
+    pub rounding: Option<layer::Rounding>,
     pub quads: quad::Batch,
     pub triangles: triangle::Batch,
     pub primitives: primitive::Batch,
@@ -311,6 +313,14 @@ impl graphics::Layer for Layer {
         self.bounds
     }
 
+    fn rounding(&self) -> Option<layer::Rounding> {
+        self.rounding
+    }
+
+    fn set_rounding(&mut self, rounding: Option<layer::Rounding>) {
+        self.rounding = rounding;
+    }
+
     fn flush(&mut self) {
         self.flush_meshes();
         self.flush_text();
@@ -322,6 +332,7 @@ impl graphics::Layer for Layer {
 
     fn reset(&mut self) {
         self.bounds = Rectangle::INFINITE;
+        self.rounding = None;
 
         self.quads.clear();
         self.triangles.clear();
@@ -393,6 +404,7 @@ impl Default for Layer {
     fn default() -> Self {
         Self {
             bounds: Rectangle::INFINITE,
+            rounding: None,
             quads: quad::Batch::default(),
             triangles: triangle::Batch::default(),
             primitives: primitive::Batch::default(),

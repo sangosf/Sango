@@ -73,6 +73,7 @@ impl State {
         quads: &Batch,
         transformation: Transformation,
         scale: f32,
+        rounding: Option<(Rectangle, [f32; 4])>,
     ) {
         if self.layers.len() <= self.prepare_layer {
             self.layers
@@ -80,7 +81,15 @@ impl State {
         }
 
         let layer = &mut self.layers[self.prepare_layer];
-        layer.prepare(device, encoder, belt, quads, transformation, scale);
+        layer.prepare(
+            device,
+            encoder,
+            belt,
+            quads,
+            transformation,
+            scale,
+            rounding,
+        );
 
         self.prepare_layer += 1;
     }
@@ -208,8 +217,9 @@ impl Layer {
         quads: &Batch,
         transformation: Transformation,
         scale: f32,
+        rounding: Option<(Rectangle, [f32; 4])>,
     ) {
-        self.update(device, encoder, belt, transformation, scale);
+        self.update(device, encoder, belt, transformation, scale, rounding);
 
         if !quads.solids.is_empty() {
             self.solid.prepare(device, encoder, belt, &quads.solids);
@@ -228,8 +238,9 @@ impl Layer {
         belt: &mut wgpu::util::StagingBelt,
         transformation: Transformation,
         scale: f32,
+        rounding: Option<(Rectangle, [f32; 4])>,
     ) {
-        let uniforms = Uniforms::new(transformation, scale);
+        let uniforms = Uniforms::new(transformation, scale, rounding);
         let bytes = bytemuck::bytes_of(&uniforms);
 
         belt.write_buffer(
@@ -339,24 +350,38 @@ struct Uniforms {
     // Uniforms must be aligned to their largest member,
     // this uses a mat4x4<f32> which aligns to 16, so align to that
     _padding: [f32; 3],
+    /// Sango: the rounded rectangle the quads are cut to, in physical
+    /// pixels (x, y, width, height); a width of 0 cuts nothing.
+    clip: [f32; 4],
+    /// Sango: its corner radii (top left, top right, bottom right,
+    /// bottom left).
+    clip_radii: [f32; 4],
 }
 
 impl Uniforms {
-    fn new(transformation: Transformation, scale: f32) -> Uniforms {
+    fn new(
+        transformation: Transformation,
+        scale: f32,
+        rounding: Option<(Rectangle, [f32; 4])>,
+    ) -> Uniforms {
+        let (clip, clip_radii) = match rounding {
+            Some((rect, radii)) if rect.width > 0.0 && rect.height > 0.0 => {
+                ([rect.x, rect.y, rect.width, rect.height], radii)
+            }
+            _ => ([0.0; 4], [0.0; 4]),
+        };
         Self {
             transform: *transformation.as_ref(),
             scale,
             _padding: [0.0; 3],
+            clip,
+            clip_radii,
         }
     }
 }
 
 impl Default for Uniforms {
     fn default() -> Self {
-        Self {
-            transform: *Transformation::IDENTITY.as_ref(),
-            scale: 1.0,
-            _padding: [0.0; 3],
-        }
+        Self::new(Transformation::IDENTITY, 1.0, None)
     }
 }

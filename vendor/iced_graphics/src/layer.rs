@@ -41,6 +41,34 @@ pub trait Layer: Default {
 
     /// Merges a [`Layer`] with the current one.
     fn merge(&mut self, _layer: &mut Self);
+
+    /// Sango: the rounded rectangle the [`Layer`]'s quads are cut to, if
+    /// any: its bounds and corner radii (top left, top right, bottom
+    /// right, bottom left).
+    fn rounding(&self) -> Option<Rounding> {
+        None
+    }
+
+    /// Sango: sets the [`Layer`]'s rounded cut (see [`Layer::rounding`]).
+    fn set_rounding(&mut self, _rounding: Option<Rounding>) {}
+}
+
+/// Sango: a rounded rectangle quads are cut to: bounds and corner radii
+/// (top left, top right, bottom right, bottom left).
+pub type Rounding = (Rectangle, [f32; 4]);
+
+thread_local! {
+    static NEXT_ROUNDING: std::cell::Cell<Option<Rounding>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Sango: the next layer pushed (the next `with_layer`) also cuts its
+/// quads, and those of every layer inside it, to `bounds` with rounded
+/// corners of `radii` (top left, top right, bottom right, bottom left),
+/// so square rows in a rounded frame leave its corners round. Text and
+/// pictures are not cut.
+pub fn round_next_layer(bounds: Rectangle, radii: [f32; 4]) {
+    NEXT_ROUNDING.with(|next| next.set(Some((bounds, radii))));
 }
 
 /// A stack of layers used for drawing.
@@ -83,18 +111,31 @@ impl<T: Layer> Stack<T> {
     /// Pushes a new clipping region in the [`Stack`]; creating a new layer in the
     /// process.
     pub fn push_clip(&mut self, bounds: Rectangle) {
+        // Sango: a layer keeps the rounded cut of the one it is in, unless
+        // it brings its own.
+        let transformation = self.transformation();
+        let rounding = NEXT_ROUNDING
+            .with(std::cell::Cell::take)
+            .map(|(rect, radii)| {
+                let scale = transformation.scale_factor();
+                (rect * transformation, radii.map(|r| r * scale))
+            })
+            .or_else(|| self.layers[self.current].rounding());
+
         self.previous.push(self.current);
 
         self.current = self.active_count;
         self.active_count += 1;
 
-        let bounds = bounds * self.transformation();
+        let bounds = bounds * transformation;
 
         if self.current == self.layers.len() {
             self.layers.push(T::with_bounds(bounds));
         } else {
             self.layers[self.current].resize(bounds);
         }
+
+        self.layers[self.current].set_rounding(rounding);
     }
 
     /// Pops the current clipping region from the [`Stack`] and restores the previous one.
@@ -174,7 +215,10 @@ impl<T: Layer> Stack<T> {
 
                 // Candidate can be merged if primitive sublayers do not overlap with
                 // previous targets and the clipping bounds match
-                if end > target_start || candidate.bounds() != target.bounds() {
+                if end > target_start
+                    || candidate.bounds() != target.bounds()
+                    || candidate.rounding() != target.rounding()
+                {
                     break;
                 }
 
@@ -213,6 +257,7 @@ impl<T: Layer> Stack<T> {
         }
 
         self.layers[0].resize(new_bounds);
+        self.layers[0].set_rounding(None);
         self.current = 0;
         self.active_count = 1;
         self.previous.clear();
