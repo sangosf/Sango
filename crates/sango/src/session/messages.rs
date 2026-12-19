@@ -22,6 +22,10 @@ pub enum Message {
     /// Cursor entered (`true`) / left (`false`) the floating
     /// controls bar. While inside, the bar never auto-hides.
     ControlsHovered(bool),
+    /// A right-click over the session view: off a replay's or live
+    /// match's bar, the bar goes away now rather than after the idle
+    /// timer.
+    RightPressed,
     /// The cursor left a copy button: its tooltip names it again.
     CopiedSeen,
     /// Raw input event from the keyboard or a gamepad. The
@@ -134,12 +138,13 @@ impl State {
         let show_controls = self.controls_hovered
             || self.bar_menu_open
             || overlay_open
-            || replay_paused
             || self.scrub.preview.is_some()
             // Clip tools stay pinned while expanded — marking in/out
             // is a multi-step interaction with idle stretches between.
             || self.scrub.tools_open
-            || self.last_mouse_move.elapsed() < CONTROLS_HIDE_AFTER;
+            // A right-click off the bar sends it away until the cursor
+            // moves again, paused or not.
+            || (!self.controls_dismissed && (replay_paused || self.last_mouse_move.elapsed() < CONTROLS_HIDE_AFTER));
         self.controls_anim.set(show_controls, now);
         effect
     }
@@ -171,6 +176,7 @@ impl State {
         }
         self.session_seq = self.session_seq.wrapping_add(1);
         self.last_mouse_move = std::time::Instant::now();
+        self.controls_dismissed = false;
         self.controls_anim = anim::Transition::new(true);
     }
 
@@ -330,6 +336,12 @@ impl State {
             }
             Message::MouseMoved => {
                 self.last_mouse_move = std::time::Instant::now();
+                self.controls_dismissed = false;
+            }
+            Message::RightPressed => {
+                if !self.controls_hovered && self.active_as::<replay::ReplaySession>().is_some() {
+                    self.controls_dismissed = true;
+                }
             }
             Message::CopiedSeen => {
                 self.copied = None;

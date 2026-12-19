@@ -65,6 +65,7 @@ pub(super) fn finish_session_stack<'a>(
     }
     iced::widget::mouse_area(stacked)
         .on_move(|_| Message::MouseMoved)
+        .on_right_press(Message::RightPressed)
         .into()
 }
 
