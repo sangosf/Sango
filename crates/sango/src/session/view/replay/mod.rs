@@ -33,6 +33,6 @@ use overlays::{
 };
 pub(crate) use pov::POV_SLOT;
 use pov::pov_overlay;
-use screen::POPOVER_LIFT;
+use screen::{LIVE_POPOVER_LIFT, POPOVER_LIFT};
 pub(crate) use screen::{view, LIVE_BAR_REST, REPLAY_BAR_REST};
 use transport::{pov_line, povs, replay_transport};

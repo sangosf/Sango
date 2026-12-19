@@ -65,9 +65,10 @@ pub(super) fn input_display_overlay<'a>(
     };
     let slot_shown = [players[shown_player], players[1 - shown_player]];
     let nicks = [local_nick.to_string(), remote_nick.to_string()];
-    // The default spots sit above the transport bar's resting place, and
-    // ride up with the clip strip.
-    let lift = POPOVER_LIFT + clip_lift(state);
+    // The default spots sit just above the transport bar's resting place
+    // (a live match's is shorter), and ride up with the clip strip.
+    let rest = if state.live.is_some() { LIVE_POPOVER_LIFT } else { POPOVER_LIFT };
+    let lift = rest + clip_lift(state);
 
     Some(
         iced::widget::responsive(move |size| {
