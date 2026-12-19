@@ -1016,8 +1016,9 @@ mod tests {
         let top = vec![melonds::UnpackedBgr666::from_raw(0x44_d1_a2_f3); px];
         let bottom = vec![melonds::UnpackedBgr666::from_raw(0); px];
         let out = super::compose_frame(&top, &bottom, super::Screens::UPPER);
-        assert_eq!(&out[..8], &[0xce, 0x89, 0x44, 0xff, 0xce, 0x89, 0x44, 0xff]);
-        assert_eq!(&out[out.len() - 4..], &[0xce, 0x89, 0x44, 0xff]);
+        // Bit-replicated: 0x33 -> 0xcf, 0x22 -> 0x8a, 0x11 -> 0x45.
+        assert_eq!(&out[..8], &[0xcf, 0x8a, 0x45, 0xff, 0xcf, 0x8a, 0x45, 0xff]);
+        assert_eq!(&out[out.len() - 4..], &[0xcf, 0x8a, 0x45, 0xff]);
     }
 
     /// A red top screen and a blue bottom one, as the core hands them
