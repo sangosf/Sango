@@ -20,7 +20,8 @@ pub use layouts::{layout_of, Layout, JP_BA, JP_RJ, US_BA, US_RJ};
 pub(crate) use traps::merge;
 pub use traps::{set_observer, Trap};
 
-// What the traps reach as `super::`: the battle objects' fields and the
-// link guard switch, the PvP module's.
+// What the traps reach as `super::`: the battle objects' fields, the
+// link guard switch and what each sim version runs, the PvP module's.
 use super::objects::{attack_request, battle, player_obj, BATTLE_ROUND};
+use super::rules::Rules;
 use super::settings::LINK_GUARD;

@@ -163,7 +163,7 @@ impl sango_backend_melonds::GameSupport for Pvp {
             link.console(seat).set_max_slice_cycles(rules.slice.max(256));
         }
         if rules.direct {
-            self.layout.arm_feed(link, rules.wifi_timer, rules.whole_all, rules.aligned, rules.pad_reset, rules.opening_whole, rules.set_lockstep);
+            self.layout.arm_feed(link, rules);
         } else {
             // The listener's traps on a pair that may never walk (see
             // `arm_feed`), and the timer's.
@@ -193,20 +193,7 @@ impl sango_backend_melonds::GameSupport for Pvp {
         // by the same version `arm` was given, so a setting flipped in
         // between can't split the pair's own setup.
         let rules = Rules::of(sim).unwrap_or_default();
-        self.layout.walk(
-            link,
-            match_type,
-            rng_seed,
-            events,
-            cancel,
-            rules.direct,
-            rules.wifi_timer,
-            rules.whole_all,
-            rules.aligned,
-            rules.pad_reset,
-            rules.opening_whole,
-            rules.set_lockstep,
-        )
+        self.layout.walk(link, match_type, rng_seed, events, cancel, rules)
     }
 
     /// A live match viewer's pair: the frame edits that hide what the

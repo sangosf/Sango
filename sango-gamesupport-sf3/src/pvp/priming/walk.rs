@@ -6,6 +6,7 @@ use sango_match::{HostInput, Link as _};
 use super::consts::*;
 use super::layouts::{layout_of, Gate, Layout};
 use super::traps::{merge, Trap};
+use super::Rules;
 
 /// One console's two RNG streams off the match seed: four words per
 /// stream, distinct between the consoles and the streams. A
@@ -185,21 +186,16 @@ impl Layout {
         [0, 1].map(|seat| layout_of(link.console(seat)).unwrap_or(self))
     }
 
-    /// Run both consoles from power-on to the first round's start.
-    pub fn walk(
+    /// Run both consoles from power-on to the first round's start, with
+    /// the feed, the timer and the steady frame by the sim's `rules`.
+    pub(crate) fn walk(
         &'static self,
         link: &mut Link,
         match_type: (u8, u8),
         rng_seed: [u8; 16],
         events: &sango_match::telemetry::EventSink,
         cancel: Option<&std::sync::atomic::AtomicBool>,
-        direct_input: bool,
-        wifi_timer: bool,
-        whole_all: bool,
-        aligned: bool,
-        pad_reset: bool,
-        opening_whole: bool,
-        set_lockstep: bool,
+        rules: Rules,
     ) -> Result<(), sango_match::Error> {
         // Each console walks its own cart's addresses: the pair may
         // be Red Joker and Black Ace.
@@ -209,9 +205,9 @@ impl Layout {
         // before.
         let feed = |seat: usize, traps: Vec<Trap>| {
             let mut traps = traps;
-            if direct_input {
-                let whole = Layout::whole_pair(lays, whole_all);
-                traps.extend(lays[seat].feed_traps(whole, pad_reset, opening_whole, set_lockstep));
+            if rules.direct {
+                let whole = Layout::whole_pair(lays, rules.whole_all);
+                traps.extend(lays[seat].feed_traps(whole, rules));
                 // The consoles' views of the fight, for checking the
                 // pair's two consoles against each other: on the
                 // whole pair's slot fill, a site already trapped, so
@@ -220,7 +216,7 @@ impl Layout {
                     traps.push(lays[seat].step_view_trap(seat, events.clone()));
                 }
             }
-            if wifi_timer {
+            if rules.wifi_timer {
                 traps.extend(lays[seat].wifi_timer_traps());
             }
             merge(traps)
@@ -275,7 +271,7 @@ impl Layout {
             let mut traps = lays[seat].lifecycle_traps(seat == 0, events, fired[seat].clone());
             let (hide, mut traps7) = Self::listener_traps(link, seat);
             traps.extend(hide);
-            if aligned {
+            if rules.aligned {
                 traps7.extend(Self::steady_frame_traps7());
             }
             link.console(seat).set_traps(feed(seat, traps));

@@ -3,7 +3,7 @@
 /// What a game half (sim version) runs: the version a pair was armed
 /// with, live or a recording's.
 #[derive(Clone, Copy, Default)]
-pub(super) struct Rules {
+pub(crate) struct Rules {
     /// The direct input feed ([`priming::feed`]).
     pub(super) direct: bool,
     /// The Wi-Fi battle's Custom Screen timer (`CodeOffsets::wifi_timer`).

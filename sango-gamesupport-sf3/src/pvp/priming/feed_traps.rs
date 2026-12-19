@@ -9,13 +9,21 @@ use super::consts::{
 use super::feed;
 use super::layouts::{layout_of, Layout};
 use super::traps::{merge, Trap};
+use super::Rules;
 
 impl Layout {
     /// The feed's traps: the feed itself, and the round start that
     /// opens a new epoch; with `whole` (both builds of the pair ported,
     /// [`Layout::whole_pair`]) also the whole-record fill and the open
-    /// frame gate. Not merged; callers merge.
-    pub(super) fn feed_traps(&'static self, whole: bool, pad_reset: bool, opening_whole: bool, set_lockstep: bool) -> Vec<Trap> {
+    /// frame gate; the rest by the sim's `rules`. Not merged; callers
+    /// merge.
+    pub(super) fn feed_traps(&'static self, whole: bool, rules: Rules) -> Vec<Trap> {
+        let Rules {
+            pad_reset,
+            opening_whole,
+            set_lockstep,
+            ..
+        } = rules;
         let ram = &self.ram;
         let scene_battle = self.scenes.battle;
         let stage = ram.feed_stage;
@@ -207,17 +215,14 @@ impl Layout {
 
     /// Install the feed on a fresh pair: the between-ticks step and
     /// the traps (which the walk re-installs with its own sets), with
-    /// the timer's when `wifi_timer`.
-    pub(crate) fn arm_feed(
-        &'static self,
-        link: &mut Link,
-        wifi_timer: bool,
-        whole_all: bool,
-        aligned: bool,
-        pad_reset: bool,
-        opening_whole: bool,
-        set_lockstep: bool,
-    ) {
+    /// the timer's when the sim's `rules` run it.
+    pub(crate) fn arm_feed(&'static self, link: &mut Link, rules: Rules) {
+        let Rules {
+            wifi_timer,
+            whole_all,
+            aligned,
+            ..
+        } = rules;
         let lays = self.pair(link);
         let whole = Self::whole_pair(lays, whole_all);
         link.set_post_tick(Some(Box::new(move |link: &mut Link| {
@@ -227,7 +232,7 @@ impl Layout {
             Self::stage_live(lays, whole, link, inputs)
         })));
         for seat in 0..2 {
-            let mut traps = lays[seat].feed_traps(whole, pad_reset, opening_whole, set_lockstep);
+            let mut traps = lays[seat].feed_traps(whole, rules);
             if wifi_timer {
                 traps.extend(lays[seat].wifi_timer_traps());
             }
