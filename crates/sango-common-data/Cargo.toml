@@ -1,0 +1,19 @@
+[package]
+name = "sango-common-data"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+# The save/ROM parsing substrate (formerly the public tango-dataview
+# crate): the traits every game's `-data` crate implements against,
+# plus the shared derived views. Headless-safe — no UI toolkit anywhere
+# below this crate.
+
+[dependencies]
+sango-gamesupport = { path = "../sango-gamesupport" }
+byteorder.workspace = true
+image.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

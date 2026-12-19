@@ -22,7 +22,7 @@ The core crates can be tested without default features or a ROM:
 ```sh
 cargo test --locked --no-default-features \
   -p sango-library -p sango-match -p sango-net-protocol \
-  -p sango-replay -p sango-gamesupport-common-dataview
+  -p sango-replay -p sango-common-data
 cargo test --locked --no-default-features --lib -p sango-session
 cargo test --locked --lib -p sango-lobby -p sango-net
 ```
@@ -33,7 +33,7 @@ downloads, the session drivers, and the save editor together:
 ```sh
 cargo test --locked --lib -p sango-library \
   --features sango-library/gamesupport-sf3 \
-  -p sango-session -p sango-gamesupport-common-ui
+  -p sango-session -p sango-common-editor
 cargo test --locked --lib -p sango-library \
   --features sango-library/ui,sango-library/gamesupport-sf3
 ```
@@ -55,9 +55,9 @@ in-memory `test_support::Memory` storage and a stub `Http`: no server and no
 temporary folders. Only tests that require SF3's registry entries are gated
 by `gamesupport-sf3`.
 
-The two servers are npm projects outside the Cargo workspace. Check them
-from their folders with `npm test` (and `npm run typecheck` in
-`sango-matchmaking-server`); see each folder's README.md.
+The two servers in `servers/` are npm projects outside the Cargo workspace.
+Check them from their folders with `npm test` (and `npm run typecheck` in
+`servers/sango-matchmaking-server`); see each folder's README.md.
 
 The `checks` workflow runs formatting, workspace conventions, an unused
 dependency audit (`cargo machete`), the resolved boundary check, and the
@@ -72,8 +72,8 @@ the Windows, macOS and Linux packages.
 [ARCHITECTURE.md](ARCHITECTURE.md) maps dependencies and the main flows.
 
 Keep game-specific offsets, save formats, and ROM assets in the game's
-`-dataview` crate. Keep emulator hooks and registrations in its aggregator
-crate, and editor presentation in its `-ui` crate. The library registry
+`-data` crate. Keep emulator hooks and registrations in its aggregator
+crate, and editor presentation in its `-editor` crate. The library registry
 connects families to editors through its optional `ui` feature. Its weak
 feature forwarding enables editors only for games already selected.
 
@@ -98,7 +98,7 @@ not bypass these adapters with direct filesystem or networking calls.
 
 Within the larger modules:
 
-- `sango/src/app/` owns state (`state.rs`), initialization (`startup.rs`),
+- `crates/sango/src/app/` owns state (`state.rs`), initialization (`startup.rs`),
   and subscriptions (`screens.rs`).
   `message.rs` defines messages and destinations; `dispatch.rs` routes
   messages and tracks screen transitions. Feature modules (`play`,
@@ -106,26 +106,26 @@ Within the larger modules:
   downloads), `settings`, `library`, `lobby`, `sessions`, `game_window`,
   `package_notes`) keep handlers with their effects and helpers. `desktop.rs` owns OS actions
   and presence; `view.rs` renders the shell.
-- `sango/src/session/launch.rs` constructs a `Launch` from library inputs.
+- `crates/sango/src/session/launch.rs` constructs a `Launch` from library inputs.
   `State::install` is the only installation path. `runtime.rs` owns audio,
   save persistence, and worker teardown, including abandoned launches.
   `update/` holds each session kind's controls and the presentation state
   they act on; `view/` renders, with frame presentation (`frame.rs`), the
   shared HUD (`hud.rs`), and the priming notice (`priming.rs`) split from
   the per-kind screens.
-- `sango-session/src/pvp/` separates the public session controls from
+- `crates/sango-session/src/pvp/` separates the public session controls from
   setup, frame driving, network supervision, and recording.
   `replay/` holds the playback session (`session.rs`, `controls.rs`,
   `scrub.rs`, `perspective.rs`); `replay/workers.rs` its three
   loops and `replay/speed.rs` its speed dial.
 - `sango-library::loadout` holds the `Selection` policy; its `Resolver`
-  (`loadout/resolve.rs`) prepares and validates exact launch inputs. `sango-gamesupport-common-dataview::model` owns
+  (`loadout/resolve.rs`) prepares and validates exact launch inputs. `sango-common-data::model` owns
   save edits and snapshots; UI code formats its validation findings.
-- `sango-lobby/src/state.rs` is the lobby state machine; the ready
+- `crates/sango-lobby/src/state.rs` is the lobby state machine; the ready
   handshake (`handshake.rs`), the handoff into a match
   (`state/handoff.rs`), and the reconcile policy (`reconcile.rs`) extend
   it.
-- `sango/src/app/downloads.rs` owns download attempts and cancellation;
+- `crates/sango/src/app/downloads.rs` owns download attempts and cancellation;
   `replay_controller.rs` owns deferred playback and analysis jobs.
 - `sango-library::rom::load` takes the clean scanned ROM and applies the
   chosen Mod and Patches to it (`mods::apply`);
@@ -134,21 +134,21 @@ Within the larger modules:
   applies the recorded Mod and Patches, and refuses a recording made with
   a Tango patch. Playback, analysis and video export all open recordings
   this way.
-- `sango-match/src/screens.rs` is the multi-screen geometry the hosts
+- `crates/sango-match/src/screens.rs` is the multi-screen geometry the hosts
   and the video exporter present frames through; `seek.rs` holds the
   seek controller and the chase that serves it.
-- `sango-library/src/mods.rs` is the library side of Mods and Patches
+- `crates/sango-library/src/mods.rs` is the library side of Mods and Patches
   (over the `sango-mods` crate): package sources, `scan`, and applying a
   chosen stack to a clean ROM. `catalog.rs` bundles the scanners with the
   rescan pipeline; `download.rs` fetches one package from a mod list and
   checks it against the list's hash and its manifest; `mod_maker.rs`
   builds a package from edited ROMs. The package format itself lives in
-  `sango-mods/src/`.
-- `sango-gamesupport-common-ui/src/editor/view/screen.rs` composes the editor
+  `crates/sango-mods/src/`.
+- `crates/sango-common-editor/src/editor/view/screen.rs` composes the editor
   shell. `state.rs` owns preferences and edit transitions, `actions.rs`
   defines inputs and host effects, and `components.rs` contains reusable
-  controls. The game's own `-ui` crate renders its sections (for SF3,
-  `sango-gamesupport-sf3-ui/src/`: `overview.rs`, `folders.rs`,
+  controls. The game's own `-editor` crate renders its sections (for SF3,
+  `crates/sango-sf3-editor/src/`: `overview.rs`, `folders.rs`,
   `brothers/` and the rest).
 
 ## Dependencies and game features
@@ -161,10 +161,10 @@ Cargo adds workspace features to member features, and changing defaults
 can pull heavy code into the headless test builds.
 
 When adding a game, register its families in
-`sango-library/src/game.rs` and add the corresponding `gamesupport-*`
-feature to the library and to the desktop app (`sango/Cargo.toml`).
+`crates/sango-library/src/game.rs` and add the corresponding `gamesupport-*`
+feature to the library and to the desktop app (`crates/sango/Cargo.toml`).
 Include it in each
-`gamesupport-all` list and add `sango-gamesupport-<game>?/ui` to the library's
+`gamesupport-all` list and add `sango-<game>?/ui` to the library's
 `ui` feature. Frontend game features forward only to the library; the
 desktop enables `sango-library/ui`. `tools/check_workspace.py` checks
 registration, feature forwarding, shared dependencies, workspace lints,
@@ -199,7 +199,7 @@ your own ROM and a recording or two saves. Each file's header says more.
 | `spectate_snapshot_check` | `<relay ws url> <replay.sangoreplay>:<rom> [--speed N] [--join-at F] [--go-live-every S]` | End-to-end snapshot spectating through a relay; viewer must match the replay. Needs running relay, replay, ROM. |
 | `spectator_hiding_check` | `<replay.sangoreplay>:<rom> --out DIR [--every N] [--hide BITS] [--ticks N] [--lock-on] [--noise-ranges]` | Checks spectator hiding changes no battle state; saves side-by-side pictures. Needs replay and ROM, plus the recording's Mods and Patches in %APPDATA%/Sango/mods when it was made with them. |
 
-### sango-gamesupport-sf3
+### sango-sf3
 
 | Example | Arguments | What it does |
 | --- | --- | --- |
@@ -221,7 +221,7 @@ your own ROM and a recording or two saves. Each file's header says more.
 | `tick_cost` | `<rom.nds> <save0> <save1> [ticks 600]` | Times one tick for single player, an unprimed pair and a primed match. Needs ROM, two saves. |
 | `wifi_timer_check` | `<rom> <save0> <save1> [sim 7] [seconds 130]` | Prints the Wi-Fi Custom Screen timer on both consoles and whether turns auto-start. Needs US Red Joker ROM, saves. |
 
-### sango-gamesupport-sf3-dataview
+### sango-sf3-data
 
 | Example | Arguments | What it does |
 | --- | --- | --- |
@@ -254,4 +254,4 @@ your own ROM and a recording or two saves. Each file's header says more.
 | --- | --- | --- |
 | `stream_check` | `<relay ws url> <replay>... [--speed N] [--drop-at F]` | Streams a recording through a relay to two viewers; checks byte-exact rebuild, times push. Needs running relay, replays. |
 
-`sango-gamesupport-sf3/examples/common/addrs.rs` is not a program: it holds the per-build addresses several of the checks above share.
+`crates/sango-sf3/examples/common/addrs.rs` is not a program: it holds the per-build addresses several of the checks above share.

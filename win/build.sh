@@ -26,9 +26,10 @@ function cleanup {
 trap cleanup EXIT
 cleanup
 
-# The icon (sango/icon.ico) is checked in: its 16-256 px entries are each
-# rendered at their own size (and the 16 px one is hand-made), so it is
-# not regenerated from icon.png here. tango's build.rs embeds it.
+# The icon (crates/sango/icon.ico) is checked in: its 16-256 px
+# entries are each rendered at their own size (and the 16 px one is
+# hand-made), so it is not regenerated from icon.png here. sango's
+# build.rs embeds it.
 
 # Build Windows binaries. MSVC target — statically links the MSVC
 # runtime so no mingw DLL bundling is needed.
@@ -40,7 +41,7 @@ tools/mako_generate.py "$(dirname "${BASH_SOURCE[0]}")/installer.nsi.mako" >sang
 
 pushd sango_win_workdir
 
-cp ../sango/icon.ico .
+cp ../crates/sango/icon.ico .
 cp ../target/x86_64-pc-windows-msvc/release-dist/sango.exe .
 
 angle_zip_url="https://github.com/google/gfbuild-angle/releases/download/github%2Fgoogle%2Fgfbuild-angle%2Ff810e998993290f049bbdad4fae975e4867100ad/gfbuild-angle-f810e998993290f049bbdad4fae975e4867100ad-Windows_x64_Release.zip"

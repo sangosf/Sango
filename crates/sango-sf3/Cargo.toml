@@ -1,0 +1,41 @@
+[package]
+name = "sango-sf3"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+# Mega Man Star Force 3 (Red Joker / Black Ace).
+#
+# Netplay is a pair of emulated DSes on emulated local wireless, primed
+# into the game's own Wave Battle by PC redirects.
+
+[features]
+# Pairs with the app's UI build: the shared editor over the save's
+# folders and card list.
+ui = ["sango-gamesupport/ui", "dep:sango-sf3-editor"]
+
+[dependencies]
+sango-gamesupport = { path = "../sango-gamesupport" }
+sango-sf3-data = { path = "../sango-sf3-data" }
+sango-common-data = { path = "../sango-common-data" }
+sango-match = { path = "../sango-match" }
+sango-backend-melonds = { path = "../sango-backend-melonds" }
+log.workspace = true
+# The blank cards (the project owner's art) are PNGs.
+image = { workspace = true, features = ["png"] }
+
+sango-sf3-editor = { path = "../sango-sf3-editor", optional = true }
+
+[dev-dependencies]
+sango-replay = { path = "../sango-replay" }
+# examples/replay_hashes.rs opens recordings the way the app does
+# (EngineReplay). Default features: the crate does not build without
+# netplay.
+sango-session = { path = "../sango-session" }
+# ... and builds their carts with the recorded Mod and Patches.
+sango-mods = { path = "../sango-mods" }
+# examples/rollback_snapshot_check.rs compresses snapshots as players do.
+zstd.workspace = true
+
+[lints]
+workspace = true

@@ -5329,7 +5329,6 @@ dependencies = [
  "reqwest",
  "rfd",
  "sango-gamesupport",
- "sango-gamesupport-sf3",
  "sango-library",
  "sango-lobby",
  "sango-match",
@@ -5339,6 +5338,7 @@ dependencies = [
  "sango-replay",
  "sango-replay-renderer",
  "sango-session",
+ "sango-sf3",
  "sango-spectate",
  "sango-ui",
  "sdl3-sys",
@@ -5369,20 +5369,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "sango-gamesupport"
-version = "0.1.0"
-dependencies = [
- "crc32fast",
- "iced",
- "image",
- "sango-match",
- "semver",
- "thiserror 1.0.69",
- "unic-langid",
-]
-
-[[package]]
-name = "sango-gamesupport-common-dataview"
+name = "sango-common-data"
 version = "0.1.0"
 dependencies = [
  "byteorder",
@@ -5392,7 +5379,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "sango-gamesupport-common-ui"
+name = "sango-common-editor"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
@@ -5404,8 +5391,8 @@ dependencies = [
  "indexmap",
  "log",
  "lucide-icons",
+ "sango-common-data",
  "sango-gamesupport",
- "sango-gamesupport-common-dataview",
  "sango-ui",
  "sweeten",
  "tiny-skia",
@@ -5413,44 +5400,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "sango-gamesupport-sf3"
-version = "0.1.0"
-dependencies = [
- "image",
- "log",
- "sango-backend-melonds",
- "sango-gamesupport",
- "sango-gamesupport-common-dataview",
- "sango-gamesupport-sf3-dataview",
- "sango-gamesupport-sf3-ui",
- "sango-match",
- "sango-mods",
- "sango-replay",
- "sango-session",
- "zstd",
-]
-
-[[package]]
-name = "sango-gamesupport-sf3-dataview"
+name = "sango-gamesupport"
 version = "0.1.0"
 dependencies = [
  "crc32fast",
- "image",
- "sango-gamesupport",
- "sango-gamesupport-common-dataview",
-]
-
-[[package]]
-name = "sango-gamesupport-sf3-ui"
-version = "0.1.0"
-dependencies = [
  "iced",
  "image",
- "lucide-icons",
- "rfd",
- "sango-gamesupport-common-ui",
- "sango-gamesupport-sf3-dataview",
- "sweeten",
+ "sango-match",
+ "semver",
+ "thiserror 1.0.69",
  "unic-langid",
 ]
 
@@ -5465,13 +5423,13 @@ dependencies = [
  "mailparse",
  "num-rational",
  "reqwest",
+ "sango-common-data",
  "sango-gamesupport",
- "sango-gamesupport-common-dataview",
- "sango-gamesupport-sf3",
  "sango-match",
  "sango-mods",
  "sango-net-protocol",
  "sango-replay",
+ "sango-sf3",
  "semver",
  "serde",
  "serde_json",
@@ -5620,6 +5578,48 @@ dependencies = [
  "tokio",
  "tokio-util",
  "zstd",
+]
+
+[[package]]
+name = "sango-sf3"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "log",
+ "sango-backend-melonds",
+ "sango-common-data",
+ "sango-gamesupport",
+ "sango-match",
+ "sango-mods",
+ "sango-replay",
+ "sango-session",
+ "sango-sf3-data",
+ "sango-sf3-editor",
+ "zstd",
+]
+
+[[package]]
+name = "sango-sf3-data"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "image",
+ "sango-common-data",
+ "sango-gamesupport",
+]
+
+[[package]]
+name = "sango-sf3-editor"
+version = "0.1.0"
+dependencies = [
+ "iced",
+ "image",
+ "lucide-icons",
+ "rfd",
+ "sango-common-editor",
+ "sango-sf3-data",
+ "sweeten",
+ "unic-langid",
 ]
 
 [[package]]

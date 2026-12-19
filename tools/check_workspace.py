@@ -19,7 +19,7 @@ def check(root: Path) -> list[str]:
     errors = []
     game_sets = {}
 
-    for path in sorted(root.glob("*/Cargo.toml")):
+    for path in sorted(root.glob("crates/*/Cargo.toml")):
         manifest = tomllib.loads(path.read_text())
         name = manifest["package"]["name"]
         label = str(path.relative_to(root))
@@ -46,12 +46,12 @@ def check(root: Path) -> list[str]:
                 errors.append(f"{label}: gamesupport-all must list every game feature exactly once")
             game_sets[name] = games
             if name == "sango-library":
-                expected_ui = {"sango-gamesupport/ui", *(f"sango-{game}?/ui" for game in games)}
+                expected_ui = {"sango-gamesupport/ui", *(f"sango-{game.removeprefix('gamesupport-')}?/ui" for game in games)}
                 if set(features.get("ui", [])) != expected_ui:
                     errors.append(f"{label}: ui must enable editors weakly for every optional game")
                 registered = set(re.findall(
                     r'"(gamesupport-[a-z0-9]+)"\s*=>',
-                    (root / "sango-library/src/game.rs").read_text(),
+                    (root / "crates/sango-library/src/game.rs").read_text(),
                 ))
                 if registered != games:
                     errors.append(f"{label}: game features must match the registry")
@@ -70,9 +70,13 @@ def check(root: Path) -> list[str]:
     return errors
 
 
-# A game's registration crate (`sango-gamesupport-sf3`), as opposed to its
-# `-dataview`/`-ui` halves or the shared `-common*` crates.
-GAME_REGISTRATION = re.compile(r"sango-gamesupport-(?!common$)[a-z0-9]+")
+def game_registrations(root: Path) -> set[str]:
+    """Each game's registration crate (`sango-sf3` for the `gamesupport-sf3`
+    feature), as opposed to its `-data`/`-editor` halves or the shared
+    `sango-common-*` crates."""
+    features = tomllib.loads((root / "crates/sango-library/Cargo.toml").read_text()).get("features", {})
+    return {f"sango-{feature.removeprefix('gamesupport-')}" for feature in features
+            if feature.startswith("gamesupport-") and feature != "gamesupport-all"}
 
 
 # Session files that may write to disk themselves: each one writes only a
@@ -103,34 +107,34 @@ def check_boundaries(root: Path) -> list[str]:
         "sango-mods": set(),
         "sango-spectate": {"sango-replay"},
         "sango-gamesupport": {"sango-match"},
-        "sango-gamesupport-common-dataview": {"sango-gamesupport"},
+        "sango-common-data": {"sango-gamesupport"},
         "sango-session": {
             "sango-gamesupport", "sango-match", "sango-net", "sango-net-protocol", "sango-platform", "sango-replay",
         },
         "sango-library": {
-            "sango-gamesupport", "sango-gamesupport-common-dataview", "sango-match", "sango-mods",
-            "sango-net-protocol", "sango-replay", GAME_REGISTRATION,
+            "sango-gamesupport", "sango-common-data", "sango-match", "sango-mods",
+            "sango-net-protocol", "sango-replay", *game_registrations(root),
         },
     }
     for crate, permitted in allowed.items():
-        manifest = tomllib.loads((root / crate / "Cargo.toml").read_text())
+        manifest = tomllib.loads((root / "crates" / crate / "Cargo.toml").read_text())
         for section in [manifest, *manifest.get("target", {}).values()]:
             for dependency, spec in section.get("dependencies", {}).items():
                 if not (isinstance(spec, dict) and "path" in spec):
                     continue
-                if not any(dependency == p if isinstance(p, str) else p.fullmatch(dependency) for p in permitted):
+                if dependency not in permitted:
                     errors.append(f"{crate}: forbidden layer dependency {dependency}")
-    for path in (root / "sango-session/src").rglob("*.rs"):
-        label = path.relative_to(root / "sango-session/src").as_posix()
+    for path in (root / "crates/sango-session/src").rglob("*.rs"):
+        label = path.relative_to(root / "crates/sango-session/src").as_posix()
         if "std::fs::" in path.read_text() and label not in DIAGNOSTIC_LOGS:
-            errors.append(f"sango-session/src/{label}: session persistence must use a host adapter")
+            errors.append(f"crates/sango-session/src/{label}: session persistence must use a host adapter")
     return errors
 
 
 def check_resolved_boundaries(root: Path, cargo_args: list[str]) -> list[str]:
     errors = []
     checks = {
-        "sango-gamesupport-common-dataview": {"iced", "sango-ui"},
+        "sango-common-data": {"iced", "sango-ui"},
         "sango-library": {"iced", "sango-ui", "sango-session", "sango-lobby", "sango-net"},
         "sango-session": {"iced", "sango-net", "datachannel-wrapper", "tango-signaling"},
         "sango-lobby": {"iced", "sango-library", "sango-session", "sango-match", "melonds"},

@@ -17,7 +17,7 @@ cargo build --bin sango --features gamesupport-all --target="${target_arch}-unkn
 
 # Assemble AppImage stuff.
 mkdir -p "sango_linux_workdir/${target_arch}/bin"
-cp sango/src/icon.png sango_linux_workdir/sango.png
+cp crates/sango/src/icon.png sango_linux_workdir/sango.png
 cp linux/AppRun sango_linux_workdir/AppRun
 cp linux/sango.desktop sango_linux_workdir/sango.desktop
 cp "target/${target_arch}-unknown-linux-gnu/release-dist/sango" "sango_linux_workdir/${target_arch}/bin/sango"

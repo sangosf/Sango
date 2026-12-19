@@ -1,41 +1,48 @@
 [workspace]
 resolver = "2"
 members = [
-    "sango",
-    "sango-gamesupport",
-    "sango-library",
-    "sango-lobby",
-    "sango-net-protocol",
-    "sango-net",
-    "sango-platform",
-    "sango-match",
-    "sango-mods",
-    "sango-backend-melonds",
-    "sango-replay",
-    "sango-replay-renderer",
-    "sango-session",
-    "sango-spectate",
-    "sango-ui",
+    "crates/sango",
+    "crates/sango-backend-melonds",
+    "crates/sango-common-data",
+    "crates/sango-common-editor",
+    "crates/sango-gamesupport",
+    "crates/sango-library",
+    "crates/sango-lobby",
+    "crates/sango-match",
+    "crates/sango-mods",
+    "crates/sango-net",
+    "crates/sango-net-protocol",
+    "crates/sango-platform",
+    "crates/sango-replay",
+    "crates/sango-replay-renderer",
+    "crates/sango-session",
+    "crates/sango-sf3",
+    "crates/sango-sf3-data",
+    "crates/sango-sf3-editor",
+    "crates/sango-spectate",
+    "crates/sango-ui",
 ]
-# The per-game `sango-gamesupport-*` crates auto-join this workspace as
-# path dependencies rather than being listed above. Keep a plain root
-# build scoped to the app and shared infrastructure; app features pull
-# in whichever game crates a build needs.
+# Every Rust crate lives in crates/ and is listed above; the two Node
+# servers in servers/ are not Cargo crates. Keep a plain root build
+# scoped to the app and shared infrastructure: the game crates
+# (sango-sf3, sango-sf3-data, sango-sf3-editor, sango-common-data,
+# sango-common-editor) and the melonDS backend are left out here, and
+# app features pull in whichever of them a build needs.
 default-members = [
-    "sango",
-    "sango-gamesupport",
-    "sango-library",
-    "sango-lobby",
-    "sango-net-protocol",
-    "sango-net",
-    "sango-platform",
-    "sango-match",
-    "sango-mods",
-    "sango-replay",
-    "sango-replay-renderer",
-    "sango-session",
-    "sango-spectate",
-    "sango-ui",
+    "crates/sango",
+    "crates/sango-gamesupport",
+    "crates/sango-library",
+    "crates/sango-lobby",
+    "crates/sango-net-protocol",
+    "crates/sango-net",
+    "crates/sango-platform",
+    "crates/sango-match",
+    "crates/sango-mods",
+    "crates/sango-replay",
+    "crates/sango-replay-renderer",
+    "crates/sango-session",
+    "crates/sango-spectate",
+    "crates/sango-ui",
 ]
 # Shared external dependency versions. Members inherit these and enable
 # only the features they need. Keep this list alphabetical.

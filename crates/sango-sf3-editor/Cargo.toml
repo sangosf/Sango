@@ -1,0 +1,21 @@
+[package]
+name = "sango-sf3-editor"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+# Star Force 3's save-editor UI: the shared editor over the save's
+# views (folders and the card list so far).
+
+[dependencies]
+sango-common-editor = { path = "../sango-common-editor" }
+sango-sf3-data = { path = "../sango-sf3-data" }
+iced.workspace = true
+image = { workspace = true, features = ["png"] }
+lucide-icons.workspace = true
+rfd.workspace = true
+sweeten.workspace = true
+unic-langid.workspace = true
+
+[lints]
+workspace = true

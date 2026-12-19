@@ -9,7 +9,7 @@ folder, with the release build's environment and `--config` patches,
     cargo metadata --offline --format-version 1 <patches> --no-default-features \
         --features sango/gamesupport-sf3 --filter-platform x86_64-pc-windows-gnullvm
 
-OUT.html is sango-spectate-server/licenses.html, served at /licenses. The
+OUT.html is servers/sango-spectate-server/licenses.html, served at /licenses. The
 page lists
 every third-party crate the `sango` binary is built from (normal and build
 dependencies, not dev ones), grouped by license text like Tango's licenses

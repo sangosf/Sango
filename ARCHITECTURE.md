@@ -17,30 +17,31 @@ later, the wasm32 branches the shared crates kept for it.
 | `sango-net-protocol` | The wire protocol: packet codecs, determinism-critical derivations and compatibility facts. Pure codecs. |
 | `sango-platform` | Small tokio helpers the network and session crates share: spawning, sleeping, deadlines, fixed-period ticks. |
 | `sango-session` | UI-free emulator sessions: single-player, training, live PvP and replay playback drivers, the audio stream, recording and stats sinks. |
-| `sango-match` | The engine-neutral match seam: `Link`, `Console` and `Backend`, the rollback loop, replay playback and seeking, telemetry, audio, state hashing, spectator hiding rules. See [the match-engine guide](sango-match/ARCHITECTURE.md). |
+| `sango-match` | The engine-neutral match seam: `Link`, `Console` and `Backend`, the rollback loop, replay playback and seeking, telemetry, audio, state hashing, spectator hiding rules. See [the match-engine guide](crates/sango-match/ARCHITECTURE.md). |
 | `sango-backend-melonds` | The melonDS backend: two emulated DSes over emulated local wireless, a solo DS, and the game-facing `Backend`. |
 | `sango-replay` | The replay file format: the container (header, metadata, RNG seed, SRAM) and the per-tick input stream. |
 | `sango-replay-renderer` | Replay video export: re-simulates a recording and feeds frames and sound to `encoder-facade`. |
 | `sango-spectate` | Live spectating over the relay: `Streamer` uploads a match (header, confirmed inputs, snapshots), `watch` follows one. |
 | `sango-ui` | The game-agnostic iced look shared by the app and the save editor: widgets, style, animation, the Copied! flash. |
 | `sango-gamesupport` | The `Game` and `Family` types every game registers, and the `SaveEditor` embedding API. |
-| `sango-gamesupport-common-dataview` | The headless save and ROM traits (`save::Save`, `rom::Assets`), staged edits, NDS image helpers, LZ77. |
-| `sango-gamesupport-common-ui` | The shared save editor shell and the components the per-game editors use. |
-| `sango-gamesupport-sf3` | Star Force 3's registration: netplay priming into a Wave Battle on melonDS, spectator hiding, save templates. |
-| `sango-gamesupport-sf3-dataview` | Star Force 3 save and ROM parsing: the flash container, folders, the card list, the legit-save checks, ROM tables. |
-| `sango-gamesupport-sf3-ui` | Star Force 3's save editor tabs: Overview, Folder, Abilities, Noise Cards, Brothers, Purpose Card, White Cards, Brother Folders, Miscellaneous. |
+| `sango-common-data` | The headless save and ROM traits (`save::Save`, `rom::Assets`), staged edits, NDS image helpers, LZ77. |
+| `sango-common-editor` | The shared save editor shell and the components the per-game editors use. |
+| `sango-sf3` | Star Force 3's registration: netplay priming into a Wave Battle on melonDS, spectator hiding, save templates. |
+| `sango-sf3-data` | Star Force 3 save and ROM parsing: the flash container, folders, the card list, the legit-save checks, ROM tables. |
+| `sango-sf3-editor` | Star Force 3's save editor tabs: Overview, Folder, Abilities, Noise Cards, Brothers, Purpose Card, White Cards, Brother Folders, Miscellaneous. |
 
-Every `sango-gamesupport-*` crate except `sango-gamesupport` itself (the
-two common crates and the three SF3 crates) joins the workspace as a path
-dependency, not through the members list.
+Every Rust crate lives in `crates/<crate>/` and is listed in the root
+`Cargo.toml`'s `members`. The game crates (the two common crates and the
+three SF3 crates) and `sango-backend-melonds` are left out of
+`default-members`, so a plain root build skips them.
 
 Two servers live in this repository but are not Cargo crates. Each has
 its own README:
 
-- `sango-matchmaking-server/`: a Cloudflare Worker in TypeScript. It pairs
+- `servers/sango-matchmaking-server/`: a Cloudflare Worker in TypeScript. It pairs
   two players by link code, passes the WebRTC setup between them, and
   hands out TURN credentials.
-- `sango-spectate-server/`: the live spectating relay, in Node.js
+- `servers/sango-spectate-server/`: the live spectating relay, in Node.js
   (`server.mjs`). It takes both players' uploads, serves viewers and the
   public list of live matches, and serves the spectate and play web pages.
 
@@ -50,20 +51,20 @@ Files are listed in the order the data flows, from the tab to the engine.
 
 | Feature | Start here |
 | --- | --- |
-| Replays: list, playback, stats, video export | `sango/src/tabs/replays/`, `sango/src/app/replay.rs`, `sango-library/src/replays.rs`, `sango-session/src/replay/`, `sango-replay-renderer/src/lib.rs` |
-| Spectating | `sango/src/tabs/spectate.rs`, `sango/src/app/spectate.rs`, `sango-session/src/pvp/snapshots.rs`, `sango-spectate/src/lib.rs` (streaming) and `watch.rs` (watching), `sango-spectate-server/server.mjs` |
-| Spectator hiding | `sango-match/src/spectator.rs` (the rules), `sango-gamesupport-sf3/src/spectator.rs` (what SF3 hides) |
-| Mods and Patches | `sango/src/tabs/patches.rs`, `sango/src/tabs/play/loadout_strip.rs` (the Play tab pickers), `sango-library/src/mods.rs`, `sango-library/src/download.rs`, `sango-mods/src/manifest.rs`, `sango-mods/src/apply.rs` |
-| The SF3 save editor | `sango-gamesupport-sf3-ui/src/lib.rs` (the tabs), `sango-gamesupport-common-ui/src/editor/` (the shell), `sango-gamesupport-sf3-dataview/src/edit.rs`, `sango-gamesupport-sf3-dataview/src/save/`, `sango-library/src/loadout/resolve.rs` (`Resolver::preview`) |
-| The screen editor | `sango/src/tabs/settings/graphics.rs`, `sango/src/ui/layout_editor/` (the editor: its canvas, drags, pickers and options bar), `sango/src/ui/screen_layout/` (the DS screen geometry the editor, the game view and export share), `sango/src/platform/video/ds_layout/` (melonDS's screen layout and touch mapping, Sango's Custom layout, the stacked panes and the picture-in-picture) |
-| Netplay matches | `sango/src/tabs/play/lobby.rs`, `sango/src/app/lobby.rs`, `sango-lobby/src/state.rs`, `sango-matchmaking-server/src/index.ts`, `sango-session/src/pvp/driver.rs`, `sango-match/src/engine.rs`, `sango-gamesupport-sf3/src/pvp/` (`engine.rs` and `rules.rs` the sim versions, `priming/` the walk and the input feed) |
-| Settings and `config.json` | `sango/src/tabs/settings/`, `sango/src/app/settings.rs`, `sango/src/config/`, `sango-library/src/config.rs` |
-| ROM and save scanning, first launch | `sango/src/tabs/welcome.rs`, `sango/src/app/library.rs`, `sango-library/src/rom.rs`, `sango-library/src/save.rs` |
+| Replays: list, playback, stats, video export | `crates/sango/src/tabs/replays/`, `crates/sango/src/app/replay.rs`, `crates/sango-library/src/replays.rs`, `crates/sango-session/src/replay/`, `crates/sango-replay-renderer/src/lib.rs` |
+| Spectating | `crates/sango/src/tabs/spectate.rs`, `crates/sango/src/app/spectate.rs`, `crates/sango-session/src/pvp/snapshots.rs`, `crates/sango-spectate/src/lib.rs` (streaming) and `watch.rs` (watching), `servers/sango-spectate-server/server.mjs` |
+| Spectator hiding | `crates/sango-match/src/spectator.rs` (the rules), `crates/sango-sf3/src/spectator/` (what SF3 hides) |
+| Mods and Patches | `crates/sango/src/tabs/patches.rs`, `crates/sango/src/tabs/play/loadout_strip.rs` (the Play tab pickers), `crates/sango-library/src/mods.rs`, `crates/sango-library/src/download.rs`, `crates/sango-mods/src/manifest.rs`, `crates/sango-mods/src/apply.rs` |
+| The SF3 save editor | `crates/sango-sf3-editor/src/lib.rs` (the tabs), `crates/sango-common-editor/src/editor/` (the shell), `crates/sango-sf3-data/src/edit.rs`, `crates/sango-sf3-data/src/save/`, `crates/sango-library/src/loadout/resolve.rs` (`Resolver::preview`) |
+| The screen editor | `crates/sango/src/tabs/settings/graphics.rs`, `crates/sango/src/ui/layout_editor/` (the editor: its canvas, drags, pickers and options bar), `crates/sango/src/ui/screen_layout/` (the DS screen geometry the editor, the game view and export share), `crates/sango/src/platform/video/ds_layout/` (melonDS's screen layout and touch mapping, Sango's Custom layout, the stacked panes and the picture-in-picture) |
+| Netplay matches | `crates/sango/src/tabs/play/lobby.rs`, `crates/sango/src/app/lobby.rs`, `crates/sango-lobby/src/state.rs`, `servers/sango-matchmaking-server/src/index.ts`, `crates/sango-session/src/pvp/driver.rs`, `crates/sango-match/src/engine.rs`, `crates/sango-sf3/src/pvp/` (`engine.rs` and `rules.rs` the sim versions, `priming/` the walk and the input feed) |
+| Settings and `config.json` | `crates/sango/src/tabs/settings/`, `crates/sango/src/app/settings.rs`, `crates/sango/src/config/`, `crates/sango-library/src/config.rs` |
+| ROM and save scanning, first launch | `crates/sango/src/tabs/welcome.rs`, `crates/sango/src/app/library.rs`, `crates/sango-library/src/rom.rs`, `crates/sango-library/src/save.rs` |
 
 ## Dependencies
 
 Arrows point from a consumer to the layer it uses. The desktop exports
-video with `sango-replay-renderer` (through `sango/src/replay_render.rs`),
+video with `sango-replay-renderer` (through `crates/sango/src/replay_render.rs`),
 which re-simulates a replay from its engine replay configuration and emits
 video through `encoder-facade`. The library depends on
 `sango-net-protocol` only for the wire game info and settings it reads and
@@ -116,15 +117,15 @@ flowchart TD
 | Backend | Console emulation and linked-console operations | Application UI and library scans |
 | Per-game support | Registration and game-specific engine hooks | Frontend orchestration |
 
-`sango-gamesupport-common-dataview::model` owns save preparation, staged edits,
-ROM overrides, and checksum-correct session snapshots. Per-game `-dataview`
+`sango-common-data::model` owns save preparation, staged edits,
+ROM overrides, and checksum-correct session snapshots. Per-game `-data`
 crates own layouts, assets, custom edits, and structured validation findings.
-`-ui` crates render these models and format findings as warnings. These remain separate because headless
+`-editor` crates render these models and format findings as warnings. These remain separate because headless
 consumers (tests, examples, tools) need parsing and emulation without the desktop UI.
 
 ## Game registration and features
 
-`sango-library/src/game.rs` contains the one registration list. Each entry
+`crates/sango-library/src/game.rs` contains the one registration list. Each entry
 names its core families and editor. `FAMILIES`, `GAMES`, lookup, localization,
 and optional editor lookup derive from that list.
 
@@ -175,7 +176,7 @@ and cache paths, the matchmaking and spectating endpoints, the mod lists
 (`mod_list`, `main_mod_list`), and the selection memory (last game and
 family, save per family and per version, Mod and Patches stack per version,
 the file picked in a multi-file save, match type per family, favorite
-patches). `sango/src/config/` owns every other setting,
+patches). `crates/sango/src/config/` owns every other setting,
 including nickname, language, and frame delay (clamped on load), and
 `flatten`s the library struct into it. `config.json` stays one flat object with the
 keys the single-struct config wrote; tests there pin its key set and round trip.
@@ -217,7 +218,7 @@ Closing a session resets its presentation to the defaults in one step; only
 the install counter, the frame revisions, and the results card survive.
 
 The desktop places the DS screens and maps the stylus through
-`sango/src/platform/video/ds_layout/`, a port of melonDS 1.1's screen
+`crates/sango/src/platform/video/ds_layout/`, a port of melonDS 1.1's screen
 layout (`setup`, `Layout::touch`). The video exporter re-packs each seat
 with `sango-match::screens::Arrangement::STACKED`, in place.
 
@@ -232,7 +233,7 @@ its game.
 Single-player save write-back is decided by
 `sango-session::singleplayer::SaveWriteback`: it refuses a cart image that
 does not parse as a save, keeps the file's tail, and skips unchanged images.
-The desktop's `SaveBackup` (`sango/src/session/runtime.rs`) schedules the
+The desktop's `SaveBackup` (`crates/sango/src/session/runtime.rs`) schedules the
 checks and performs the write.
 
 That same teardown handles an abandoned lobby handoff, an error after only
@@ -312,7 +313,7 @@ paths, encoding, and atomic writes through `Storage`; sessions never open
 cache files. The desktop supplies both recording and stats adapters.
 
 Simulation details and invariants are in
-[the match-engine guide](sango-match/ARCHITECTURE.md).
+[the match-engine guide](crates/sango-match/ARCHITECTURE.md).
 
 ## Loadout preparation
 
@@ -389,7 +390,7 @@ replaces or edits by name in the DS cartridge, and the stacking rules: at
 most one Mod, loaded first, then Patches in priority order
 (`apply::order`), with `footprint.rs` deciding when two packages' changes
 clash. `apply::build` turns a clean
-ROM and a stack into the image a match plays. `sango-library/src/mods.rs`
+ROM and a stack into the image a match plays. `crates/sango-library/src/mods.rs`
 lists the packages (built-ins, Sango's main mod list, the player's mod list,
 loose `.sangomod` files and the ones the installer ships) and applies a
 chosen stack. `download.rs` fetches a package from a mod list and checks it,
@@ -404,8 +405,8 @@ A live match streams to the spectating relay (`sango-spectate-server`).
 uploads them with `sango_spectate::Streamer`. A viewer follows the match
 with `sango_spectate::watch` and plays it as a live replay
 (`session::launch::build_live_playback`). What a viewer may see of each
-player's screens is `sango-match/src/spectator.rs` plus each game's rules
-(`sango-gamesupport-sf3/src/spectator.rs`). Hiding works on the viewer's
+player's screens is `crates/sango-match/src/spectator.rs` plus each game's rules
+(`crates/sango-sf3/src/spectator/`). Hiding works on the viewer's
 display and sound only, so the viewer's emulation stays the match's.
 
 ## Boundary checks

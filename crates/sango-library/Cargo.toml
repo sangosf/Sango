@@ -1,0 +1,65 @@
+[package]
+name = "sango-library"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# The user's game library and its persistence: the registry, the
+# scanners, the patch catalog and the config model. Editors are optional
+# (`ui`). Library code reaches files and HTTP only through the
+# `storage::Storage` / `http::Http` traits; their std and reqwest
+# implementations live in `storage::std_impl` / `http::reqwest_impl`.
+[dependencies]
+sango-match = { path = "../sango-match" }
+sango-net-protocol = { path = "../sango-net-protocol" }
+sango-common-data = { path = "../sango-common-data" }
+log.workspace = true
+mailparse.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1 = "0.10"
+thiserror.workspace = true
+unic-langid.workspace = true
+
+bps.workspace = true
+sango-gamesupport = { path = "../sango-gamesupport" }
+sango-mods = { path = "../sango-mods" }
+sango-replay = { path = "../sango-replay" }
+
+fluent-templates.workspace = true
+
+sango-sf3 = { path = "../sango-sf3", optional = true }
+
+# The std implementations of the two traits.
+futures.workspace = true
+reqwest = { workspace = true, features = ["stream", "native-tls"] }
+tokio = { workspace = true, features = ["time"] }
+walkdir.workspace = true
+# Preserve the archive formats supported by the desktop library.
+zip = { workspace = true, features = ["aes-crypto", "bzip2", "deflate64", "deflate", "lzma", "time", "zstd", "xz"] }
+
+[dev-dependencies]
+num-rational.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
+
+[features]
+# Attach editors only for games selected by gamesupport-*; enabling UI alone
+# does not pull in any games. The registry owns both feature paths.
+ui = [
+    "sango-gamesupport/ui",
+    "sango-sf3?/ui",
+]
+gamesupport-sf3 = ["dep:sango-sf3"]
+gamesupport-all = [
+    "gamesupport-sf3",
+]
+
+[lints]
+workspace = true
+
+[package.metadata.cargo-machete]
+ignored = [
+    "sango-sf3",
+]

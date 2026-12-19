@@ -50,7 +50,7 @@ if [ ! -f "${cache}/ffmpeg-${ffmpeg_version}.exe" ]; then
 fi
 
 python tools/mako_generate.py win/installer.nsi.mako >"${work}/installer.nsi"
-cp sango/icon.ico "${release}/sango.exe" "${release}/libc++.dll" "${release}/libunwind.dll" "$work/"
+cp crates/sango/icon.ico "${release}/sango.exe" "${release}/libc++.dll" "${release}/libunwind.dll" "$work/"
 cp "${cache}/libEGL.dll" "${cache}/libGLESv2.dll" "$work/"
 cp "${cache}/ffmpeg-${ffmpeg_version}.exe" "${work}/ffmpeg.exe"
 
@@ -67,6 +67,6 @@ ls "${work}/mods"
 mv "${work}/installer.exe" "${out_dir}/sango-x86_64-windows.exe"
 rm -rf "$work"
 # A copy named for the version (0.9.4-1 and so on), one per build.
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' sango/Cargo.toml | head -1)
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/sango/Cargo.toml | head -1)
 cp -f "${out_dir}/sango-x86_64-windows.exe" "${out_dir}/sango-x86_64-windows-${version}.exe"
 echo "built ${out_dir}/sango-x86_64-windows.exe (copy: sango-x86_64-windows-${version}.exe)"

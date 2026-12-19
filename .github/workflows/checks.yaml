@@ -51,10 +51,10 @@ jobs:
           sudo apt-get update -y
           sudo apt-get install -y clang cmake ninja-build pkg-config libssl-dev
       - name: Test the core crates without default features or a ROM
-        run: cargo test --locked --no-default-features -p sango-library -p sango-match -p sango-net-protocol -p sango-replay -p sango-gamesupport-common-dataview
+        run: cargo test --locked --no-default-features -p sango-library -p sango-match -p sango-net-protocol -p sango-replay -p sango-common-data
       # Headless game registrations must coexist with editor consumers.
       - name: Test native library, sessions, and save editor together
-        run: cargo test --locked --lib -p sango-library --features sango-library/gamesupport-sf3 -p sango-session -p sango-gamesupport-common-ui
+        run: cargo test --locked --lib -p sango-library --features sango-library/gamesupport-sf3 -p sango-session -p sango-common-editor
       - name: Test game and editor registration
         run: cargo test --locked --lib -p sango-library --features sango-library/ui,sango-library/gamesupport-sf3
       - name: Check resolved architecture boundaries
