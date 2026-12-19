@@ -35,6 +35,7 @@ mod hud;
 mod lookups;
 mod picker;
 mod purpose_limits;
+mod readers;
 mod screen_art;
 mod sprites;
 mod tables;
@@ -56,6 +57,7 @@ pub use screen_art::*;
 pub use sprites::*;
 pub use tables::*;
 
-// `files` and `text` hold only `pub(super)` items.
+// `files`, `readers` and `text` hold only `pub(super)` items.
 use files::*;
+use readers::*;
 use text::*;
