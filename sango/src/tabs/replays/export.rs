@@ -408,13 +408,13 @@ impl ReplaysState {
                 let mut s = ExportSettings::default();
                 s.advanced = advanced;
                 s.layout.size = Some(default_size());
-                // The screens and overlays as the replay viewer has
-                // them, its opponent view included.
+                // The screens and overlays as the replay viewer has them
+                // for one console: the video shows the other one off.
                 use crate::config::{DsLayoutContext, DsLayoutKey, OpponentView};
                 let one = DsLayoutKey::one(DsLayoutContext::Replays);
                 let (area, _) =
                     crate::ui::layout_editor::area_for(one, config.display(one), OpponentView::PictureInPicture);
-                let gaps = s.layout.match_viewer(config, area, config.opponent_view);
+                let gaps = s.layout.match_viewer(config, area, OpponentView::Off);
                 s.pads = config.replay_input_pads;
                 s.pov_place = config.replay_pov_place;
                 self.export_settings = s;
