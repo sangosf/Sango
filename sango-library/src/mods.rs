@@ -171,8 +171,12 @@ fn read_package(
     storage: &dyn Storage,
     path: &Path,
     listed: Option<(&str, &semver::Version, &Entry)>,
+    reads: &mut Reads,
 ) -> Result<Package, String> {
-    let raw = storage.read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let raw = storage.read(path).map_err(|e| {
+        reads.failed();
+        format!("{}: {e}", path.display())
+    })?;
     if let Some((_, _, entry)) = listed {
         entry.verify(&raw).map_err(|e| e.to_string())?;
     }
@@ -195,9 +199,13 @@ fn replaced_package(
     name: &str,
     version: &semver::Version,
     entry: &Entry,
+    reads: &mut Reads,
 ) -> Option<(Package, Entry)> {
-    let raw = storage.read(path).ok()?;
-    let package = read_package(storage, path, None).ok()?;
+    let Ok(raw) = storage.read(path) else {
+        reads.failed();
+        return None;
+    };
+    let package = read_package(storage, path, None, reads).ok()?;
     let fresh = Entry::describe(&package.manifest, entry.path.clone(), &raw);
     fresh.matches(name, version, &package.manifest).ok()?;
     Some((package, fresh))
@@ -276,6 +284,12 @@ impl Reads<'_> {
     }
 
     fn wrote(&mut self) {
+        self.tracked = false;
+    }
+
+    /// A file it couldn't read (one another program holds, say) may read
+    /// next time with nothing in the listing changed.
+    fn failed(&mut self) {
         self.tracked = false;
     }
 }
@@ -377,7 +391,7 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
         {
             continue;
         }
-        match read_package(storage, path, None) {
+        match read_package(storage, path, None, &mut reads) {
             Ok(p) => push(&mut packages, p),
             Err(e) => problems.push(e),
         }
@@ -435,7 +449,10 @@ fn read_list(
     let raw = match crate::storage::read_opt(storage, list_path) {
         Ok(Some(raw)) => raw,
         Ok(None) => return problems.push(format!("{}: mod list not found", list_path.display())),
-        Err(e) => return problems.push(format!("{}: {e}", list_path.display())),
+        Err(e) => {
+            reads.failed();
+            return problems.push(format!("{}: {e}", list_path.display()));
+        }
     };
     let index = match Index::parse(&String::from_utf8_lossy(&raw)) {
         Ok(index) => index,
@@ -460,12 +477,12 @@ fn read_list(
         if remote && !storage.is_file(&file) {
             continue;
         }
-        match read_package(storage, &file, Some((name, version, entry))) {
+        match read_package(storage, &file, Some((name, version, entry)), reads) {
             Ok(p) => push(packages, p),
             // Only a file the list points at can be swapped by hand; a
             // package at a full address is the site's.
             Err(e) => match (own && !entry.is_url())
-                .then(|| replaced_package(storage, &file, name, version, entry))
+                .then(|| replaced_package(storage, &file, name, version, entry, reads))
                 .flatten()
             {
                 Some((p, fresh)) => {
@@ -1332,10 +1349,15 @@ bytes = \"00\"
         times: std::sync::Mutex<std::collections::HashMap<PathBuf, u64>>,
         clock: std::sync::atomic::AtomicU64,
         reads: std::sync::Mutex<std::collections::HashMap<PathBuf, usize>>,
+        /// A file another program holds: reading it fails.
+        locked: std::sync::Mutex<Option<PathBuf>>,
     }
 
     impl Storage for Timed {
         fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+            if self.locked.lock().unwrap().as_deref() == Some(path) {
+                return Err(std::io::ErrorKind::PermissionDenied.into());
+            }
             let raw = self.files.read(path)?;
             *self.reads.lock().unwrap().entry(path.to_path_buf()).or_default() += 1;
             Ok(raw)
@@ -1442,5 +1464,36 @@ bytes = \"00\"
         storage.remove_file(&file).unwrap();
         fetch_remote(&http, &storage, &config).await.unwrap();
         assert_eq!(storage.files.read(&file).unwrap(), raw);
+    }
+
+    #[tokio::test]
+    async fn a_package_that_could_not_be_read_is_read_again() {
+        let _turn = SCAN_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let storage = Timed::default();
+        let mut config = Config::default();
+        config.data_path = PathBuf::from("/locked");
+        config.main_mod_list = "off".into();
+        let v = semver::Version::new(1, 0, 0);
+        let loose = config.mods_path().join("locked-1.0.0.sangomod");
+        let (_, raw) = titled("locked", "a");
+        storage.write(&loose, &raw).unwrap();
+        storage
+            .write(&config.mods_path().join(sango_mods::index::FILE_NAME), Index::default().to_json().as_bytes())
+            .unwrap();
+        let listing = storage.list(&scan_roots(&config)).await;
+        assert!(listing.entries().iter().all(|e| e.modified.is_some()));
+
+        *storage.locked.lock().unwrap() = Some(loose.clone());
+        assert_eq!(scan(&storage, &config, &listing).len(), 1, "held by another program");
+        assert!(find("locked", &v).is_none());
+        // Let go: the same listing reads it again.
+        *storage.locked.lock().unwrap() = None;
+        assert!(scan(&storage, &config, &listing).is_empty());
+        assert!(find("locked", &v).is_some());
+        // Read once, it may be skipped.
+        let reads = || storage.reads.lock().unwrap().get(&loose).copied().unwrap_or(0);
+        let before = reads();
+        assert!(scan(&storage, &config, &listing).is_empty());
+        assert_eq!(reads(), before);
     }
 }
