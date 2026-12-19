@@ -378,28 +378,6 @@ impl Framebuffer {
         diag::FRAME_WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// Emu side: put `pixels` up by moving its buffer into the surface,
-    /// handing back in `pixels` an earlier frame's buffer the host no
-    /// longer holds (or an empty one): no copy, and once the buffers go
-    /// round, no allocation. A wrong-sized frame is dropped (and left in
-    /// `pixels`) as in [`write_scaled`](Self::write_scaled).
-    pub fn swap_scaled(&self, scale: u32, pixels: &mut Vec<u8>) {
-        if scale == 0 || pixels.len() != self.2 * (scale * scale) as usize {
-            return;
-        }
-        let mut vbuf = self.0.lock().unwrap();
-        vbuf.scale = scale;
-        let old = std::mem::replace(&mut vbuf.pixels, std::sync::Arc::new(std::mem::take(pixels)));
-        vbuf.retired.push(old);
-        if let Some(i) = vbuf.retired.iter().position(|b| std::sync::Arc::strong_count(b) == 1) {
-            *pixels = std::sync::Arc::try_unwrap(vbuf.retired.swap_remove(i)).unwrap_or_default();
-        }
-        while vbuf.retired.len() > RETIRED_KEPT {
-            vbuf.retired.remove(0);
-        }
-        diag::FRAME_WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }
-
     /// Emu side: put up a shared frame (a display renderer's, as the
     /// console holds it). The same frame again changes nothing. `spare`,
     /// when empty, gets back an earlier frame's buffer nobody holds any
