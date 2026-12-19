@@ -1385,6 +1385,15 @@ fn hp_bonus(data: &[u8], cart: &rom::Assets) -> u32 {
     abilities + noise
 }
 
+/// The equipped folder byte as the game reads it: 0-3, anything else
+/// Folder 1 (0).
+fn equipped_folder_of(byte: u8) -> usize {
+    match byte as usize {
+        folder if folder < NUM_FOLDERS => folder,
+        _ => 0,
+    }
+}
+
 /// One file of the flash (0 DATA01, 1 DATA02), decoded: its data, and
 /// its small region's bytes when they read. None when the data doesn't.
 fn read_file(flash: &[u8], file: usize) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
@@ -1433,16 +1442,7 @@ impl Save {
         if let Some(save) = (0..FILE_REGIONS.len()).find_map(|file| Self::open(buf, file).ok()) {
             return Ok(save);
         }
-        Ok(Save {
-            flash,
-            version,
-            file: 0,
-            data: vec![0; DATA_SIZE],
-            small: None,
-            small_edited: false,
-            edited: false,
-            card_list_before_fix: None,
-        })
+        Ok(Self::untouched(flash, version, 0, vec![0; DATA_SIZE], None))
     }
 
     /// The flash a dump is (padded to the chip's size), and the version
@@ -1477,7 +1477,13 @@ impl Save {
     pub fn open(buf: &[u8], file: usize) -> Result<Self, Error> {
         let (flash, version) = Self::flash_and_version(buf)?;
         let (data, small) = read_file(&flash, file).ok_or(Error::InvalidSize(buf.len()))?;
-        Ok(Save {
+        Ok(Self::untouched(flash, version, file, data, small))
+    }
+
+    /// A Save of file `file` (0 DATA01, 1 DATA02) with these bytes, nothing
+    /// edited yet.
+    fn untouched(flash: Vec<u8>, version: Version, file: usize, data: Vec<u8>, small: Option<Vec<u8>>) -> Save {
+        Save {
             flash,
             version,
             file,
@@ -1486,7 +1492,7 @@ impl Save {
             small_edited: false,
             edited: false,
             card_list_before_fix: None,
-        })
+        }
     }
 
     pub fn version(&self) -> Version {
@@ -1501,8 +1507,14 @@ impl Save {
     /// Set the play time, at most [`MAX_PLAY_TIME`] as the game's tick
     /// stops it. Nothing when the small region doesn't read.
     pub fn set_play_time(&mut self, ticks: u32) {
+        self.edit_small(|small| put_u32(small, PLAY_TIME, ticks.min(MAX_PLAY_TIME)));
+    }
+
+    /// Run `f` on the small region's bytes and mark them edited. Nothing
+    /// when the small region doesn't read.
+    fn edit_small(&mut self, f: impl FnOnce(&mut Vec<u8>)) {
         if let Some(small) = self.small.as_mut() {
-            put_u32(small, PLAY_TIME, ticks.min(MAX_PLAY_TIME));
+            f(small);
             self.small_edited = true;
         }
     }
@@ -1563,10 +1575,7 @@ impl Save {
     }
 
     pub fn equipped_folder(&self) -> usize {
-        match self.data[EQUIPPED_FOLDER] as usize {
-            folder if folder < NUM_FOLDERS => folder,
-            _ => 0,
-        }
+        equipped_folder_of(self.data[EQUIPPED_FOLDER])
     }
 
     pub fn set_equipped_folder(&mut self, folder: usize) {
@@ -2077,10 +2086,7 @@ impl Save {
     /// none), else to the first of them in the folder. None for an empty
     /// folder.
     pub fn lead_card(data: &[u8], cards: &rom::PickerCards) -> Option<u16> {
-        let folder = match *data.get(EQUIPPED_FOLDER)? as usize {
-            folder if folder < NUM_FOLDERS => folder,
-            _ => 0,
-        };
+        let folder = equipped_folder_of(*data.get(EQUIPPED_FOLDER)?);
         let archive = Self::archive_on(data, folder);
         let mut ids: Vec<u16> = match archive {
             Some(archive) => archive.cards.to_vec(),
@@ -2167,28 +2173,26 @@ impl Save {
             };
             for folder in 0..NUM_FOLDERS {
                 for slot in 0..FOLDER_SIZE {
-                    let at = Self::folder_card_at(folder, slot);
-                    let id = swap(u16_at(&self.data, at));
-                    put_u16(&mut self.data, at, id);
+                    self.map_u16(Self::folder_card_at(folder, slot), &swap);
                 }
             }
             for slot in 0..FOLDER_SIZE {
-                let at = Self::profile(0) + PROFILE_FOLDER + slot * 2;
-                let id = swap(u16_at(&self.data, at));
-                put_u16(&mut self.data, at, id);
+                self.map_u16(Self::profile(0) + PROFILE_FOLDER + slot * 2, &swap);
             }
             for base in CARD_FLAGS {
-                let (x, y) = (self.flag(base + ba), self.flag(base + rj));
-                self.set_flag(base + ba, y);
-                self.set_flag(base + rj, x);
+                self.swap_flags(base + ba, base + rj);
             }
         }
         let (ba, rj) = VERSION_STAR_FLAGS;
-        let (x, y) = (self.flag(ba), self.flag(rj));
-        self.set_flag(ba, y);
-        self.set_flag(rj, x);
+        self.swap_flags(ba, rj);
         self.version = to;
         self.edited = true;
+    }
+
+    /// Replace the u16 at `at` with what `f` makes of it.
+    fn map_u16(&mut self, at: usize, f: impl Fn(u16) -> u16) {
+        let value = f(u16_at(&self.data, at));
+        put_u16(&mut self.data, at, value);
     }
 
     /// A profile's game version ([`PROFILE_VERSION`]).
@@ -2234,7 +2238,7 @@ impl Save {
     /// null matches are the small region's count the game shows
     /// ([`NULL_MATCHES`]), 0 when the small region doesn't read.
     pub fn profile_number(&self, profile: usize, field: ProfileNumber) -> u16 {
-        if profile == 0 && field == ProfileNumber::OnlineNullMatches {
+        if Self::is_small_null_matches(profile, field) {
             return self.small.as_ref().map_or(0, |small| small[NULL_MATCHES] as u16);
         }
         u16_at(&self.data, Self::profile(profile) + field.offset())
@@ -2243,7 +2247,7 @@ impl Save {
     /// The most a profile's number field takes: [`MAX_NULL_MATCHES`] for
     /// Mega Man's online null matches, else [`ProfileNumber::max`].
     pub fn profile_number_max(profile: usize, field: ProfileNumber) -> u16 {
-        if profile == 0 && field == ProfileNumber::OnlineNullMatches {
+        if Self::is_small_null_matches(profile, field) {
             MAX_NULL_MATCHES
         } else {
             field.max()
@@ -2255,7 +2259,7 @@ impl Save {
     /// its +0x5e copy (nothing when the small region doesn't read).
     pub fn set_profile_number(&mut self, profile: usize, field: ProfileNumber, value: u16) {
         let value = value.min(Self::profile_number_max(profile, field));
-        if profile == 0 && field == ProfileNumber::OnlineNullMatches {
+        if Self::is_small_null_matches(profile, field) {
             let Some(small) = self.small.as_mut() else {
                 return;
             };
@@ -2264,6 +2268,12 @@ impl Save {
         }
         put_u16(&mut self.data, Self::profile(profile) + field.offset(), value);
         self.edited = true;
+    }
+
+    /// Whether `field` of `profile` is Mega Man's online null matches, the
+    /// count the small region keeps ([`NULL_MATCHES`]).
+    fn is_small_null_matches(profile: usize, field: ProfileNumber) -> bool {
+        profile == 0 && field == ProfileNumber::OnlineNullMatches
     }
 
     /// Whether the online match poweroff flag is set ([`ONLINE_POWEROFF`]),
@@ -2275,10 +2285,7 @@ impl Save {
     /// Set or clear the online match poweroff flag. Nothing when the small
     /// region doesn't read.
     pub fn set_online_poweroff(&mut self, on: bool) {
-        if let Some(small) = self.small.as_mut() {
-            small[ONLINE_POWEROFF] = on as u8;
-            self.small_edited = true;
-        }
+        self.edit_small(|small| small[ONLINE_POWEROFF] = on as u8);
     }
 
     /// Brother slot `slot`'s kind byte (1-6), see [`BrotherSlot`].
@@ -2321,6 +2328,13 @@ impl Save {
         let at = Self::flag_at(flag);
         let bits = u16_at(&self.data, at) & !(1 << (flag & 15)) | (on as u16) << (flag & 15);
         put_u16(&mut self.data, at, bits);
+    }
+
+    /// Swap game flags `a` and `b`.
+    fn swap_flags(&mut self, a: usize, b: usize) {
+        let (x, y) = (self.flag(a), self.flag(b));
+        self.set_flag(a, y);
+        self.set_flag(b, x);
     }
 
     /// Whether server `server` (1-56) is unlocked; the game's Brother
