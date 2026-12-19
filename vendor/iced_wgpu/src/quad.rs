@@ -73,7 +73,7 @@ impl State {
         quads: &Batch,
         transformation: Transformation,
         scale: f32,
-        rounding: Option<(Rectangle, [f32; 4])>,
+        rounding: [Option<(Rectangle, [f32; 4])>; 2],
     ) {
         if self.layers.len() <= self.prepare_layer {
             self.layers
@@ -217,7 +217,7 @@ impl Layer {
         quads: &Batch,
         transformation: Transformation,
         scale: f32,
-        rounding: Option<(Rectangle, [f32; 4])>,
+        rounding: [Option<(Rectangle, [f32; 4])>; 2],
     ) {
         self.update(device, encoder, belt, transformation, scale, rounding);
 
@@ -238,7 +238,7 @@ impl Layer {
         belt: &mut wgpu::util::StagingBelt,
         transformation: Transformation,
         scale: f32,
-        rounding: Option<(Rectangle, [f32; 4])>,
+        rounding: [Option<(Rectangle, [f32; 4])>; 2],
     ) {
         let uniforms = Uniforms::new(transformation, scale, rounding);
         let bytes = bytemuck::bytes_of(&uniforms);
@@ -356,32 +356,42 @@ struct Uniforms {
     /// Sango: its corner radii (top left, top right, bottom right,
     /// bottom left).
     clip_radii: [f32; 4],
+    /// Sango: a second such cut (a frame inside a cut scroll area).
+    clip2: [f32; 4],
+    clip2_radii: [f32; 4],
 }
 
 impl Uniforms {
     fn new(
         transformation: Transformation,
         scale: f32,
-        rounding: Option<(Rectangle, [f32; 4])>,
+        rounding: [Option<(Rectangle, [f32; 4])>; 2],
     ) -> Uniforms {
-        let (clip, clip_radii) = match rounding {
-            Some((rect, radii)) if rect.width > 0.0 && rect.height > 0.0 => {
-                ([rect.x, rect.y, rect.width, rect.height], radii)
-            }
-            _ => ([0.0; 4], [0.0; 4]),
+        // An empty cut hides everything: a width of 1/1000 px keeps it
+        // from reading as "no cut".
+        let cut = |rounding: Option<(Rectangle, [f32; 4])>| match rounding {
+            Some((rect, radii)) => (
+                [rect.x, rect.y, rect.width.max(0.001), rect.height.max(0.0)],
+                radii,
+            ),
+            None => ([0.0; 4], [0.0; 4]),
         };
+        let (clip, clip_radii) = cut(rounding[0]);
+        let (clip2, clip2_radii) = cut(rounding[1]);
         Self {
             transform: *transformation.as_ref(),
             scale,
             _padding: [0.0; 3],
             clip,
             clip_radii,
+            clip2,
+            clip2_radii,
         }
     }
 }
 
 impl Default for Uniforms {
     fn default() -> Self {
-        Self::new(Transformation::IDENTITY, 1.0, None)
+        Self::new(Transformation::IDENTITY, 1.0, [None; 2])
     }
 }

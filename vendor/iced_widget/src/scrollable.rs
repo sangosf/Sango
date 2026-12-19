@@ -82,6 +82,7 @@ pub struct Scrollable<
     on_scroll: Option<Box<dyn Fn(Viewport) -> Message + 'a>>,
     class: Theme::Class<'a>,
     last_status: Option<Status>,
+    round_clip: Option<f32>,
 }
 
 impl<'a, Message, Theme, Renderer> Scrollable<'a, Message, Theme, Renderer>
@@ -111,6 +112,7 @@ where
             on_scroll: None,
             class: Theme::default(),
             last_status: None,
+            round_clip: None,
         }
         .enclose()
     }
@@ -235,6 +237,14 @@ where
     /// By default, it is disabled.
     pub fn auto_scroll(mut self, auto_scroll: bool) -> Self {
         self.auto_scroll = auto_scroll;
+        self
+    }
+
+    /// Sango: cuts the contents' quads to the view with corners rounded by
+    /// `radius`, so a frame scrolled past the view's edge ends there in
+    /// round corners as it does at its own ends.
+    pub fn round_clip(mut self, radius: impl Into<Pixels>) -> Self {
+        self.round_clip = Some(radius.into().0);
         self
     }
 
@@ -1288,6 +1298,18 @@ where
 
         // Draw inner content
         if scrollbars.active() {
+            if let Some(radius) = self.round_clip {
+                // The view across the contents' width (not under an
+                // embedded scrollbar).
+                let shown = Rectangle {
+                    x: content_bounds.x - translation.x,
+                    y: content_bounds.y - translation.y,
+                    ..content_bounds
+                };
+                if let Some(cut) = visible_bounds.intersection(&shown) {
+                    crate::graphics::layer::round_next_layer(cut, [radius; 4]);
+                }
+            }
             renderer.with_layer(visible_bounds, |renderer| {
                 renderer.with_translation(
                     Vector::new(-translation.x, -translation.y),
@@ -1338,7 +1360,10 @@ where
                             } else {
                                 style
                             };
-                            let mut plate = first.union(&last);
+                            // The whole scroll area's length, past the
+                            // arrows to its ends.
+                            let _ = (first, last);
+                            let mut plate = scrollbar.total_bounds;
                             if scrollbar.bounds.height > scrollbar.bounds.width {
                                 plate.x = scrollbar.bounds.x;
                                 plate.width = scrollbar.bounds.width;

@@ -6,6 +6,9 @@ struct Globals {
     // corner radii.
     clip: vec4<f32>,
     clip_radii: vec4<f32>,
+    // Sango: a second such cut (a frame inside a cut scroll area).
+    clip2: vec4<f32>,
+    clip2_radii: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -17,17 +20,26 @@ fn rounded_box_sdf(p: vec2<f32>, size: vec2<f32>, corners: vec4<f32>) -> f32 {
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - corner;
 }
 
-// Sango: how much of the pixel at `p` lies inside the rounded rectangle
-// the layer cuts its quads to (1 when it cuts nothing).
-fn clip_coverage(p: vec2<f32>) -> f32 {
-    if (globals.clip.z <= 0.0) {
+// Sango: how much of the pixel at `p` lies inside a rounded rectangle
+// (1 when its width is 0: no cut).
+fn cut_coverage(p: vec2<f32>, rect: vec4<f32>, radii: vec4<f32>) -> f32 {
+    if (rect.z <= 0.0) {
         return 1.0;
     }
-    let size = globals.clip.zw;
+    let size = rect.zw;
     let dist = rounded_box_sdf(
-        -(p - globals.clip.xy - size * 0.5) * 2.0,
+        -(p - rect.xy - size * 0.5) * 2.0,
         size,
-        globals.clip_radii * 2.0
+        radii * 2.0
     ) / 2.0;
     return clamp(0.5 - dist, 0.0, 1.0);
+}
+
+// Sango: how much of the pixel at `p` lies inside both rounded
+// rectangles the layer cuts its quads to.
+fn clip_coverage(p: vec2<f32>) -> f32 {
+    return min(
+        cut_coverage(p, globals.clip, globals.clip_radii),
+        cut_coverage(p, globals.clip2, globals.clip2_radii)
+    );
 }

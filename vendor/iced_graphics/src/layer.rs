@@ -42,16 +42,20 @@ pub trait Layer: Default {
     /// Merges a [`Layer`] with the current one.
     fn merge(&mut self, _layer: &mut Self);
 
-    /// Sango: the rounded rectangle the [`Layer`]'s quads are cut to, if
-    /// any: its bounds and corner radii (top left, top right, bottom
-    /// right, bottom left).
-    fn rounding(&self) -> Option<Rounding> {
-        None
+    /// Sango: the rounded rectangles the [`Layer`]'s quads are cut to
+    /// (see [`Roundings`]).
+    fn rounding(&self) -> Roundings {
+        [None; 2]
     }
 
-    /// Sango: sets the [`Layer`]'s rounded cut (see [`Layer::rounding`]).
-    fn set_rounding(&mut self, _rounding: Option<Rounding>) {}
+    /// Sango: sets the [`Layer`]'s rounded cuts (see [`Layer::rounding`]).
+    fn set_rounding(&mut self, _rounding: Roundings) {}
 }
+
+/// Sango: the rounded rectangles a layer's quads are cut to, all of them:
+/// the outermost (a scroll area's view) and the innermost (a frame in
+/// it). A cut inside two others replaces the inner one.
+pub type Roundings = [Option<Rounding>; 2];
 
 /// Sango: a rounded rectangle quads are cut to: bounds and corner radii
 /// (top left, top right, bottom right, bottom left).
@@ -114,13 +118,18 @@ impl<T: Layer> Stack<T> {
         // Sango: a layer keeps the rounded cut of the one it is in, unless
         // it brings its own.
         let transformation = self.transformation();
-        let rounding = NEXT_ROUNDING
-            .with(std::cell::Cell::take)
-            .map(|(rect, radii)| {
+        let parent = self.layers[self.current].rounding();
+        let rounding = match NEXT_ROUNDING.with(std::cell::Cell::take) {
+            Some((rect, radii)) => {
                 let scale = transformation.scale_factor();
-                (rect * transformation, radii.map(|r| r * scale))
-            })
-            .or_else(|| self.layers[self.current].rounding());
+                let new = Some((rect * transformation, radii.map(|r| r * scale)));
+                match parent[0] {
+                    None => [new, None],
+                    outer => [outer, new],
+                }
+            }
+            None => parent,
+        };
 
         self.previous.push(self.current);
 
@@ -257,7 +266,7 @@ impl<T: Layer> Stack<T> {
         }
 
         self.layers[0].resize(new_bounds);
-        self.layers[0].set_rounding(None);
+        self.layers[0].set_rounding([None; 2]);
         self.current = 0;
         self.active_count = 1;
         self.previous.clear();

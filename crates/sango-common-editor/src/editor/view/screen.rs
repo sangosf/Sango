@@ -402,6 +402,9 @@ pub fn view<'a>(
                         // Once it scrolls, the bar takes room of its own:
                         // panes stop a pane gap short of it, not under it.
                         .spacing(style::PANE_GAP)
+                        // A pane cut by the view's edge ends there in
+                        // round corners, as at its own ends.
+                        .round_clip(crate::widgets::PANE_RADIUS)
                         .width(Fill);
                     (body_scrollable.into(), false)
                 }
