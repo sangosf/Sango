@@ -394,7 +394,8 @@ impl sango_backend_melonds::GameSupport for Pvp {
             fn poll(&mut self, nds: &mut Nds, _events: &EventSink, _round: u32) -> Option<CoreObs> {
                 // This console's own cart's layout: the pair may be Red
                 // Joker and Black Ace.
-                let layout = priming::layout_of(nds).unwrap_or(self.layout);
+                let own = priming::layout_of(nds);
+                let layout = own.unwrap_or(self.layout);
                 let ram = &layout.ram;
                 // Only while a round is running: battle state 1 under the
                 // battle scene. Before the round's init the player objects
@@ -442,8 +443,10 @@ impl sango_backend_melonds::GameSupport for Pvp {
                     custom_self: nds.read8(ram.battle + battle::CUSTOM) == CUSTOM_OPEN,
                     custom_done_self: nds.read8(ram.battle + battle::CUSTOM) == CUSTOM_OPEN
                         && crate::spectator::custom_ok_pressed(nds),
-                    gauge_self: noise_of(nds),
-                    custom_ready: custom_gauge_full(nds),
+                    // The Noise and the Custom Gauge only from a cart
+                    // whose layout is known.
+                    gauge_self: own.map(|own| nds.read32(own.ram.noise_object + 8).min(u16::MAX as u32) as u16),
+                    custom_ready: own.is_some_and(|own| nds.read32(own.ram.custom_gauge) >= CUSTOM_GAUGE_FULL),
                     turn: nds.read8(ram.turn),
                 })
             }
@@ -456,34 +459,9 @@ impl sango_backend_melonds::GameSupport for Pvp {
     }
 }
 
-/// The Custom Gauge is full: the Custom Screen may be opened. The gauge
-/// is a u32 (ov8 data, battle object + 0x584c US / + 0x5644 JP) that
-/// counts up to 0x4000 (its test, RJ US `0x021456f0`, called from the
-/// L/R check `0x0212cbc0`; RE notes docs/wireless_netcode.md).
-fn custom_gauge_full(nds: &mut Nds) -> bool {
-    let gauge = match &nds.read32(0x027f_fe0c).to_le_bytes() {
-        b"CRRE" => 0x0218eff8,
-        b"CRBE" => 0x0218efd8,
-        b"CRRJ" => 0x02188910,
-        b"CRBJ" => 0x021888d0,
-        _ => return false,
-    };
-    nds.read32(gauge) >= 0x4000
-}
-
-/// This console's own player's Noise (tenths of a percent: 3317 is
-/// 331.7%), from the Noise object (+8), per build (RE notes
-/// docs/noise_decay.md).
-fn noise_of(nds: &mut Nds) -> Option<u16> {
-    let object = match &nds.read32(0x027f_fe0c).to_le_bytes() {
-        b"CRRE" => 0x0219a2a8,
-        b"CRBE" => 0x0219a288,
-        b"CRRJ" => 0x02193b98,
-        b"CRBJ" => 0x02193b58,
-        _ => return None,
-    };
-    Some(nds.read32(object + 8).min(u16::MAX as u32) as u16)
-}
+/// The Custom Gauge's value once it is full: the Custom Screen may be
+/// opened (`RAMOffsets::custom_gauge`).
+const CUSTOM_GAUGE_FULL: u32 = 0x4000;
 
 /// Battle state byte: a round running (Custom Screen or fighting).
 const BATTLE_ROUND: u8 = 1;
@@ -721,6 +699,15 @@ pub mod priming {
         /// The comm screen object, for the stall log only. It is heap
         /// allocated but sits at the same address on every run seen.
         comm_object: u32,
+        /// The Custom Gauge, a u32 (ov8 data, battle object + 0x584c US /
+        /// + 0x5644 JP) that counts up to 0x4000, when the Custom Screen
+        /// may be opened (its test, RJ US `0x021456f0`, called from the
+        /// L/R check `0x0212cbc0`; RE notes docs/wireless_netcode.md).
+        pub(super) custom_gauge: u32,
+        /// The Noise object: + 8 this console's own player's Noise, in
+        /// tenths of a percent (3317 is 331.7%; RE notes
+        /// docs/noise_decay.md).
+        pub(super) noise_object: u32,
     }
 
     /// US Red Joker (`CRRE`), where all of this was found.
@@ -774,6 +761,8 @@ pub mod priming {
             comm_aid:           0x0210_c62c,
             pads:               [0x0218_f09c, 0x0218_f0e6],
             comm_object:        0x021a_f730,
+            custom_gauge:       0x0218_eff8,
+            noise_object:       0x0219_a2a8,
         },
         scenes: Scenes {
             logo:               0x0201_3db5,
@@ -837,6 +826,8 @@ pub mod priming {
             comm_aid:           0x0210_c60c,
             pads:               [0x0218_f07c, 0x0218_f0c6],
             comm_object:        0x021a_f710,
+            custom_gauge:       0x0218_efd8,
+            noise_object:       0x0219_a288,
         },
         scenes: Scenes {
             logo:               0x0201_3db5,
@@ -902,6 +893,8 @@ pub mod priming {
             comm_aid:           0x0210_65ec,
             pads:               [0x0218_89b4, 0x0218_89fe],
             comm_object:        0x021a_8f30,
+            custom_gauge:       0x0218_8910,
+            noise_object:       0x0219_3b98,
         },
         scenes: Scenes {
             logo:               0x0201_3dc5,
@@ -962,6 +955,8 @@ pub mod priming {
             comm_aid:           0x0210_65cc,
             pads:               [0x0218_8974, 0x0218_89be],
             comm_object:        0x021a_8ef0,
+            custom_gauge:       0x0218_88d0,
+            noise_object:       0x0219_3b58,
         },
         scenes: Scenes {
             logo:               0x0201_3dc5,
