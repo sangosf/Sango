@@ -5,22 +5,84 @@ drivers, and match engine; it owns threads and native devices. Upstream
 Tango also had a browser host (`tango-lite-web`); Sango removed it and,
 later, the wasm32 branches the shared crates kept for it.
 
+## Crates
+
+| Crate | What it owns |
+| --- | --- |
+| `sango` | The desktop app: the iced shell, tabs and screens, config, sessions, replay export, spectate links, Discord presence. The self-updater is in the code but switched off. |
+| `sango-library` | The user's library and shared settings: game registry, ROM, save, Mod and replay scanners, the catalog, loadout preparation, the Mods and Patches catalog, stats cache. Storage and HTTP go through its `Storage` and `Http` traits. |
+| `sango-mods` | The Mods and Patches format: the `sango.toml` manifest, rebuilding a DS cartridge by file name, BPS diffs, and the conflict check that allows one Mod plus any Patches. Pure data in, ROM image out. |
+| `sango-lobby` | The netplay lobby state machine: connecting, settings exchange, the ready handshake, and the handoff into a match. |
+| `sango-net` | The per-peer transport: control and in-match data channels, WebRTC adapters, direct play by address over WebRTC with no signaling server (`direct_rtc`), reconnect, time sync, and the Debug network-conditions tester. |
+| `sango-net-protocol` | The wire protocol: packet codecs, determinism-critical derivations and compatibility facts. Pure codecs. |
+| `sango-platform` | Small tokio helpers the network and session crates share: spawning, sleeping, deadlines, fixed-period ticks. |
+| `sango-session` | UI-free emulator sessions: single-player, training, live PvP and replay playback drivers, the audio stream, recording and stats sinks. |
+| `sango-match` | The engine-neutral match seam: `Link`, `Console` and `Backend`, the rollback loop, replay playback and seeking, telemetry, audio, state hashing, spectator hiding rules. See [the match-engine guide](sango-match/ARCHITECTURE.md). |
+| `sango-backend-melonds` | The melonDS backend: two emulated DSes over emulated local wireless, a solo DS, and the game-facing `Backend`. |
+| `sango-replay` | The replay file format: the container (header, metadata, RNG seed, SRAM) and the per-tick input stream. |
+| `sango-replay-renderer` | Replay video export: re-simulates a recording and feeds frames and sound to `encoder-facade`. |
+| `sango-spectate` | Live spectating over the relay: `Streamer` uploads a match (header, confirmed inputs, snapshots), `watch` follows one. |
+| `sango-ui` | The game-agnostic iced look shared by the app and the save editor: widgets, style, animation, the Copied! flash. |
+| `sango-gamesupport` | The `Game` and `Family` types every game registers, and the `SaveEditor` embedding API. |
+| `sango-gamesupport-common-dataview` | The headless save and ROM traits (`save::Save`, `rom::Assets`), staged edits, NDS image helpers, LZ77. |
+| `sango-gamesupport-common-ui` | The shared save editor shell and the components the per-game editors use. |
+| `sango-gamesupport-sf3` | Star Force 3's registration: netplay priming into a Wave Battle on melonDS, spectator hiding, save templates. |
+| `sango-gamesupport-sf3-dataview` | Star Force 3 save and ROM parsing: the flash container, folders, the card list, the legit-save checks, ROM tables. |
+| `sango-gamesupport-sf3-ui` | Star Force 3's save editor tabs: Overview, Folder, Abilities, Noise Cards, Brothers, Purpose Card, White Cards, Brother Folders, Miscellaneous. |
+
+Every `sango-gamesupport-*` crate except `sango-gamesupport` itself (the
+two common crates and the three SF3 crates) joins the workspace as a path
+dependency, not through the members list.
+
+Two servers live in this repository but are not Cargo crates. Each has
+its own README:
+
+- `sango-matchmaking-server/`: a Cloudflare Worker in TypeScript. It pairs
+  two players by link code, passes the WebRTC setup between them, and
+  hands out TURN credentials.
+- `sango-spectate-server/`: the live spectating relay, in Node.js
+  (`server.mjs`). It takes both players' uploads, serves viewers and the
+  public list of live matches, and serves the spectate and play web pages.
+
+## Where is feature X
+
+Files are listed in the order the data flows, from the tab to the engine.
+
+| Feature | Start here |
+| --- | --- |
+| Replays: list, playback, stats, video export | `sango/src/tabs/replays/mod.rs`, `sango/src/app/replay.rs`, `sango-library/src/replays.rs`, `sango-session/src/replay.rs`, `sango-replay-renderer/src/lib.rs` |
+| Spectating | `sango/src/tabs/spectate.rs`, `sango/src/app/spectate.rs`, `sango-session/src/pvp/snapshots.rs`, `sango-spectate/src/lib.rs` (streaming) and `watch.rs` (watching), `sango-spectate-server/server.mjs` |
+| Spectator hiding | `sango-match/src/spectator.rs` (the rules), `sango-gamesupport-sf3/src/spectator.rs` (what SF3 hides) |
+| Mods and Patches | `sango/src/tabs/patches.rs`, `sango/src/tabs/play/loadout_strip.rs` (the Play tab pickers), `sango-library/src/mods.rs`, `sango-library/src/download.rs`, `sango-mods/src/manifest.rs`, `sango-mods/src/apply.rs` |
+| The SF3 save editor | `sango-gamesupport-sf3-ui/src/lib.rs` (the tabs), `sango-gamesupport-common-ui/src/editor/mod.rs` (the shell), `sango-gamesupport-sf3-dataview/src/edit.rs`, `sango-gamesupport-sf3-dataview/src/save.rs`, `sango-library/src/loadout/resolve.rs` (`Resolver::preview`) |
+| The screen editor | `sango/src/tabs/settings/graphics.rs`, `sango/src/ui/layout_editor.rs` (the editor, and the DS screen geometry the game view and export share), `sango/src/platform/video/ds_layout.rs` (melonDS's screen layout and touch mapping) |
+| Netplay matches | `sango/src/tabs/play/lobby.rs`, `sango/src/app/lobby.rs`, `sango-lobby/src/state.rs`, `sango-matchmaking-server/src/index.ts`, `sango-session/src/pvp/driver.rs`, `sango-match/src/engine.rs`, `sango-gamesupport-sf3/src/pvp.rs` (priming and the sim versions) |
+| Settings and `config.json` | `sango/src/tabs/settings/mod.rs`, `sango/src/app/settings.rs`, `sango/src/config.rs`, `sango-library/src/config.rs` |
+| ROM and save scanning, first launch | `sango/src/tabs/welcome.rs`, `sango/src/app/library.rs`, `sango-library/src/rom.rs`, `sango-library/src/save.rs` |
+
 ## Dependencies
 
-Arrows point from a consumer to the layer it uses. The frontends also use
-the replay renderer, which takes an engine replay configuration and emits
+Arrows point from a consumer to the layer it uses. The desktop exports
+video with `sango-replay-renderer` (through `sango/src/replay_render.rs`),
+which re-simulates a replay from its engine replay configuration and emits
 video through `encoder-facade`. The library depends on
 `sango-net-protocol` only for the wire game info and settings it reads and
 builds, and the `compat::Facts` it returns to hosts. The host builds the
-lobby's `Settings` from `sango-net-protocol` directly. It does not touch
-`sango-net`: the lobby and the session drive the transport.
+lobby's `Settings` from `sango-net-protocol` directly. It uses `sango-net`
+only for the Debug network-conditions tester (`sango_net::netsim`): the
+lobby and the session drive the transport. The diagram leaves out the
+desktop's direct uses of `sango-net`, `sango-match`, `sango-replay` and
+`sango-gamesupport`.
 
 ```mermaid
 flowchart TD
-    Desktop[sango: desktop host] --> Library[sango-library]
+    Desktop[sango: desktop app] --> Library[sango-library]
     Desktop --> Lobby[sango-lobby]
     Desktop --> Session[sango-session]
+    Desktop --> Spectate[sango-spectate]
+    Desktop --> Renderer[sango-replay-renderer]
     Desktop --> Protocol[sango-net-protocol]
+    Desktop --> UI[sango-ui]
     Lobby --> Net[sango-net]
     Session --> Net
     Net --> Protocol
@@ -31,7 +93,11 @@ flowchart TD
     Session --> Match[sango-match]
     Session --> Protocol
     Session --> Replay[sango-replay]
+    Spectate --> Replay
+    Renderer --> Match
     Library --> Protocol
+    Library --> Mods[sango-mods]
+    Library --> Replay
     Library --> Model[headless save models and validation]
     Library --> Games[per-game registrations]
     Games --> Backends[melonDS backend]
@@ -40,12 +106,13 @@ flowchart TD
 
 | Layer | Owns | Does not own |
 | --- | --- | --- |
-| Frontends | Screens, input mapping, host preferences (appearance, window, audio, netplay knobs), devices, scheduling, application effects | Rollback or game-specific binary layouts |
-| Library | Game registry, catalogs, shared settings (paths, endpoints, selection memory), selection policy, save-file operations, loadout preparation, stats cache | Emulation and session lifetime |
+| Desktop app | Screens, input mapping, host preferences (appearance, window, audio, netplay knobs), devices, scheduling, application effects | Rollback or game-specific binary layouts |
+| Library | Game registry, catalogs, the Mods and Patches catalog and applying a stack to a ROM, shared settings (paths, endpoints, mod lists, selection memory), selection policy, save-file operations, loadout preparation, stats cache | Emulation and session lifetime |
+| Mods | The package format, rebuilding a cartridge, the stacking rules | Filesystem, network, game support |
 | Lobby | Connection negotiation, readiness, committed settings/save exchange | Game registry, catalogs, emulation |
 | Net / platform | Transport, reconnect, shared spawning and timers | Library, game backends, UI |
-| Session | Portable drivers, audio streams, netplay supervision, session controls, priming status, frame-delay rules, multi-screen arrangement geometry | Filesystem, UI toolkit, output devices, desktop worker threads |
-| Match | Backend contracts, rollback coordination, telemetry, replay seeking and analysis | Network connections, frontend pacing, storage paths |
+| Session | Portable drivers, audio streams, netplay supervision, session controls, priming status, frame-delay rules | Filesystem, UI toolkit, output devices, desktop worker threads |
+| Match | Backend contracts, rollback coordination, telemetry, replay seeking and analysis, multi-screen arrangement geometry (`screens`) | Network connections, frontend pacing, storage paths |
 | Backend | Console emulation and linked-console operations | Application UI and library scans |
 | Per-game support | Registration and game-specific engine hooks | Frontend orchestration |
 
@@ -92,7 +159,10 @@ handler, which does no allocation or stderr I/O.
 | Playback, queue, statistics, replay save previews, export requests | `app/replay.rs` |
 | Export thread and progress stream | `replay_render.rs` |
 | Download lifetime, cancellation, stale-result rejection | `app/downloads.rs` |
-| Patch tab effects | `app/patches.rs` |
+| Mods and Patches tab effects and package installs | `app/patches.rs` |
+| Spectate list, joining a live match by list, link or code | `app/spectate.rs` |
+| A Mod's README and changelog popup | `app/package_notes.rs` |
+| Pop-out game windows | `app/game_window.rs` |
 | Deferred playback, queue transitions, analysis job ownership | `app/replay_controller.rs` |
 | Scan completion and selected-save reconstruction | `app/library.rs` |
 | Lobby settings, compatibility, PvP handoff | `app/lobby.rs` |
@@ -101,9 +171,11 @@ handler, which does no allocation or stderr I/O.
 | Clipboard, file manager, external links, window events, Discord | `app/desktop.rs` |
 
 `sango_library::config::Config` holds only the library's settings: the data
-and cache paths, the matchmaking and patch endpoints, and the selection
-memory (last game and family, save per family, patch per save, match type per
-family, favorite patches). `sango/src/config.rs` owns every other setting,
+and cache paths, the matchmaking and spectating endpoints, the mod lists
+(`mod_list`, `main_mod_list`), and the selection memory (last game and
+family, save per family and per version, Mod and Patches stack per version,
+the file picked in a multi-file save, match type per family, favorite
+patches). `sango/src/config.rs` owns every other setting,
 including nickname, language, and frame delay (clamped on load), and
 `flatten`s the library struct into it. `config.json` stays one flat object with the
 keys the single-struct config wrote; tests there pin its key set and round trip.
@@ -119,7 +191,7 @@ screens and the active session, using the existing iced message flow.
 
 ## Session ownership
 
-1. A launcher resolves ROMs, saves, and patches, constructs a portable
+1. A launcher resolves ROMs, saves, and the Mod and Patches stack, constructs a portable
    session, and starts its desktop workers.
 2. It returns a `Launch` containing the runtime and its presentation data.
    While an asynchronous PvP launch is pending, the lobby stays visible.
@@ -134,9 +206,8 @@ screens and the active session, using the existing iced message flow.
 hold the controls: what each message does to the live session and the
 presentation state it acts on (the PvP setup drawers and telemetry history,
 the replay scrub bar). `session/results.rs` cooks a finished match into the
-results card, `stylus.rs` folds pointer events into a DS touch, and the
-launch loads the game's backdrop art (`backdrop.rs`) so drawing never reads
-a file. `session/view` only renders: `frame.rs` presents the frames,
+results card, and `stylus.rs` folds pointer events into a DS touch.
+`session/view` only renders: `frame.rs` presents the frames,
 `hud.rs` the floating chrome every kind shares, `priming.rs` the priming
 notice, and one module per session kind composes them. The App performs the
 effects: it persists preferences the session changed (frame delay, pane
@@ -145,11 +216,10 @@ or cancels clip exports, watches replays, and skips to the next queued one.
 Closing a session resets its presentation to the defaults in one step; only
 the install counter, the frame revisions, and the results card survive.
 
-`sango-match::screens::Arrangement` is the one geometry for presenting a
-multi-screen composition: the desktop maps its DS stacking and primary
-screen settings onto it, then re-packs frames and places the stylus area
-through it. The video exporter
-stacks each seat through the same `Arrangement::STACKED`, in place.
+The desktop places the DS screens and maps the stylus through
+`sango/src/platform/video/ds_layout.rs`, a port of melonDS 1.1's screen
+layout (`setup`, `Layout::touch`). The video exporter re-packs each seat
+with `sango-match::screens::Arrangement::STACKED`, in place.
 
 A playback session that should double as its replay's analysis is built with
 `want_stats`; the desktop's prefetch thread reports the fold through its own
@@ -162,7 +232,8 @@ its game.
 Single-player save write-back is decided by
 `sango-session::singleplayer::SaveWriteback`: it refuses a cart image that
 does not parse as a save, keeps the file's tail, and skips unchanged images.
-Each host schedules the checks and performs the write.
+The desktop's `SaveBackup` (`sango/src/session/runtime.rs`) schedules the
+checks and performs the write.
 
 That same teardown handles an abandoned lobby handoff, an error after only
 some replay workers started, replacement, explicit close, and application
@@ -173,8 +244,9 @@ to the results screen.
 ## Netplay
 
 `sango-lobby` depends on `sango-net` and `sango-platform`, independently of
-library catalogs and emulator backends. Hosts resolve compatibility facts
-(ROM availability, patch availability, compatibility tags) with
+library catalogs and emulator backends. The host resolves compatibility
+facts (whether it has the peer's ROM, matching compatibility tags, a
+matching Mod and Patches stack, and a package it still has to download) with
 `sango-library::Catalog::compatibility_facts`. The fact type,
 `sango-net-protocol::compat::Facts`, sits below both crates, so the library
 returns it and the lobby consumes it unchanged.
@@ -182,7 +254,8 @@ returns it and the lobby consumes it unchanged.
 After every lobby report and every local change, the host calls
 `State::reconcile`, passing their Settings builder and fact resolver. It
 resends Settings with deduplication, withdraws readiness when the verdict is
-not Compatible, and returns any patch the host should fetch.
+not Compatible, and returns the Mod or Patch package (name and version)
+the host should fetch from the mod list.
 `State::apply_default_match_type` and `State::pick_match_type` hold the
 match-type policy. Hosts supply the per-family memory from the config's
 `last_match_type_per_family` and record each pick there.
@@ -217,6 +290,13 @@ Disable the session crate's default `netplay` feature for offline drivers.
   reconnects, and announces orderly shutdown.
 - `pvp/recording.rs` builds metadata and opens the host's replay store.
 - `pvp/mod.rs` exposes controls, status, and shared state.
+- `pvp/setup.rs` assembles the session (`PvpSession::new`): shared state,
+  transport, drivers and recording.
+- `pvp/arrival.rs` tells a late input from a stalled link.
+- `pvp/snapshots.rs` holds the spectator snapshot buffer (`SnapshotBytes`,
+  reused between copies) and its zstd compressor; the drive loop copies the
+  settled state into it.
+- `pvp/netlog.rs` writes the per-match netplay log.
 
 `sango-session::Priming` (from `dyn Session::priming`) reports where a
 session stands on its priming walk, for the host's notices.
@@ -234,34 +314,38 @@ Simulation details and invariants are in
 
 ## Loadout preparation
 
-`sango-library::Catalog` bundles the ROM, save, patch, and replay scanners.
+`sango-library::Catalog` bundles the ROM, save, and replay scanners, and its
+rescans also read the Mods and Patches (`mods::scan`, from `Listings::mods`).
 The host rescans through it (`Catalog::list`, then `rescan`, `rescan_library`,
 or `rescan_replays`), and build preparation inputs with `Catalog::resolver`,
 `Catalog::open_replay`, and `Catalog::compatibility_facts` rather than
 assembling them by hand.
 
 `sango-library::loadout::Selection` is the one selection policy. It holds the
-family, game, save, and patch overlay, and changes only through its pick
-methods, which keep them consistent with each other and the catalog. It
-restores from and persists to the config's per-family save memory and
-per-save patch memory. The desktop's pickers drive it; `reconcile` drops
+family, game, save, and Mod and Patches stack, and changes only through its
+pick methods, which keep them consistent with each other and the catalog. It
+restores from and persists to the config's per-family and per-version save
+memory and its per-version Mod and Patches memory. The desktop's pickers drive it; `reconcile` drops
 picks a rescan retired.
 
 `sango-library::save` owns save-file operations over `Storage`: template
-lookup (patch templates override bundled ones), creation, duplication,
+lookup (the game's bundled templates), creation, duplication,
 renaming, deletion, name sanitizing and disambiguation, and game detection.
 Hosts only format labels.
 
 The host uses `sango-library::loadout::Resolver` for single-player, training,
-and live matches, and for save-editor previews. It resolves the exact game and patch, parses either the
+and live matches, and for save-editor previews. It resolves the exact game
+and Mod and Patches stack, parses either the
 saved file or an explicitly supplied snapshot, derives patched assets, and
 returns structured validation findings without creating an editor or emulator.
-Match preparation checks both committed simulation versions. A missing patch
-fails the launch rather than silently running the clean ROM. Scanner guards
+Match preparation checks both committed simulation versions. A missing or
+clashing Mod or Patch fails the launch rather than silently running the
+clean ROM. Scanner guards
 are released before patch I/O and asset preparation.
 
-`Resolver::preview` prepares a save for the editor best-effort: a patch that
-fails to apply previews the clean ROM instead. `Resolver::preview_replay_seat`
+`Resolver::preview` prepares a save for the editor best-effort: a Mod and
+Patches stack that fails to apply (not installed, or clashing) previews the
+clean ROM instead. `Resolver::preview_replay_seat`
 does the same for one seat of a recording, after checking its simulation
 version. The desktop's `selection.rs` only attaches the editor.
 
@@ -272,13 +356,16 @@ consume headless findings; they do not decide legality.
 ## Replay preparation
 
 A replay stores inputs, so viewing, analyzing, or exporting it runs the game
-again. Every consumer opens one with `sango-library::Catalog::open_replay`
-(`replays::open`), which reads and decodes it through `Storage`, then
-resolves its ROMs with `replays::resolve_roms` to:
+again. A recording on disk is opened with
+`sango-library::Catalog::open_replay` (`replays::open`), which reads and
+decodes it through `Storage`. A live spectated match has no file: it is
+resolved from its header's metadata with `Catalog::resolve_replay`. Both
+resolve ROMs with `replays::resolve_roms` to:
 
 1. Resolve both recorded seats against the game registry.
 2. Check each recorded simulation version against its backend.
-3. Load the clean scanned ROM and apply the exact recorded patch version.
+3. Refuse a seat that ran a Tango patch, then load the clean scanned ROM
+   and apply the exact recorded Mod and Patches versions.
 4. Return games and ROM bytes in absolute player order.
 
 The recording's local-player index changes perspective, never seat order.
@@ -289,12 +376,41 @@ Missing patches and incompatible simulations fail before emulation starts.
 scanner lock before patch I/O and leaves the clean cached ROM unchanged.
 
 Storage and HTTP go through the library traits, whose adapters use the
-filesystem and reqwest. Save-editor previews (`Resolver::preview`) can intentionally
-recover from a missing patch; simulation input preparation cannot.
+filesystem and reqwest. Save-editor previews (`Resolver::preview`) can
+intentionally recover from a missing Mod or Patch; simulation input
+preparation cannot.
+
+## Mods and Patches
+
+`sango-mods` defines a package: its `sango.toml` manifest, the files it
+replaces or edits by name in the DS cartridge, and the stacking rules: at
+most one Mod, loaded first, then Patches in priority order
+(`apply::order`), with `footprint.rs` deciding when two packages' changes
+clash. `apply::build` turns a clean
+ROM and a stack into the image a match plays. `sango-library/src/mods.rs`
+lists the packages (built-ins, Sango's main mod list, the player's mod list,
+loose `.sangomod` files and the ones the installer ships) and applies a
+chosen stack. `download.rs` fetches a package from a mod list and checks it,
+and `mod_maker.rs` packs a package from edited ROMs. The desktop shows them
+in `tabs/patches.rs`, `tabs/make_patch.rs` and the Play tab's pickers.
+
+## Spectating
+
+A live match streams to the spectating relay (`sango-spectate-server`).
+`sango-session::pvp` hands confirmed inputs and settled snapshots
+(`pvp/snapshots.rs`) to a host-supplied spectate sink, and the desktop
+uploads them with `sango_spectate::Streamer`. A viewer follows the match
+with `sango_spectate::watch` and plays it as a live replay
+(`session::launch::build_live_playback`). What a viewer may see of each
+player's screens is `sango-match/src/spectator.rs` plus each game's rules
+(`sango-gamesupport-sf3/src/spectator.rs`). Hiding works on the viewer's
+display and sound only, so the viewer's emulation stays the match's.
 
 ## Boundary checks
 
 `tools/check_workspace.py --resolved` checks the allowed direct crate edges
-of every shared layer and the resolved headless Cargo graphs. It also rejects direct filesystem persistence in
-session code. CI exercises offline
+of every shared layer and the resolved headless Cargo graphs. It also rejects
+direct filesystem use in session code, except the diagnostics logs it names
+in `DIAGNOSTIC_LOGS`. Arguments after `--` go to `cargo tree`, for the
+`--config patch...` keys a local build uses. CI exercises offline
 sessions, the standalone lobby/transport, and headless save preparation.

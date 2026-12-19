@@ -20,18 +20,12 @@ possible is listed in [SANGO_CREDITS.md](SANGO_CREDITS.md) and
 
 Install Rust stable, a C/C++ compiler, CMake, Ninja, and Protocol Buffers
 (`protoc`). Native dependencies include emulator and networking libraries
-built from source. Platform package lists and release setup are in
-[the native CI workflow](.github/workflows/ci.yaml).
+built from source. Platform package lists are in
+[the CI workflow](.github/workflows/ci.yaml), and the release setup is in
+[the release workflow](.github/workflows/release.yaml).
 
 ```sh
 cargo run --release --bin sango
-```
-
-The desktop app enables all supported games by default. For a build with
-only one game, disable the defaults explicitly:
-
-```sh
-cargo run --release --bin sango --no-default-features --features gamesupport-sf3
 ```
 
 Use `cargo build --release --bin sango` to build without launching.
@@ -42,26 +36,31 @@ optimized `release-dist` profile.
 
 | Area | Location | Responsibility |
 | --- | --- | --- |
-| Desktop app | `sango` | Application state, tabs, native input/audio/video, updates |
+| Desktop app | `sango` | Application state, tabs, input/audio/video, spectate links, Discord presence |
 | Library | `sango-library` | Game registry, catalogs, shared loadout preparation and stats persistence |
+| Mods and Patches | `sango-mods` | The package format, stacking rules, building the ROM a loadout plays |
 | Sessions | `sango-session` | Single-player, optional netplay, training, replay drivers |
 | Match engine | `sango-match` | Backend interfaces, rollback coordination, audio, telemetry |
 | Emulator | `sango-backend-melonds` | The DS implementation (melonDS) |
-| Matchmaking | `sango-lobby`, `sango-net-protocol` | Lobby state and wire messages |
+| Lobby and wire protocol | `sango-lobby`, `sango-net-protocol` | Lobby state and wire messages |
 | Transport / platform | `sango-net`, `sango-platform` | Connections, reconnect, shared tasks and timers |
 | Replays | `sango-replay`, `sango-replay-renderer` | Recording format and video export |
+| Spectating | `sango-spectate` | Streaming a live match to the relay and watching one |
 | Game interface | `sango-gamesupport` | ROM identity, save/editor contracts, engine hooks |
 | Per-game support | `sango-gamesupport-<game>` | Registration and game-specific engine integration |
 | Save and ROM data | `sango-gamesupport-<game>-dataview` | Binary layouts, parsing, assets |
 | Save editors | `sango-gamesupport-<game>-ui` | Per-game editor presentation |
 | Shared game support | `sango-gamesupport-common-*` | Parsing, editor state and controls |
 | Shared UI | `sango-ui` | Styles, widgets, animation, copy feedback |
+| Matchmaking server | `sango-matchmaking-server/` | Pairs players by link code (Cloudflare Worker, TypeScript, not a Cargo crate) |
+| Spectating relay | `sango-spectate-server/` | Relays live matches to viewers, serves the spectate pages (Node.js, not a Cargo crate) |
 
-Per-game crates join the workspace through path dependencies. A plain
-root build uses `default-members`.
+Per-game crates join the workspace through path dependencies.
+`sango-backend-melonds` is listed in `members` but not in
+`default-members`. A plain root build uses `default-members`.
 
-[ARCHITECTURE.md](ARCHITECTURE.md) traces session startup, netplay, and
-replay processing. [CONTRIBUTING.md](CONTRIBUTING.md) documents checks and
+[ARCHITECTURE.md](ARCHITECTURE.md) lists every crate, says where each
+feature lives, and traces session startup, netplay, and replay processing. [CONTRIBUTING.md](CONTRIBUTING.md) documents checks and
 how to add a game or dependency.
 
 ## License

@@ -15,7 +15,7 @@ The host advances the simulation and decides how to pace it. See
 | --- | --- |
 | `Backend` | Game-specific entry point: rates, layout, simulation version, solo/match/replay construction |
 | `Link` | Two linked consoles advanced, captured, and restored as one unit |
-| `Side` | Borrowed view of one console's display, audio, save data, and telemetry |
+| `Side` | Borrowed view of one console's display, audio, and save data |
 | `Console` | One independently running console |
 | `HostInput` | Buttons and optional stylus coordinates |
 | `Snapshot` | Opaque capture understood by its originating backend |
@@ -36,6 +36,14 @@ The host receives confirmed input pairs and telemetry. The boundary
 `[0, confirmed)` identifies settled ticks; replay writing and statistics
 consume only that settled history. `Throttler` turns clock skew and
 speculation balance into a pacing adjustment for the leading peer.
+`governor::PhaseGovernor` trims the pacer's period from the clock sync's
+tick phase, so both peers tick at the same moment; `Throttler` is the
+backstop for leads of a tick or more.
+
+Two desync checks run during a match. `Link::state_hash` (built with
+`statehash::StateHasher`) is compared PC against PC, and
+`split::SplitCheck` compares the pair's two consoles each battle frame from
+confirmed telemetry views.
 
 `solo::Solo` drives one console for single-player sessions. Training uses a
 local linked match with a host-supplied dummy controller.
@@ -51,15 +59,16 @@ The backend declares a `ScreenLayout` and supplies RGBA8 frames matching it.
 The host selects visible seats and screens, allowing replay PiP, training
 views, and DS layout preferences without teaching the simulation about UI
 widgets. Sessions compose multiple screens side by side;
-`sango-session::screens` re-arranges that composition for presentation. Replay/video consumers keep the backend's rational frame and sample
+`sango_match::screens` re-arranges that composition for presentation and
+video export. Replay/video consumers keep the backend's rational frame and sample
 rates exact until pacing or resampling requires floating point.
 
 ## Replay and analysis
 
 The recording format lives in **`sango-replay`**, not this crate. It stores
 boot metadata, SRAM, RNG seed, and confirmed input pairs. The library resolves
-recorded game identities, simulation versions, and exact patches before any
-re-simulation begins.
+recorded game identities, simulation versions, and the exact Mod and Patches
+stack each side ran before any re-simulation begins.
 
 `replay::ReplaySet` is constructed through the backend's `ReplayBoot`:
 
@@ -79,9 +88,19 @@ headless analysis (`sango-session::replay::analyze`), and video export build
 from it.
 
 `analysis::StatsBuilder` folds confirmed samples and events for live matches
-and offline replay analysis. `telemetry` stores rollback-aware observations;
-`battle` defines their data. The stats codec is here; filesystem sidecar paths
+and offline replay analysis. `telemetry` defines the observations and
+stores them rollback-aware. The stats codec is here; filesystem sidecar paths
 and persistence live in `sango-library::stats`.
+
+## Spectating
+
+A live match streams its confirmed inputs to viewers, as the same bytes a
+replay holds. When a viewer needs a place to start, the match also sends
+its settled state (`Match::export_settled`) as `Link::encode_snapshot`
+bytes. The viewer restores it with `Link::decode_snapshot` (through
+`ReplaySet::import_state`) and plays the inputs on from there. `spectator::Hiding` says what of each
+player's screens the viewer's console pair hides. Hiding works by display
+and sound only, so the viewer's emulation stays the match's.
 
 ## Determinism contracts
 
