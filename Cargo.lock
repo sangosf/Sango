@@ -5641,9 +5641,11 @@ dependencies = [
 name = "sango-ui"
 version = "0.1.0"
 dependencies = [
+ "fluent-templates",
  "iced",
  "lucide-icons",
  "sweeten",
+ "unic-langid",
 ]
 
 [[package]]

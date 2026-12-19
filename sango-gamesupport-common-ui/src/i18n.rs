@@ -4,7 +4,6 @@
 //! key is greppable, and missing strings render as `⟦key⟧`.
 
 pub use fluent_templates::fluent_bundle::FluentValue;
-use fluent_templates::Loader;
 
 #[allow(unused_imports)]
 pub use crate::{t, t_opt};
@@ -18,12 +17,14 @@ fluent_templates::static_loader! {
     };
 }
 
+// The lookups themselves are the app's too ([`sango_ui::i18n`]).
+
 pub fn t_opt(lang: &unic_langid::LanguageIdentifier, key: &str) -> Option<String> {
-    LOCALES.try_lookup(lang, key)
+    sango_ui::i18n::t_opt(&*LOCALES, lang, key)
 }
 
 pub fn t(lang: &unic_langid::LanguageIdentifier, key: &str) -> String {
-    t_opt(lang, key).unwrap_or_else(|| format!("⟦{key}⟧"))
+    sango_ui::i18n::t(&*LOCALES, lang, key)
 }
 
 pub fn t_args_opt(
@@ -31,15 +32,11 @@ pub fn t_args_opt(
     key: &str,
     args: &[(&'static str, FluentValue<'_>)],
 ) -> Option<String> {
-    let map: std::collections::HashMap<std::borrow::Cow<'static, str>, FluentValue<'_>> = args
-        .iter()
-        .map(|(k, v)| (std::borrow::Cow::Borrowed(*k), v.clone()))
-        .collect();
-    LOCALES.try_lookup_with_args(lang, key, &map)
+    sango_ui::i18n::t_args_opt(&*LOCALES, lang, key, args)
 }
 
 pub fn t_args(lang: &unic_langid::LanguageIdentifier, key: &str, args: &[(&'static str, FluentValue<'_>)]) -> String {
-    t_args_opt(lang, key, args).unwrap_or_else(|| format!("⟦{key}⟧"))
+    sango_ui::i18n::t_args(&*LOCALES, lang, key, args)
 }
 
 /// Look up `$key` (string literal, enforced at compile time) in this

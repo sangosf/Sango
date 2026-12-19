@@ -1,5 +1,4 @@
 pub use fluent_templates::fluent_bundle::FluentValue;
-use fluent_templates::Loader;
 
 // Macros live at crate root via `#[macro_export]`; re-export them
 // under `crate::i18n::*` too so callers can `use crate::i18n::{t,
@@ -26,35 +25,29 @@ fluent_templates::static_loader! {
     };
 }
 
-/// Look up `key` in the bundle; returns `None` if the locale (and
-/// the fallback locale) don't define it, OR if the template references
-/// a placeholder the caller didn't pass — `try_lookup` (fluent-templates
-/// 0.14) downgrades format errors to `None` instead of panicking the
-/// way `lookup` does.
+/// Look up `key` in the bundle ([`sango_ui::i18n::t_opt`]): `None` if
+/// the locale (and the fallback locale) don't define it or formatting
+/// fails.
 pub fn t_opt(lang: &unic_langid::LanguageIdentifier, key: &str) -> Option<String> {
-    LOCALES.try_lookup(lang, key)
+    sango_ui::i18n::t_opt(&*LOCALES, lang, key)
 }
 
+/// [`t_opt`], with a missing string rendered as `⟦key⟧`
+/// ([`sango_ui::i18n::t`]).
 pub fn t(lang: &unic_langid::LanguageIdentifier, key: &str) -> String {
-    // The `⟦…⟧` wrapping is a debug-only visual sentinel so a
-    // missing string sticks out in the UI. Never pattern-match it
-    // — use `t_opt` if you need the missing-key signal.
-    t_opt(lang, key).unwrap_or_else(|| format!("⟦{key}⟧"))
+    sango_ui::i18n::t(&*LOCALES, lang, key)
 }
 
-/// Like [`t_opt`], but substitutes Fluent placeholders. Returns
-/// `None` if the locale (and fallback locale) don't define `key`
-/// or if formatting fails (e.g. a placeholder we didn't pass).
+/// Like [`t_opt`], but substitutes Fluent placeholders
+/// ([`sango_ui::i18n::t_args_opt`]). For [`t_opt!`] with placeholders,
+/// which nothing in the app uses today.
+#[allow(dead_code)]
 pub fn t_args_opt(
     lang: &unic_langid::LanguageIdentifier,
     key: &str,
     args: &[(&'static str, FluentValue<'_>)],
 ) -> Option<String> {
-    let map: std::collections::HashMap<std::borrow::Cow<'static, str>, FluentValue<'_>> = args
-        .iter()
-        .map(|(k, v)| (std::borrow::Cow::Borrowed(*k), v.clone()))
-        .collect();
-    LOCALES.try_lookup_with_args(lang, key, &map)
+    sango_ui::i18n::t_args_opt(&*LOCALES, lang, key, args)
 }
 
 /// Like [`t`], but substitutes Fluent placeholders. Pass each
@@ -65,7 +58,7 @@ pub fn t_args_opt(
 /// t_args(lang, "welcome-step-roms-detected", &[("count", 4.into())])
 /// ```
 pub fn t_args(lang: &unic_langid::LanguageIdentifier, key: &str, args: &[(&'static str, FluentValue<'_>)]) -> String {
-    t_args_opt(lang, key, args).unwrap_or_else(|| format!("⟦{key}⟧"))
+    sango_ui::i18n::t_args(&*LOCALES, lang, key, args)
 }
 
 /// Look up `$key` (string literal, enforced at compile time) in the
