@@ -404,12 +404,12 @@ impl App {
         if reload == Reload::IfChanged {
             // A build already on its way for this pick lands as it is:
             // the same save under another Mod keeps the assets it was last
-            // rebuilt for, as an open one does.
-            if self
-                .preview_loads
-                .pending_key()
-                .is_some_and(|pending| *pending == key || (!after.keep_session && pending.same_save(&key)))
-            {
+            // rebuilt for, as an open one does, unless the Mod asks for
+            // an editor reload (then it's built again for the new stack).
+            let reload_mods = self.mods_need_editor_reload();
+            if self.preview_loads.pending_key().is_some_and(|pending| {
+                *pending == key || (!after.keep_session && !reload_mods && pending.same_save(&key))
+            }) {
                 return iced::Task::none();
             }
             // Reuse existing if all inputs still match.
