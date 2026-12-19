@@ -56,8 +56,6 @@ fn main() {
     for (mode, name) in [
         (GapMode::Cut, "1_cut"),
         (GapMode::Fade, "2_fade"),
-        (GapMode::Hold, "3_loop"),
-        (GapMode::Freeze, "4_freeze"),
     ] {
         GAP_MODE.store(mode as u8, Ordering::Relaxed);
         let out = play(src, rate, mode);
