@@ -145,3 +145,7 @@ wgpu-hal = { path = "vendor/wgpu-hal" }
 # Its reorder lists also stop their row moves on a drop, as the app
 # reorders right away.
 sweeten = { path = "vendor/sweeten" }
+# iced_widget 0.14.2 whose scrollbars have a page arrow at each end and
+# whose scrollables take Page Up / Page Down (paging by the content's
+# rows: the last row shown whole becomes the first).
+iced_widget = { path = "vendor/iced_widget" }
