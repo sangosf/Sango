@@ -1200,9 +1200,17 @@ where
                 is_vertical_scrollbar_disabled: scrollbars.is_y_disabled(),
             }
         } else if cursor_over_scrollable.is_some() {
+            // Sango: an arrow under the pointer lights only itself.
+            let over_arrow = |bar: Option<internals::Scrollbar>| {
+                bar.and_then(|bar| bar.arrows).is_some_and(|arrows| {
+                    arrows.iter().any(|arrow| cursor_over_arrow(cursor, arrow))
+                })
+            };
             Status::Hovered {
-                is_horizontal_scrollbar_hovered: mouse_over_x_scrollbar,
-                is_vertical_scrollbar_hovered: mouse_over_y_scrollbar,
+                is_horizontal_scrollbar_hovered: mouse_over_x_scrollbar
+                    && !over_arrow(scrollbars.x),
+                is_vertical_scrollbar_hovered: mouse_over_y_scrollbar
+                    && !over_arrow(scrollbars.y),
                 is_horizontal_scrollbar_disabled: scrollbars.is_x_disabled(),
                 is_vertical_scrollbar_disabled: scrollbars.is_y_disabled(),
             }
@@ -1364,9 +1372,15 @@ where
                         );
                     }
 
-                    // Sango: the page arrows, in the scroller's colors (lit
-                    // under the pointer), faded at the end they can't go
-                    // past.
+                    // Sango: the page arrows, in the scroller's colors: at
+                    // rest, or lit under the pointer.
+                    let rest = theme.style(
+                        &self.class,
+                        Status::Active {
+                            is_horizontal_scrollbar_disabled: false,
+                            is_vertical_scrollbar_disabled: false,
+                        },
+                    );
                     let lit = theme.style(
                         &self.class,
                         Status::Hovered {
@@ -1376,34 +1390,21 @@ where
                             is_vertical_scrollbar_disabled: false,
                         },
                     );
-                    let max = Vector::new(
-                        (content_bounds.width - bounds.width).max(0.0),
-                        (content_bounds.height - bounds.height).max(0.0),
-                    );
                     for (vertical, bar, rail, lit_rail) in [
-                        (true, scrollbars.y, style.vertical_rail, lit.vertical_rail),
-                        (false, scrollbars.x, style.horizontal_rail, lit.horizontal_rail),
+                        (true, scrollbars.y, rest.vertical_rail, lit.vertical_rail),
+                        (false, scrollbars.x, rest.horizontal_rail, lit.horizontal_rail),
                     ] {
                         let Some(arrows) = bar.and_then(|bar| bar.arrows) else {
                             continue;
                         };
-                        let (at, end) = if vertical {
-                            (translation.y, max.y)
-                        } else {
-                            (translation.x, max.x)
-                        };
                         for (i, arrow) in arrows.iter().enumerate() {
                             let hovered = cursor_over_arrow(cursor_raw, arrow);
                             let rail = if hovered { lit_rail } else { rail };
-                            let Background::Color(mut color) =
+                            let Background::Color(color) =
                                 rail.scroller.background
                             else {
                                 continue;
                             };
-                            let blocked = if i == 0 { at <= 0.5 } else { at >= end - 0.5 };
-                            if blocked {
-                                color.a *= 0.35;
-                            }
                             let dir = match (vertical, i) {
                                 (true, 0) => ArrowDirection::Up,
                                 (true, _) => ArrowDirection::Down,
@@ -2123,24 +2124,24 @@ impl Scrollbars {
                 height: (bounds.height - x_scrollbar_height).max(0.0),
             };
 
-            // Sango: a square page arrow at each end, the rail between.
-            let arrow = if arrows
-                && width > 0.0
-                && total_scrollbar_bounds.height > 4.0 * total_scrollbar_width
-            {
-                total_scrollbar_width
-            } else {
-                0.0
-            };
+            // Sango: a page arrow at each end, as wide as the bar, a gap,
+            // and the rail between.
+            let (arrow, gap) = arrow_metrics(
+                arrows && width > 0.0,
+                total_scrollbar_width,
+                total_scrollbar_bounds.height,
+            );
 
             // Bounds of just the scrollbar
             let scrollbar_bounds = Rectangle {
                 x: bounds.x + bounds.width
                     - total_scrollbar_width / 2.0
                     - width / 2.0,
-                y: bounds.y + arrow,
+                y: bounds.y + arrow + gap,
                 width,
-                height: (bounds.height - x_scrollbar_height - 2.0 * arrow)
+                height: (bounds.height
+                    - x_scrollbar_height
+                    - 2.0 * (arrow + gap))
                     .max(0.0),
             };
 
@@ -2221,23 +2222,22 @@ impl Scrollbars {
                 height: total_scrollbar_height,
             };
 
-            // Sango: a square page arrow at each end, the rail between.
-            let arrow = if arrows
-                && width > 0.0
-                && total_scrollbar_bounds.width > 4.0 * total_scrollbar_height
-            {
-                total_scrollbar_height
-            } else {
-                0.0
-            };
+            // Sango: a page arrow at each end, as tall as the bar, a gap,
+            // and the rail between.
+            let (arrow, gap) = arrow_metrics(
+                arrows && width > 0.0,
+                total_scrollbar_height,
+                total_scrollbar_bounds.width,
+            );
 
             // Bounds of just the scrollbar
             let scrollbar_bounds = Rectangle {
-                x: bounds.x + arrow,
+                x: bounds.x + arrow + gap,
                 y: bounds.y + bounds.height
                     - total_scrollbar_height / 2.0
                     - width / 2.0,
-                width: (bounds.width - scrollbar_y_width - 2.0 * arrow).max(0.0),
+                width: (bounds.width - scrollbar_y_width - 2.0 * (arrow + gap))
+                    .max(0.0),
                 height: width,
             };
 
@@ -2466,10 +2466,22 @@ enum ArrowDirection {
     Right,
 }
 
-/// Sango: a filled, rounded triangle pointing `direction`, centred in
-/// `area`, drawn row by row on whole screen pixels (each row a quad as
-/// wide as the shape there, its ends antialiased by the quad, its
-/// coverage of the row's height as its opacity).
+/// Sango: the page arrow's length along the rail and the gap between it
+/// and the rail, for a bar `width` wide along a `length` long side; none
+/// on a side too short to hold them and some rail.
+fn arrow_metrics(arrows: bool, width: f32, length: f32) -> (f32, f32) {
+    let (arrow, gap) = (width * 0.8, width * 0.5);
+    if arrows && length > 2.0 * (arrow + gap) + 2.0 * width {
+        (arrow, gap)
+    } else {
+        (0.0, 0.0)
+    }
+}
+
+/// Sango: a filled triangle with rounded corners pointing `direction`,
+/// filling `area` (its base the area's width across the bar, its tip at
+/// the area's far end), each screen pixel shaded by how much of it the
+/// shape covers (runs of equal shade drawn as one quad).
 fn draw_arrow<Renderer: core::Renderer>(
     renderer: &mut Renderer,
     area: Rectangle,
@@ -2477,103 +2489,75 @@ fn draw_arrow<Renderer: core::Renderer>(
     color: Color,
 ) {
     let scale = pixel_scale();
-    let side = area.width.min(area.height) * scale;
-    let (cx, cy) = (
-        (area.x + area.width / 2.0) * scale,
-        (area.y + area.height / 2.0) * scale,
+    let (x0, y0, x1, y1) = (
+        area.x * scale,
+        area.y * scale,
+        (area.x + area.width) * scale,
+        (area.y + area.height) * scale,
     );
-    let radius = (side * 0.1).max(0.75);
-    // The triangle before rounding, shrunk by the rounding's radius.
-    let half_base = side * 0.36 - radius;
-    let half_height = side * 0.22 - radius * 0.5;
-    let (tip, left, right) = (
-        (0.0, half_height),
-        (-half_base, -half_height),
-        (half_base, -half_height),
-    );
-    let turn = |(x, y): (f32, f32)| -> (f32, f32) {
-        match direction {
-            ArrowDirection::Down => (cx + x, cy + y),
-            ArrowDirection::Up => (cx + x, cy - y),
-            ArrowDirection::Right => (cx + y, cy + x),
-            ArrowDirection::Left => (cx - y, cy + x),
-        }
+    let (xm, ym) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let (tip, b0, b1) = match direction {
+        ArrowDirection::Up => ((xm, y0), (x0, y1), (x1, y1)),
+        ArrowDirection::Down => ((xm, y1), (x0, y0), (x1, y0)),
+        ArrowDirection::Left => ((x0, ym), (x1, y0), (x1, y1)),
+        ArrowDirection::Right => ((x1, ym), (x0, y0), (x0, y1)),
     };
-    let (p0, p1, p2) = (turn(tip), turn(left), turn(right));
-    let inside = |x: f32, y: f32| sd_triangle((x, y), p0, p1, p2) - radius <= 0.0;
-    let (x_lo, x_hi) = (
-        p0.0.min(p1.0).min(p2.0) - radius - 1.0,
-        p0.0.max(p1.0).max(p2.0) + radius + 1.0,
+    // The corners rounded without growing the shape: the triangle drawn
+    // is the outline of one shrunk about its incentre by the radius.
+    let dist = |a: (f32, f32), b: (f32, f32)| ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
+    let (la, lb, lc) = (dist(b0, b1), dist(tip, b1), dist(tip, b0));
+    let perimeter = la + lb + lc;
+    let incentre = (
+        (la * tip.0 + lb * b0.0 + lc * b1.0) / perimeter,
+        (la * tip.1 + lb * b0.1 + lc * b1.1) / perimeter,
     );
-    let (y_lo, y_hi) = (
-        (p0.1.min(p1.1).min(p2.1) - radius).floor(),
-        (p0.1.max(p1.1).max(p2.1) + radius).ceil(),
-    );
-    // The shape's extent across the row at `y`, by stepping in and then
-    // halving onto each edge.
-    let extent = |y: f32| -> Option<(f32, f32)> {
-        let step = 0.25;
-        let mut x = x_lo;
-        let mut first = None;
-        while x <= x_hi {
-            if inside(x, y) {
-                first = Some(x);
-                break;
+    let doubled_area = ((b0.0 - tip.0) * (b1.1 - tip.1) - (b1.0 - tip.0) * (b0.1 - tip.1)).abs();
+    let inradius = doubled_area / perimeter;
+    let radius = (inradius * 0.45).min(area.width.min(area.height) * scale * 0.15);
+    let shrink = |p: (f32, f32)| {
+        let k = (inradius - radius) / inradius;
+        (incentre.0 + (p.0 - incentre.0) * k, incentre.1 + (p.1 - incentre.1) * k)
+    };
+    let (p0, p1, p2) = (shrink(tip), shrink(b0), shrink(b1));
+    let cover = |x: f32, y: f32| (0.5 - (sd_triangle((x, y), p0, p1, p2) - radius)).clamp(0.0, 1.0);
+    let mut py = y0.floor();
+    while py < y1.ceil() {
+        let mut px = x0.floor();
+        let mut run: Option<(f32, f32)> = None;
+        let flush = |renderer: &mut Renderer, run: Option<(f32, f32)>, end: f32| {
+            if let Some((start, alpha)) = run
+                && alpha > 0.0
+            {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: Rectangle {
+                            x: start / scale,
+                            y: py / scale,
+                            width: (end - start) / scale,
+                            height: 1.0 / scale,
+                        },
+                        ..renderer::Quad::default()
+                    },
+                    Color {
+                        a: color.a * alpha,
+                        ..color
+                    },
+                );
             }
-            x += step;
-        }
-        let first = first?;
-        let mut last = first;
-        let mut x = x_hi;
-        while x >= first {
-            if inside(x, y) {
-                last = x;
-                break;
-            }
-            x -= step;
-        }
-        let edge = |mut out: f32, mut inn: f32| {
-            for _ in 0..8 {
-                let mid = (out + inn) / 2.0;
-                if inside(mid, y) {
-                    inn = mid;
-                } else {
-                    out = mid;
+        };
+        while px < x1.ceil() {
+            let alpha = (cover(px + 0.5, py + 0.5) * 64.0).round() / 64.0;
+            match run {
+                Some((_, a)) if a == alpha => {}
+                _ => {
+                    flush(renderer, run, px);
+                    run = Some((px, alpha));
                 }
             }
-            (out + inn) / 2.0
-        };
-        Some((edge(first - step, first), edge(last + step, last)))
-    };
-    let mut row = y_lo;
-    while row < y_hi {
-        let (mut hits, mut left, mut right) = (0.0, 0.0, 0.0);
-        for k in 0..4 {
-            if let Some((l, r)) = extent(row + (k as f32 + 0.5) / 4.0) {
-                hits += 1.0;
-                left += l;
-                right += r;
-            }
+            px += 1.0;
         }
-        if hits > 0.0 {
-            let (left, right) = (left / hits, right / hits);
-            renderer.fill_quad(
-                renderer::Quad {
-                    bounds: Rectangle {
-                        x: left / scale,
-                        y: row / scale,
-                        width: (right - left).max(0.0) / scale,
-                        height: 1.0 / scale,
-                    },
-                    ..renderer::Quad::default()
-                },
-                Color {
-                    a: color.a * hits / 4.0,
-                    ..color
-                },
-            );
-        }
-        row += 1.0;
+        flush(renderer, run, px);
+        py += 1.0;
     }
 }
 
