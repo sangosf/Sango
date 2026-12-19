@@ -179,9 +179,10 @@ pub(in crate::session::view) fn pane_resize_capture<'a>() -> Element<'a, Message
 /// a drawer pane mid-animation (which floats, and floats render
 /// above every base stack layer; among floats, tree order wins, and this layer
 /// comes after the drawer). Used by the build warning, whose advisory must not
-/// disappear during a drawer transition. Only applied while a drawer is
-/// actually moving: hoisted permanently, it would also paint over modals.
-pub(super) fn keep_above_drawers(el: Element<'_, SessionMessage>, drawer_moving: bool) -> Element<'_, SessionMessage> {
+/// disappear during a drawer transition, and a replay's input display and
+/// POV indicator. Only applied while a drawer is actually moving: hoisted
+/// permanently, it would also paint over modals.
+pub(in crate::session::view) fn keep_above_drawers(el: Element<'_, SessionMessage>, drawer_moving: bool) -> Element<'_, SessionMessage> {
     if drawer_moving {
         iced::widget::float(el)
             .translate(|_bounds, _viewport| iced::Vector::new(0.0, 0.001))

@@ -15,6 +15,8 @@ pub(crate) const LIVE_BAR_REST: f32 = 12.0 + 8.0 + 32.0 + 8.0 + 2.0;
 /// above the replay transport bar (the bar at rest + a gap). The clip
 /// strip's expanded height rides on top via [`clip_lift`].
 pub(super) const POPOVER_LIFT: f32 = REPLAY_BAR_REST + 6.0;
+/// [`POPOVER_LIFT`] over a live match's shorter bar (no scrubber).
+pub(super) const LIVE_POPOVER_LIFT: f32 = LIVE_BAR_REST + 6.0;
 
 /// Replay playback: emulator + click-to-play base, the transport bar,
 /// input display, PiP inset, and the scrub hover thumbnail.
@@ -111,6 +113,10 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
             stacked = stacked.push(super::pvp::pane_resize_capture().map(SessionMessage::Pvp));
         }
     }
+    // A drawer sliding draws in iced's floating layer, over every base
+    // layer: the input display and POV indicator are hoisted with it, so
+    // they stay over the drawer as they are once it stops.
+    let drawer_moving = panes.is_some() && (state.self_panel.is_animating(now) || state.opponent_panel.is_animating(now));
     // Input display, above the transport bar's resting spot.
     // Deliberately outside the floating-controls gate — the whole
     // point is reading inputs during playback, when the cursor (and
@@ -123,11 +129,11 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
         ctx.replay_input_players,
         ctx.pad_colors,
     ) {
-        stacked = stacked.push(o.map(SessionMessage::Replay));
+        stacked = stacked.push(super::pvp::keep_above_drawers(o.map(SessionMessage::Replay), drawer_moving));
     }
     // Whose view is where, also outside the controls gate.
     if let Some(o) = pov_overlay(lang, r, state, ctx.show_replay_pov, ctx.replay_pov_place, pov) {
-        stacked = stacked.push(o.map(SessionMessage::Replay));
+        stacked = stacked.push(super::pvp::keep_above_drawers(o.map(SessionMessage::Replay), drawer_moving));
     }
     if let Some(o) = scrub_thumbnail_overlay(state) {
         stacked = stacked.push(o.map(SessionMessage::Replay));
