@@ -56,7 +56,7 @@ Files are listed in the order the data flows, from the tab to the engine.
 | Mods and Patches | `sango/src/tabs/patches.rs`, `sango/src/tabs/play/loadout_strip.rs` (the Play tab pickers), `sango-library/src/mods.rs`, `sango-library/src/download.rs`, `sango-mods/src/manifest.rs`, `sango-mods/src/apply.rs` |
 | The SF3 save editor | `sango-gamesupport-sf3-ui/src/lib.rs` (the tabs), `sango-gamesupport-common-ui/src/editor/mod.rs` (the shell), `sango-gamesupport-sf3-dataview/src/edit.rs`, `sango-gamesupport-sf3-dataview/src/save.rs`, `sango-library/src/loadout/resolve.rs` (`Resolver::preview`) |
 | The screen editor | `sango/src/tabs/settings/graphics.rs`, `sango/src/ui/layout_editor.rs` (the editor, and the DS screen geometry the game view and export share), `sango/src/platform/video/ds_layout.rs` (melonDS's screen layout and touch mapping) |
-| Netplay matches | `sango/src/tabs/play/lobby.rs`, `sango/src/app/lobby.rs`, `sango-lobby/src/state.rs`, `sango-matchmaking-server/src/index.ts`, `sango-session/src/pvp/driver.rs`, `sango-match/src/engine.rs`, `sango-gamesupport-sf3/src/pvp.rs` (priming and the sim versions) |
+| Netplay matches | `sango/src/tabs/play/lobby.rs`, `sango/src/app/lobby.rs`, `sango-lobby/src/state.rs`, `sango-matchmaking-server/src/index.ts`, `sango-session/src/pvp/driver.rs`, `sango-match/src/engine.rs`, `sango-gamesupport-sf3/src/pvp/` (`engine.rs` and `rules.rs` the sim versions, `priming/` the walk and the input feed) |
 | Settings and `config.json` | `sango/src/tabs/settings/mod.rs`, `sango/src/app/settings.rs`, `sango/src/config.rs`, `sango-library/src/config.rs` |
 | ROM and save scanning, first launch | `sango/src/tabs/welcome.rs`, `sango/src/app/library.rs`, `sango-library/src/rom.rs`, `sango-library/src/save.rs` |
 

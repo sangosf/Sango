@@ -1,0 +1,48 @@
+//! The netplay settings matches are armed with, and the harness's link
+//! guard switch.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The direct input feed's setting, which the registration follows:
+/// on, the battle sees a press one battle frame after it was made (the
+/// game's own minimum); off, three, as on hardware. Both peers must
+/// agree, so it is part of the sim version, and the lobby turns away a
+/// peer on the other setting. On by default.
+static DIRECT_INPUT: AtomicBool = AtomicBool::new(true);
+
+/// Flip the direct input feed for every match started from here on.
+/// A host's settings toggle.
+pub fn set_direct_input(on: bool) {
+    DIRECT_INPUT.store(on, Ordering::Relaxed);
+}
+
+/// Whether matches started now use the direct input feed.
+pub fn direct_input() -> bool {
+    DIRECT_INPUT.load(Ordering::Relaxed)
+}
+
+/// Sim 15's longer CPU slices for matches started from here on (the
+/// Settings > Netplay toggle). Like the feed, both peers must agree, so it is part of
+/// the sim version and the lobby turns away a peer on the other one. Off
+/// by default: sim 14.
+static LONG_SLICES: AtomicBool = AtomicBool::new(false);
+
+/// Flip sim 15 for every match started from here on.
+pub fn set_long_slices(on: bool) {
+    LONG_SLICES.store(on, Ordering::Relaxed);
+}
+
+/// Whether matches started now run sim 15.
+pub fn long_slices() -> bool {
+    LONG_SLICES.load(Ordering::Relaxed)
+}
+
+/// Whether the feed passes the battle's link check while fighting
+/// ([`priming`]'s `link_check`). Always on in play; a test harness turns
+/// it off to show what a trip does without it.
+pub(super) static LINK_GUARD: AtomicBool = AtomicBool::new(true);
+
+#[doc(hidden)]
+pub fn set_link_guard(on: bool) {
+    LINK_GUARD.store(on, Ordering::Relaxed);
+}
