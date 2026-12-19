@@ -177,11 +177,10 @@ impl Placement {
             layout.spot(spot).map(|m| {
                 let (x0, y0, x1, y1) = screen_bounds(&m);
                 let (x0, y0, x1, y1) = (x0 + offset.0, y0 + offset.1, x1 + offset.0, y1 + offset.1);
-                let room = |free: f32, at: f32| if free > 0.5 { (at / free).clamp(0.0, 1.0) } else { 0.5 };
                 ScreenPlace {
-                    x: room(w - (x1 - x0), x0),
-                    y: room(h - (y1 - y0), y0),
-                    scale: m[2].hypot(m[3]),
+                    x: share_of_room(x0, w - (x1 - x0)),
+                    y: share_of_room(y0, h - (y1 - y0)),
+                    scale: down_scale(&m),
                 }
             })
         };
@@ -417,6 +416,36 @@ pub enum Screen {
 
 pub type M23 = [f32; 6];
 
+/// A screen's scale down the screen (pane pixels per native pixel,
+/// which no aspect stretches): the length of its transform's second
+/// column.
+pub fn down_scale(m: &M23) -> f32 {
+    m[2].hypot(m[3])
+}
+
+/// A screen's scale across the screen (an aspect can stretch it): the
+/// length of its transform's first column.
+pub fn across_scale(m: &M23) -> f32 {
+    m[0].hypot(m[1])
+}
+
+/// The most pane pixels a screen spreads one of its own over, along
+/// either side.
+pub fn largest_scale(m: &M23) -> f32 {
+    across_scale(m).max(down_scale(m))
+}
+
+/// Where a screen sits in the room beside it, as a share of that room
+/// (0 at its start, 1 at its end); one that fills the room (`free`, the
+/// room left beside it, under half a pixel) keeps the middle.
+pub fn share_of_room(at: f32, free: f32) -> f32 {
+    if free > 0.5 {
+        (at / free).clamp(0.0, 1.0)
+    } else {
+        0.5
+    }
+}
+
 const IDENTITY: M23 = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 fn scale(m: &mut M23, s: f32) {
@@ -510,7 +539,7 @@ impl Layout {
     pub fn max_screen_scale(&self) -> f32 {
         self.screens
             .iter()
-            .map(|(_, m)| m[0].hypot(m[1]).max(m[2].hypot(m[3])))
+            .map(|(_, m)| largest_scale(m))
             .fold(0.0, f32::max)
     }
 
@@ -548,7 +577,7 @@ impl Layout {
     /// How many pane pixels a pixel of `screen` takes (vertically, which
     /// no aspect stretches), if it is drawn.
     pub fn screen_scale(&self, screen: Screen) -> Option<f32> {
-        self.screens.iter().find(|(s, _)| *s == screen).map(|(_, m)| m[2].hypot(m[3]))
+        self.screens.iter().find(|(s, _)| *s == screen).map(|(_, m)| down_scale(m))
     }
 
     /// One console's part of two consoles' top screens laid out as one
@@ -626,7 +655,7 @@ fn vertical_ends(laid: &Layout) -> Option<((f32, f32), (f32, f32))> {
     for (_, m) in &laid.screens {
         let (_, y0, _, y1) = screen_bounds(m);
         // Pixels per DS pixel, as the gap is scaled (no aspect stretches it).
-        let s = m[2].hypot(m[3]);
+        let s = down_scale(m);
         if top.is_none_or(|(t, _)| y0 < t) {
             top = Some((y0, s));
         }
@@ -784,7 +813,7 @@ pub fn setup(w: f32, h: f32, p: Params) -> Layout {
     }
     let laid = setup_melonds(w, h, p);
     let two = !matches!(p.sizing, Sizing::TopOnly | Sizing::BottomOnly);
-    let dropped = laid.screens.iter().any(|(_, m)| m[0].hypot(m[1]).max(m[2].hypot(m[3])) < 0.5);
+    let dropped = laid.screens.iter().any(|(_, m)| largest_scale(m) < 0.5);
     if two && dropped {
         // Not as Hybrid, which would set its sizing back to Even.
         let layout = if p.layout == LayoutType::Hybrid { LayoutType::Natural } else { p.layout };
@@ -1480,7 +1509,7 @@ pub fn pip_params(params: Params) -> Params {
 pub fn pip_native(params: Params) -> (f32, f32) {
     let laid = setup(4096.0, 4096.0, pip_params(params));
     let (x0, y0, x1, y1) = bounds(&laid);
-    let s = laid.screens.first().map(|(_, m)| m[2].hypot(m[3])).filter(|s| *s > 0.0).unwrap_or(1.0);
+    let s = laid.screens.first().map(|(_, m)| down_scale(m)).filter(|s| *s > 0.0).unwrap_or(1.0);
     (((x1 - x0) / s).max(1.0), ((y1 - y0) / s).max(1.0))
 }
 
@@ -1539,7 +1568,7 @@ fn pip_beside_top(
         .screens
         .iter()
         .filter(|(s, _)| *s == Screen::Top)
-        .map(|(_, m)| (screen_bounds(m), m[0].hypot(m[1]).max(m[2].hypot(m[3]))))
+        .map(|(_, m)| (screen_bounds(m), largest_scale(m)))
         .max_by(|a, b| a.1.total_cmp(&b.1))?;
     let mut scale = largest.floor().max(1.0);
     while scale >= 1.0 {
@@ -1567,7 +1596,7 @@ pub fn pip_default_scale(area: (f32, f32), params: Params) -> f32 {
             .iter()
             .rev()
             .find(|(s, _)| *s == Screen::Bottom)
-            .map(|(_, m)| m[2].hypot(m[3]))
+            .map(|(_, m)| down_scale(m))
     };
     bottom(params)
         .or_else(|| {

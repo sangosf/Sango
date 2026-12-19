@@ -597,7 +597,7 @@ fn pip_inset_ahead(state: &State) -> Option<u8> {
         .iter()
         .rev()
         .find(|(s, _)| *s == ds_layout::Screen::Bottom)
-        .map(|(_, m)| m[2].hypot(m[3]))?;
+        .map(|(_, m)| ds_layout::down_scale(m))?;
     Some((bottom.floor().max(1.0) as i32).clamp(1, 16) as u8)
 }
 
@@ -895,7 +895,7 @@ fn pip_scale_ahead(ctx: Ctx<'_>) -> Option<u8> {
                 .iter()
                 .rev()
                 .find(|(s, _)| *s == ds_layout::Screen::Bottom)
-                .map(|(_, m)| m[2].hypot(m[3]))
+                .map(|(_, m)| ds_layout::down_scale(m))
                 // No bottom screen drawn (hidden, or Top only): the size
                 // `pip_overlay` gives it in the same game area.
                 .or_else(|| {
@@ -1753,7 +1753,7 @@ impl<M> canvas::Program<M> for TouchSpot {
             .screens
             .iter()
             .find(|(s, _)| *s == ds_layout::Screen::Bottom)
-            .map(|(_, m)| m[0].hypot(m[1]))
+            .map(|(_, m)| ds_layout::across_scale(m))
             .unwrap_or(1.0);
         let mut frame = Frame::new(renderer, bounds.size());
         let center = Point::new(x, y);

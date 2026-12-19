@@ -474,7 +474,7 @@ impl crate::replay_render::Overlay for Overlay {
                 if let Some(Placement { transform: m, .. }) = placements.iter().find(|p| p.screen == screen) {
                     let (x, y) = (tx as f32 + 0.5, ty as f32 + 0.5);
                     let at = (x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5]);
-                    let k = m[0].hypot(m[1]);
+                    let k = crate::platform::video::ds_layout::across_scale(m);
                     spot(frame, width, height, at, (size::TOUCH_R * k).max(4.0), self.colors.accent);
                 }
             }

@@ -408,10 +408,10 @@ impl Scene {
                         // A screen filling the room keeps its share.
                         let (free_x, free_y) = (self.area.0 - (x1 - x0), self.area.1 - (y1 - y0));
                         if free_x > 0.5 {
-                            place.x = share(x0, free_x);
+                            place.x = ds_layout::share_of_room(x0, free_x);
                         }
                         if free_y > 0.5 {
-                            place.y = share(y0, free_y);
+                            place.y = ds_layout::share_of_room(y0, free_y);
                         }
                     }
                     p.made_in = Some(self.area);
@@ -446,8 +446,8 @@ impl Scene {
                         let Some(place) = p.place_mut(spot) else {
                             continue;
                         };
-                        place.x = share(x0 + pane.offset.0, self.area.0 - (a1 - a0));
-                        place.y = share(y0 + pane.offset.1, self.area.1 - (b1 - b0));
+                        place.x = ds_layout::share_of_room(x0 + pane.offset.0, self.area.0 - (a1 - a0));
+                        place.y = ds_layout::share_of_room(y0 + pane.offset.1, self.area.1 - (b1 - b0));
                     }
                 }
                 p
@@ -638,11 +638,10 @@ pub fn with_position(
         PlaceField::X | PlaceField::Y => {
             let (x0, y0, x1, y1) = place_rect(scene, screen, place);
             let (w, h) = (x1 - x0, y1 - y0);
-            let share = |at: f32, free: f32| if free > 0.5 { (at / free).clamp(0.0, 1.0) } else { 0.5 };
             if field == PlaceField::X {
-                new.x = share(value, scene.area.0 - w);
+                new.x = ds_layout::share_of_room(value, scene.area.0 - w);
             } else {
-                new.y = share(value, scene.area.1 - h);
+                new.y = ds_layout::share_of_room(value, scene.area.1 - h);
             }
         }
     }
@@ -708,11 +707,6 @@ pub struct Line {
 fn find(screens: &[SceneScreen], console: usize, spot: impl Into<Spot>) -> Option<&SceneScreen> {
     let spot = spot.into();
     screens.iter().find(|s| s.console == console && s.spot == spot)
-}
-
-/// A screen's scale (area pixels per native one, down the screen).
-fn scale_of(m: &M23) -> f32 {
-    m[2].hypot(m[3])
 }
 
 /// Whether the line between the screens can be dragged in `params`
@@ -829,14 +823,6 @@ fn pull(lo: f32, size: f32, room: f32, others: &[(f32, f32, f32)], snap: f32) ->
     best.map(|(_, at)| at).unwrap_or(lo).clamp(0.0, (room - size).max(0.0))
 }
 
-fn share(at: f32, free: f32) -> f32 {
-    if free > 0.5 {
-        (at / free).clamp(0.0, 1.0)
-    } else {
-        0.5
-    }
-}
-
 /// `start`'s places, one screen moved by `delta` (physical) from where
 /// it was in `screens`, pulled onto an edge or middle within `snap`
 /// physical pixels; side by side with another screen, the `gap` apart
@@ -857,19 +843,19 @@ pub fn moved(
     };
     let (x0, y0, x1, y1) = s.rect;
     let (w, h) = (x1 - x0, y1 - y0);
-    let own = scale_of(&s.m);
+    let own = ds_layout::down_scale(&s.m);
     let others: Vec<_> = screens
         .iter()
         .filter(|o| (o.console, o.spot) != which)
-        .map(|o| (o.rect, gap_between(gap, own, scale_of(&o.m))))
+        .map(|o| (o.rect, gap_between(gap, own, ds_layout::down_scale(&o.m))))
         .collect();
     let xs: Vec<_> = others.iter().map(|(r, g)| (r.0, r.2, *g)).collect();
     let ys: Vec<_> = others.iter().map(|(r, g)| (r.1, r.3, *g)).collect();
     let left = pull(x0 + delta.0, w, area.0, &xs, snap);
     let top = pull(y0 + delta.1, h, area.1, &ys, snap);
     if let Some(place) = out.get_mut(which.0).and_then(|p| p.place_mut(which.1)) {
-        place.x = share(left, area.0 - w);
-        place.y = share(top, area.1 - h);
+        place.x = ds_layout::share_of_room(left, area.0 - w);
+        place.y = ds_layout::share_of_room(top, area.1 - h);
     }
     out
 }
@@ -897,7 +883,7 @@ pub fn resized(
         return out;
     };
     let (x0, y0, x1, y1) = s.rect;
-    let scale = scale_of(&s.m);
+    let scale = ds_layout::down_scale(&s.m);
     let (w, h) = (x1 - x0, y1 - y0);
     // The corner follows whichever way the cursor went further.
     let mut grow = ((w + delta.0) / w).max((h + delta.1) / h);
@@ -908,7 +894,7 @@ pub fn resized(
         let others: Vec<_> = screens
             .iter()
             .filter(|o| (o.console, o.spot) != which)
-            .map(|o| (o.rect, gap_between(gap, scale * grow, scale_of(&o.m))))
+            .map(|o| (o.rect, gap_between(gap, scale * grow, ds_layout::down_scale(&o.m))))
             .collect();
         // The far edge (at `lo + len`) pulled onto a target within
         // `snap`: the growth that puts it there, and how far it moved.
@@ -938,8 +924,8 @@ pub fn resized(
     let (nw, nh) = (w * size / scale, h * size / scale);
     if let Some(place) = out.get_mut(which.0).and_then(|p| p.place_mut(which.1)) {
         place.scale = size;
-        place.x = share(x0.min((area.0 - nw).max(0.0)), area.0 - nw);
-        place.y = share(y0.min((area.1 - nh).max(0.0)), area.1 - nh);
+        place.x = ds_layout::share_of_room(x0.min((area.0 - nw).max(0.0)), area.0 - nw);
+        place.y = ds_layout::share_of_room(y0.min((area.1 - nh).max(0.0)), area.1 - nh);
     }
     out
 }
@@ -996,7 +982,7 @@ pub fn line_dragged(scene: &Scene, console: usize, l: Line, target: f32, integer
         let screens = scene_screens(&laid, console, pane.offset);
         // Drawn at the sizes asked (not shrunk to fit), stacked the same
         // way.
-        let fits = |screen: Screen, want: f32| find(&screens, console, screen).is_some_and(|s| (scale_of(&s.m) - want).abs() < 0.001);
+        let fits = |screen: Screen, want: f32| find(&screens, console, screen).is_some_and(|s| (ds_layout::down_scale(&s.m) - want).abs() < 0.001);
         if !fits(l.first, first) || !fits(second, other) {
             return None;
         }
@@ -1208,21 +1194,21 @@ fn pip_dragged(scene: &Scene, screens: &[SceneScreen], resize: bool, delta: (f32
         }
         let (w, h) = (nw * size, nh * size);
         return Some(ScreenPlace {
-            x: share(x0.min((aw - w).max(0.0)), aw - w),
-            y: share(y0.min((ah - h).max(0.0)), ah - h),
+            x: ds_layout::share_of_room(x0.min((aw - w).max(0.0)), aw - w),
+            y: ds_layout::share_of_room(y0.min((ah - h).max(0.0)), ah - h),
             scale: size,
         });
     }
     // Beside a screen, the screen gap apart, as melonDS would put it
     // between the two at their sizes.
-    let gaps: Vec<_> = screens.iter().map(|o| gap_between(scene.display.gap, s, scale_of(&o.m))).collect();
+    let gaps: Vec<_> = screens.iter().map(|o| gap_between(scene.display.gap, s, ds_layout::down_scale(&o.m))).collect();
     let xs: Vec<_> = screens.iter().zip(&gaps).map(|(o, g)| (o.rect.0, o.rect.2, *g)).collect();
     let ys: Vec<_> = screens.iter().zip(&gaps).map(|(o, g)| (o.rect.1, o.rect.3, *g)).collect();
     let left = pull(x0 + delta.0, w, aw, &xs, SNAP * scale);
     let top = pull(y0 + delta.1, h, ah, &ys, SNAP * scale);
     Some(ScreenPlace {
-        x: share(left, aw - w),
-        y: share(top, ah - h),
+        x: ds_layout::share_of_room(left, aw - w),
+        y: ds_layout::share_of_room(top, ah - h),
         scale: s,
     })
 }
@@ -1510,8 +1496,8 @@ pub fn sized(scene: &Scene, sizing: Sizing) -> DsDisplay {
             new.scale = want;
             let (a0, b0, a1, b1) = place_rect(scene, screen, new);
             let (w, h) = (a1 - a0, b1 - b0);
-            new.x = share((cx - w / 2.0).clamp(0.0, (scene.area.0 - w).max(0.0)), scene.area.0 - w);
-            new.y = share((cy - h / 2.0).clamp(0.0, (scene.area.1 - h).max(0.0)), scene.area.1 - h);
+            new.x = ds_layout::share_of_room((cx - w / 2.0).clamp(0.0, (scene.area.0 - w).max(0.0)), scene.area.0 - w);
+            new.y = ds_layout::share_of_room((cy - h / 2.0).clamp(0.0, (scene.area.1 - h).max(0.0)), scene.area.1 - h);
             *p.get_mut(screen) = new;
         }
     }
@@ -2474,7 +2460,7 @@ mod tests {
             // The large copy's place, as typed numbers too.
             let big = drawn[2].rect;
             let (x, y, size) = position(&after, &effective_places(&after), 0, Spot::Large);
-            assert_eq!((x, y, size), (big.0, big.1, scale_of(&drawn[2].m)));
+            assert_eq!((x, y, size), (big.0, big.1, ds_layout::down_scale(&drawn[2].m)));
             let typed = with_position(&after, 0, Spot::Large, PlaceField::X, 0.0);
             let moved = Scene { display: typed, params: base_params(typed, false), ..s }.screens();
             assert_eq!(moved[2].rect.0, 0.0);
@@ -2562,8 +2548,8 @@ mod tests {
         assert_eq!(d.sizing, Sizing::Even);
         let after = Scene { display: d, params: base_params(d, false), ..s };
         let screens = after.screens();
-        assert_eq!(scale_of(&find(&screens, 0, Screen::Top).unwrap().m), 3.0);
-        assert_eq!(scale_of(&find(&screens, 0, Screen::Bottom).unwrap().m), 3.0);
+        assert_eq!(ds_layout::down_scale(&find(&screens, 0, Screen::Top).unwrap().m), 3.0);
+        assert_eq!(ds_layout::down_scale(&find(&screens, 0, Screen::Bottom).unwrap().m), 3.0);
     }
 
     #[test]
@@ -2659,7 +2645,7 @@ mod tests {
         assert_eq!(screens.len(), 2);
         let places = s.places();
         let bottom = find(&screens, 0, Screen::Bottom).unwrap();
-        assert_eq!(places[0].bottom.scale, scale_of(&bottom.m));
+        assert_eq!(places[0].bottom.scale, ds_layout::down_scale(&bottom.m));
         assert!(places[0].bottom.y > places[0].top.y, "{places:?}");
         // A sizing picked keeps both too.
         let custom = joint_scene(
@@ -2890,7 +2876,7 @@ mod tests {
         let screens = s.screens();
         // Side by side, both 3x, 8 DS pixels apart.
         let (a, b) = (find(&screens, 0, Screen::Top).unwrap(), find(&screens, 0, Screen::Bottom).unwrap());
-        assert_eq!((scale_of(&a.m), scale_of(&b.m)), (3.0, 3.0));
+        assert_eq!((ds_layout::down_scale(&a.m), ds_layout::down_scale(&b.m)), (3.0, 3.0));
         assert_eq!(b.rect.0 - a.rect.2, 24.0);
         let l = line(&screens, 0).unwrap();
         assert!(!l.vertical);
