@@ -222,10 +222,7 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
             // deliberate-quit signal for that. Keep orderly teardown for a
             // match the simulations already ended.
             if matches!(trip, Trip::Cancelled) {
-                if matches!(end.disconnect(), Some(MatchDisconnect::LocalQuit))
-                    || completed.load(Ordering::Acquire)
-                    || end.aborted.load(Ordering::Acquire)
-                {
+                if matches!(end.disconnect(), Some(MatchDisconnect::LocalQuit)) || completed.load(Ordering::Acquire) {
                     link.send_goodbye().await;
                 }
                 break;
@@ -234,28 +231,20 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
             // Reconnect on any mid-match link loss — a stalled input queue
             // *or* a bare channel close — as long as the transport can
             // rebuild and the match isn't ending (our completion, the
-            // peer's EndOfMatch, or an in-game abort). An announced quit
+            // peer's EndOfMatch). An announced quit
             // (`PeerQuit`) never reconnects — the peer told us it isn't
             // coming back; every unannounced loss uses the normal transport
             // budget.
             let reconnectable = matches!(trip, Trip::Stalled | Trip::Closed)
                 && link.can_reconnect()
                 && !completed.load(Ordering::Acquire)
-                && !end.remote_ended.load(Ordering::Acquire)
-                && !end.aborted.load(Ordering::Acquire);
+                && !end.remote_ended.load(Ordering::Acquire);
             if !reconnectable {
-                // An in-game abort ends BOTH sessions from their own
-                // simulations at (nearly) the same instant — the peer's
-                // teardown racing ours to the wire (its goodbye, its
-                // channel's EOF) is expected, not a disconnect, so don't
-                // dress the end as one.
-                if !end.aborted.load(Ordering::Acquire) {
-                    end.mark_disconnect(if matches!(trip, Trip::PeerQuit) {
-                        MatchDisconnect::RemoteQuit
-                    } else {
-                        MatchDisconnect::RemoteUnknown
-                    });
-                }
+                end.mark_disconnect(if matches!(trip, Trip::PeerQuit) {
+                    MatchDisconnect::RemoteQuit
+                } else {
+                    MatchDisconnect::RemoteUnknown
+                });
                 cancel.cancel();
                 break;
             }

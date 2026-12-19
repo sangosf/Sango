@@ -1103,24 +1103,6 @@ impl PvpDriver {
             }
         }
 
-        // The players abandoned the match in-game before any battle
-        // (the store's abort latch — see it for why this needs no
-        // confirmation wait): end uncleanly, right now. The peer's
-        // simulation raises the same latch on the same pair tick, so
-        // both sessions end together — neither side's teardown reads
-        // as a disconnect to the other (the supervisor checks this
-        // flag on every trip).
-        if self
-            .match_
-            .telemetry()
-            .is_some_and(|handle| handle.lock().unwrap().aborted())
-        {
-            log::info!("pvp: match aborted in-game before any battle; ending uncleanly");
-            self.ctx.end.aborted.store(true, Ordering::Release);
-            self.ctx.cancel.cancel();
-            return false;
-        }
-
         // Completion: the games' own match-end path ran (confirmed —
         // both peers see it at the same pair tick). No runout needed:
         // the anchor fires after the result screens have played.
@@ -1322,8 +1304,6 @@ impl PvpDriver {
             }
             let how = if self.ctx.completed.load(Ordering::Acquire) {
                 "end completed".to_string()
-            } else if self.ctx.end.aborted.load(Ordering::Acquire) {
-                "end aborted in game".to_string()
             } else {
                 match self.ctx.end.disconnect() {
                     Some(reason) => format!("end disconnect {reason:?}"),
@@ -1335,16 +1315,16 @@ impl PvpDriver {
         if let Some(mut s) = self.ctx.spectate.take() {
             let stats = self.ctx.stats.lock().unwrap().snapshot();
             let completed = self.ctx.completed.load(Ordering::Acquire);
-            if !completed && !self.ctx.end.aborted.load(Ordering::Acquire) {
+            if !completed {
                 if let Some(reason) = self.ctx.end.disconnect() {
                     s.disconnected(reason);
                 }
             }
             s.finish(completed, &stats);
         }
-        // Finalize (write the EOR sentinel) only if the match completed
-        // — same policy as the trap engine, so an aborted match leaves
-        // a truncated-but-parseable recording.
+        // Finalize (write the EOR sentinel) only if the match completed,
+        // so an unfinished match leaves a truncated-but-parseable
+        // recording.
         if let Some(w) = self.ctx.replay_writer.take() {
             if self.ctx.completed.load(Ordering::Acquire) {
                 if let Err(e) = w.finish() {
@@ -1354,7 +1334,7 @@ impl PvpDriver {
             // Cache the match's stats, completed or not: the fold keeps
             // a round the match never decided (only its verdict is
             // absent), and writing the sidecar here is what spares the
-            // Replays tab a full re-simulation of an aborted match — the
+            // Replays tab a full re-simulation of an unfinished match — the
             // telemetry it would recover was already collected live.
             if let (Some(sink), Some(key)) = (self.ctx.stats_sink.as_ref(), self.ctx.stats_key.as_ref()) {
                 let snapshot = self.ctx.stats.lock().unwrap().snapshot();

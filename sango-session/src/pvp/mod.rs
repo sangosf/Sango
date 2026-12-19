@@ -184,14 +184,6 @@ struct EndState {
     /// reads the stamp as the fallback grace deadline so a silent peer
     /// can't pin us forever.
     local_ended_at: Arc<Mutex<Option<std::time::Instant>>>,
-    /// The players abandoned the match in-game before any battle (the
-    /// telemetry store's abort latch — bn6 random battle's rank-select
-    /// cancel), raised by the drive thread. The match ends uncleanly:
-    /// no results card, no reconnect, no disconnect dress. Both peers
-    /// simulate the same exit on the same tick, so each raises this for
-    /// itself — the supervisor reads it to keep the peer's near-
-    /// simultaneous teardown from being mistaken for a disconnect.
-    aborted: Arc<AtomicBool>,
 }
 
 /// Why an unfinished PvP match lost a player, as observed by this client.
@@ -601,9 +593,7 @@ impl PvpSession {
 
     /// Record a player-initiated quit before closing the session.
     pub fn note_local_quit(&self) {
-        if !self.completed.load(Ordering::Acquire)
-            && !self.end.aborted.load(Ordering::Acquire)
-            && !self.cancellation_token.is_cancelled()
+        if !self.completed.load(Ordering::Acquire) && !self.cancellation_token.is_cancelled()
         {
             self.end.mark_disconnect(MatchDisconnect::LocalQuit);
         }
@@ -801,13 +791,6 @@ impl crate::Session for PvpSession {
         // SCTP-level disconnect): no EndOfMatch is ever coming, so skip
         // straight to teardown without burning the grace window.
         if self.end.remote_disconnected() {
-            return true;
-        }
-        // The players abandoned the match in-game before any battle:
-        // over, uncleanly — nothing to hand the results screen and no
-        // EndOfMatch handshake to wait for (the peer's simulation ends
-        // its session the same way, on the same pair tick).
-        if self.end.aborted.load(Ordering::Acquire) {
             return true;
         }
         // We tore our own netcode down. Same rationale, from our side.
