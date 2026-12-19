@@ -60,9 +60,9 @@ pub fn all() -> Packages {
     if let Some(packages) = CATALOG.read().unwrap().as_ref() {
         return packages.clone();
     }
-    let packages: Packages = Arc::new(builtins());
-    *CATALOG.write().unwrap() = Some(packages.clone());
-    packages
+    // Under the write lock, so a scan that lands between the two locks
+    // isn't overwritten with the built-ins.
+    CATALOG.write().unwrap().get_or_insert_with(|| Arc::new(builtins())).clone()
 }
 
 pub fn find(name: &str, version: &semver::Version) -> Option<Arc<Package>> {
