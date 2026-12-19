@@ -147,7 +147,7 @@ Within the larger modules:
   defines inputs and host effects, and `components.rs` contains reusable
   controls. The game's own `-ui` crate renders its sections (for SF3,
   `sango-gamesupport-sf3-ui/src/`: `overview.rs`, `folders.rs`,
-  `brothers.rs` and the rest).
+  `brothers/` and the rest).
 
 ## Dependencies and game features
 
