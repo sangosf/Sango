@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, row, stack, text, Space};
+use iced::widget::{button, column, container, row, text, Space};
 use iced::{Alignment, Element, Fill, Length};
 use sango_gamesupport_common_ui::dataview::rom::ChipClass;
 use sango_gamesupport_common_ui::editor::loaded::OpenSave;
@@ -675,20 +675,7 @@ fn library_row<'a>(
     let row: Element<'a, Action> = if addable || !dim {
         body.into()
     } else {
-        stack![
-            body,
-            container(Space::new())
-                .width(Fill)
-                .height(Fill)
-                .style(|theme: &iced::Theme| container::Style {
-                    background: Some(iced::Background::Color(iced::Color {
-                        a: 0.6,
-                        ..widgets::plate_color(theme)
-                    })),
-                    ..Default::default()
-                }),
-        ]
-        .into()
+        folder::washed_out(body.into())
     };
     with_description(cart, id, note, issue, row)
 }

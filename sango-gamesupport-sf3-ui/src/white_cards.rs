@@ -271,29 +271,11 @@ pub(crate) fn holds_profile(save: &Save, profile: usize) -> bool {
 
 /// Whether a profile's set is shown and can be edited: one the game
 /// reads, or one it keeps but doesn't read (washed out, see
-/// [`washed_out`]): Mega Man's with the White Card switch off, a BCD
+/// [`folder::washed_out`]): Mega Man's with the White Card switch off, a BCD
 /// Access Port slot's or an empty slot's for when the slot holds a
 /// Brother again.
 fn editable_profile(save: &Save, profile: usize) -> bool {
     profile == 0 || holds_profile(save, profile) || matches!(save.brother_kind(profile), SLOT_SERVER | SLOT_EMPTY)
-}
-
-/// `content` washed out the way a set row nothing can take is.
-fn washed_out<'a>(content: Element<'a, Action>) -> Element<'a, Action> {
-    stack![
-        content,
-        container(Space::new())
-            .width(Fill)
-            .height(Fill)
-            .style(|theme: &iced::Theme| container::Style {
-                background: Some(iced::Background::Color(iced::Color {
-                    a: 0.6,
-                    ..widgets::plate_color(theme)
-                })),
-                ..Default::default()
-            }),
-    ]
-    .into()
 }
 
 /// One profile's row: its owner, then the set's art and names. A slot
@@ -330,7 +312,7 @@ fn profile_list_row<'a>(save: &Save, profile: usize, inner: Element<'a, Action>)
     if holds_profile(save, profile) {
         row
     } else {
-        washed_out(row)
+        folder::washed_out(row)
     }
 }
 

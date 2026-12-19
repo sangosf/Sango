@@ -83,7 +83,7 @@ impl FolderExtra {
 
 /// Whether `extras` hold White Cards (cards by ID) and Brother cards
 /// (pictures): which of the Show ticks the folder has.
-pub(super) fn extra_kinds(extras: &[FolderExtra]) -> (bool, bool) {
+pub fn extra_kinds(extras: &[FolderExtra]) -> (bool, bool) {
     let has_white_cards = extras.iter().any(|e| matches!(e.item, StripItem::Card(..)));
     let has_brother_cards = extras.iter().any(|e| matches!(e.item, StripItem::Picture { .. }));
     (has_white_cards, has_brother_cards)

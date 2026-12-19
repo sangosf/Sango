@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use iced::widget::{button, column, container, row, scrollable, stack, text, Space};
+use iced::widget::{button, column, container, row, scrollable, text, Space};
 use iced::{Alignment, Element, Fill, Length};
 use iced::widget::image;
 use sango_gamesupport_common_ui::editor::loaded::{self, OpenSave};
@@ -27,7 +27,6 @@ use sango_gamesupport_sf3_dataview::save::{Save, NUM_NOISE_SLOTS};
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
-use crate::purpose::washed_out;
 
 /// Rows keep a card row's height, which its 28 px picture sets.
 const ROW_HEIGHT: f32 = 28.0;
@@ -692,7 +691,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, inverted: 
             .height(Length::Fixed(ROW_HEIGHT))
             .align_y(Alignment::Center);
         let row = edit_row_wrap_maybe_danger_text(container(inner).padding([3, 12]).into(), accent(card), i, None, clash.is_some());
-        let row = if save.noise_cards_on() { row } else { washed_out(row) };
+        let row = if save.noise_cards_on() { row } else { folder::washed_out(row) };
         let issue = clash.map(|c| sentence(&c.text(lang)) + ".");
         list = list.push(with_description(loaded, cart, card, None, issue, row));
     }
@@ -763,7 +762,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                 let issue = clash.map(|c| sentence(&c.text(lang)) + ".");
                 let inner = with_description(loaded, cart, card, None, issue, container(inner).padding([3, 12]).into());
                 let row = edit_row_wrap_maybe_danger_text(inner, accent(card), slot, Some(drag_handle()), clash.is_some());
-                if save.noise_cards_on() { row } else { washed_out(row) }
+                if save.noise_cards_on() { row } else { folder::washed_out(row) }
             }
             None => {
                 let inner = row![
@@ -992,20 +991,7 @@ fn library_row<'a>(
     let row: Element<'a, Action> = if addable || !dim {
         body.into()
     } else {
-        stack![
-            body,
-            container(Space::new())
-                .width(Fill)
-                .height(Fill)
-                .style(|theme: &iced::Theme| container::Style {
-                    background: Some(iced::Background::Color(iced::Color {
-                        a: 0.6,
-                        ..widgets::plate_color(theme)
-                    })),
-                    ..Default::default()
-                }),
-        ]
-        .into()
+        folder::washed_out(body.into())
     };
     with_description(loaded, cart, card, note, issue, row)
 }

@@ -445,11 +445,8 @@ pub fn controls<'a>(
         // (owner, 2026-12-16).
         if checked {
             let extras = folder_extras(lang, loaded, false);
-            let has = |card: bool| {
-                extras.iter().any(|e| {
-                    matches!(e.item, sango_gamesupport_common_ui::editor::view::folder::StripItem::Card(..)) == card
-                })
-            };
+            let (has_white_cards, has_brother_cards) =
+                sango_gamesupport_common_ui::editor::view::folder::extra_kinds(&extras);
             let big_tick = |on: bool, label: String, toggle: fn(bool) -> Action| {
                 checkbox(on)
                     .label(label)
@@ -458,14 +455,14 @@ pub fn controls<'a>(
                     .text_size(TEXT_BODY)
                     .style(widgets::chunky_checkbox)
             };
-            if has(true) {
+            if has_white_cards {
                 controls = controls.push(big_tick(
                     state.folder_show_white_cards,
                     t!(lang, "sf3-folder-show-white-cards"),
                     Action::ToggleFolderShowWhiteCards,
                 ));
             }
-            if has(false) {
+            if has_brother_cards {
                 controls = controls.push(big_tick(
                     state.folder_show_brother_cards,
                     t!(lang, "sf3-folder-show-brother-cards"),

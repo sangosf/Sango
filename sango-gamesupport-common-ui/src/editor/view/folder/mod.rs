@@ -17,7 +17,7 @@ mod wash;
 
 pub use clipboard::{as_html, as_text};
 pub use edit::render_folder_edit;
-pub use extras::{extras_ticks, small_tick, FolderExtra};
+pub use extras::{extra_kinds, extras_ticks, small_tick, FolderExtra};
 pub use icons::{
     art_icon_handle, card_art_filter, chip_icon, chip_icon_box, chip_icon_handle, element_cell, element_cell_width,
     game_picture, game_picture_down, game_picture_size, game_picture_size_down, icon_cell, sprite_dimensions,
@@ -34,6 +34,7 @@ pub use rows::{
 pub use sort::library_sort_label;
 pub(super) use sort::{folder_order, library_order};
 pub use strip::{icon_strip, strip_card_picture, strip_gap, StripItem, StripMark};
+pub use wash::{background_washed, washed_out};
 
 // The folder's class/copy tallies and structured legality answers live with
 // the model, in `sango_gamesupport::model::rules`. Re-exported here because

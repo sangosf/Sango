@@ -6,13 +6,13 @@ use super::super::*;
 /// A whole row grayed out, as a switched-off card is: a translucent wash
 /// of the pane's color over it from edge to edge, stripe and buttons too,
 /// as the White Cards tab washes out a set row (owner, 2026-12-14).
-pub(super) fn washed_out<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
+pub fn washed_out<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
     wash(content, crate::widgets::plate_color)
 }
 
 /// `content` under a wash of the theme's background color: a library
 /// row that would break a rule, a switched-off [`icon_strip`](super::icon_strip) card.
-pub(super) fn background_washed<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
+pub fn background_washed<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
     wash(content, |theme| theme.palette().background)
 }
 

@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, mouse_area, row, scrollable, stack, text, Space};
+use iced::widget::{button, column, container, mouse_area, row, scrollable, text, Space};
 use iced::{Alignment, Element, Fill, Length};
 use sango_gamesupport_common_ui::editor::loaded::OpenSave;
 use sango_gamesupport_common_ui::editor::view::{
@@ -265,25 +265,6 @@ fn missing(order: &[usize]) -> Vec<usize> {
     (0..NUM_PROFILES).filter(|p| !order.contains(p)).collect()
 }
 
-/// `content` washed out the way a Purpose row nothing can take is. A
-/// switched-off Purpose Card or Noise Card list washes its rows the same way.
-pub(crate) fn washed_out<'a>(content: Element<'a, Action>) -> Element<'a, Action> {
-    stack![
-        content,
-        container(Space::new())
-            .width(Fill)
-            .height(Fill)
-            .style(|theme: &iced::Theme| container::Style {
-                background: Some(iced::Background::Color(iced::Color {
-                    a: 0.6,
-                    ..widgets::plate_color(theme)
-                })),
-                ..Default::default()
-            }),
-    ]
-    .into()
-}
-
 /// Whether a place's profile is one whose Purpose is in play: Mega
 /// Man's, or a slot that holds a Brother. Any other slot type (empty,
 /// Opponent Noise, a BCD Access Port) keeps its place and Purpose in the
@@ -316,7 +297,7 @@ fn missing_row<'a>(
         inner = inner.push(t);
     }
     let purpose = save.profile_purpose(profile);
-    let row = washed_out(edit_row_wrap(inner.into(), None, row_idx, leading));
+    let row = folder::washed_out(edit_row_wrap(inner.into(), None, row_idx, leading));
     folder::detail_popover_with_issue(
         row,
         purpose_art_image(loaded, purpose),
@@ -642,7 +623,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
                 .align_y(Alignment::Center)
                 .padding([3, 12]);
             let row = edit_row_wrap(container(inner).into(), None, i, None);
-            let row = if save.purposes_on() && counts(save, profile) { row } else { washed_out(row) };
+            let row = if save.purposes_on() && counts(save, profile) { row } else { folder::washed_out(row) };
             list = list.push(with_description(lang, loaded, cart, save, profile, row));
         }
         for (i, profile) in missing(&order).into_iter().enumerate() {
@@ -755,7 +736,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                         _ => inner,
                     };
                     let row = edit_row_wrap(inner, None, place, Some(drag_handle()));
-                    if save.purposes_on() && counts(save, profile) { row } else { washed_out(row) }
+                    if save.purposes_on() && counts(save, profile) { row } else { folder::washed_out(row) }
                 }
                 // The 7 places hold every profile once, so each place past
                 // the order is a profile it leaves out.

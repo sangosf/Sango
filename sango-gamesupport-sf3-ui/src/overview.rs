@@ -305,29 +305,11 @@ fn hover_grid<'a>(cells: Vec<Element<'a, Action>>, per_row: usize) -> Element<'a
     grid.into()
 }
 
-/// `content` dimmed, as the editor tabs wash out what is turned off: a
-/// layer of the background over it, pictures and all.
-fn dimmed<'a>(content: Element<'a, Action>) -> Element<'a, Action> {
-    stack![
-        content,
-        container(Space::new())
-            .width(Fill)
-            .height(Fill)
-            .style(|theme: &iced::Theme| container::Style {
-                background: Some(iced::Background::Color(iced::Color {
-                    a: 0.6,
-                    ..widgets::plate_color(theme)
-                })),
-                ..Default::default()
-            }),
-    ]
-    .into()
-}
-
-/// `content`, [`dimmed`] when `off`.
+/// `content` washed out ([`folder::washed_out`]) when `off`, as the
+/// editor tabs wash out what is turned off.
 fn dimmed_if<'a>(content: Element<'a, Action>, off: bool) -> Element<'a, Action> {
     if off {
-        dimmed(content)
+        folder::washed_out(content)
     } else {
         content
     }
