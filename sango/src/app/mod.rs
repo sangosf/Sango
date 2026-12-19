@@ -267,14 +267,15 @@ impl App {
         };
 
         // Self-updater. Cache dir must exist before the
-        // download stream tries to write into it.
+        // download stream tries to write into it, but only while the
+        // updater is available: switched off, it leaves no folder.
         let updater_cache = updater::updater_cache_dir(&config);
-        let _ = std::fs::create_dir_all(&updater_cache);
         let mut updater = updater::Updater::new(&updater_cache, config.allow_prerelease_upgrades);
         // Apply any installer left over from a previous
         // session BEFORE the UI comes up — if it succeeds,
         // do_update exits the process here.
         if updater::AVAILABLE {
+            let _ = std::fs::create_dir_all(&updater_cache);
             updater.finish_update();
         }
         if updater::AVAILABLE && config.enable_updater {
