@@ -577,18 +577,33 @@ impl DsSide<'_> {
 
     /// A viewer's edits on a frame of both screens (`scale` per pixel).
     fn filtered(&self, mut frame: Vec<u8>, scale: usize) -> Vec<u8> {
-        if let (Some((filter, seat)), true) = (&self.2, self.1 == Screens::BOTH) {
-            filter.apply(*seat, &mut frame, scale);
-        }
+        self.filter(&mut frame, scale);
         frame
+    }
+
+    /// [`filtered`](Self::filtered) in place.
+    fn filter(&self, frame: &mut Vec<u8>, scale: usize) {
+        if let (Some((filter, seat)), true) = (&self.2, self.1 == Screens::BOTH) {
+            filter.apply(*seat, frame, scale);
+        }
+    }
+
+    /// The native frame (with a viewer's edits) composed into `out`,
+    /// reusing its allocation; `out` is left as it was when the console
+    /// has no frame.
+    fn frame_into(&mut self, out: &mut Vec<u8>) -> Option<()> {
+        let (top, bottom) = self.0.console().framebuffers()?;
+        compose_frame_into(top, bottom, self.1, out);
+        self.filter(out, 1);
+        Some(())
     }
 }
 
 impl sango_match::Side for DsSide<'_> {
     fn frame(&mut self) -> Option<Vec<u8>> {
-        let (top, bottom) = self.0.console().framebuffers()?;
-        let frame = compose_frame(top, bottom, self.1);
-        Some(self.filtered(frame, 1))
+        let mut frame = Vec::new();
+        self.frame_into(&mut frame)?;
+        Some(frame)
     }
 
     fn set_render(&mut self, on: bool) {
@@ -694,7 +709,7 @@ impl sango_match::Side for DsSide<'_> {
                 return Some(w / 512);
             }
         }
-        *out = self.frame()?;
+        self.frame_into(out)?;
         Some(1)
     }
 
@@ -713,7 +728,9 @@ impl sango_match::Side for DsSide<'_> {
                 return Some((scale, std::sync::Arc::new(std::mem::take(spare))));
             }
         }
-        self.frame().map(|f| (1, std::sync::Arc::new(f)))
+        // The native frame is made here too: in the host's spare buffer.
+        self.frame_into(spare)?;
+        Some((1, std::sync::Arc::new(std::mem::take(spare))))
     }
 
     /// The display renderer's frame point sampled down to native (the
@@ -830,10 +847,24 @@ impl sango_match::audio::Sustain for DsSustain {
 /// screen in turn. Stacked would be the cheaper concatenation — a
 /// vertical stack is free when the widths match — but a 256x384 pane
 /// wastes most of the width of any display it is drawn into.
-fn compose_frame(top: &[melonds::UnpackedBgr666], bottom: &[melonds::UnpackedBgr666], screens: Screens) -> Vec<u8> {
+///
+/// Into `rgba`, reusing its allocation: every byte of the frame is
+/// written, so what the buffer held before never shows.
+fn compose_frame_into(
+    top: &[melonds::UnpackedBgr666],
+    bottom: &[melonds::UnpackedBgr666],
+    screens: Screens,
+    rgba: &mut Vec<u8>,
+) {
     let sources = [top, bottom];
     let (width, height) = (SCREENS[0].width as usize, SCREENS[0].height as usize);
-    let mut rgba = vec![0u8; screens.layout().buffer_len()];
+    let len = screens.layout().buffer_len();
+    if rgba.capacity() < len {
+        // Fresh zeroed memory is cheaper than growing and filling.
+        *rgba = vec![0u8; len];
+    } else {
+        rgba.resize(len, 0);
+    }
     // A row of the composite is a row of each selected screen in turn,
     // so walk the destination in those spans and pair each with its
     // source row. Handing the inner loop a slice of known length and a
@@ -851,6 +882,13 @@ fn compose_frame(top: &[melonds::UnpackedBgr666], bottom: &[melonds::UnpackedBgr
             at += span;
         }
     }
+}
+
+/// [`compose_frame_into`] a fresh buffer.
+#[cfg(test)]
+fn compose_frame(top: &[melonds::UnpackedBgr666], bottom: &[melonds::UnpackedBgr666], screens: Screens) -> Vec<u8> {
+    let mut rgba = Vec::new();
+    compose_frame_into(top, bottom, screens, &mut rgba);
     rgba
 }
 
@@ -1038,6 +1076,22 @@ mod tests {
         let seam = super::SCREENS[0].width as usize * 4;
         assert_eq!(both[..4], RED);
         assert_eq!(both[seam..seam + 4], BLUE);
+    }
+
+    /// A reused buffer, larger or smaller than the frame and full of
+    /// another picture, comes out exactly as a fresh one: the host hands
+    /// its last frame's buffer back for the next.
+    #[test]
+    fn a_frame_composed_into_a_used_buffer_is_the_fresh_one() {
+        let (top, bottom) = framebuffers();
+        for screens in [super::Screens::BOTH, super::Screens::UPPER, super::Screens::TOUCH] {
+            let fresh = super::compose_frame(&top, &bottom, screens);
+            for used in [vec![0x5a; fresh.len() * 2], vec![0xa5; fresh.len() / 2], vec![0x77; fresh.len()]] {
+                let mut out = used;
+                super::compose_frame_into(&top, &bottom, screens, &mut out);
+                assert!(out == fresh, "{screens:?}");
+            }
+        }
     }
 
     /// The stylus target travels with the selection: named wherever the
