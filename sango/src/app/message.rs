@@ -51,6 +51,13 @@ pub enum Message {
     /// only job is to drive another update → view pass so the
     /// animation can sample a fresh `Instant`.
     AnimTick,
+    /// A save-row picture build for `game` with `mods` ended;
+    /// `finished` is false when it panicked.
+    SavePicturesBuilt {
+        game: crate::library::rom::GameRef,
+        mods: Vec<crate::library::mods::ModKey>,
+        finished: bool,
+    },
     TabSelected(Tab),
     /// The top bar's logo was clicked (7 in a row arm the Debug tab
     /// switch).

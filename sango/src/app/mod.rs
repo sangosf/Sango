@@ -83,6 +83,10 @@ pub struct App {
     /// A sango://play/<link code> link's search, waiting for the library
     /// scan (the code is already in the Play tab's field).
     pending_play_link: bool,
+    /// The game and Mod and Patches whose save-row pictures are being
+    /// built off the UI thread, so each is started once
+    /// ([`App::sync_save_pictures`]).
+    save_pictures_building: Option<(crate::library::rom::GameRef, Vec<crate::library::mods::ModKey>)>,
     startup_watch_link: Option<String>,
     rom_actions: Vec<RomAction>,
     welcome: tabs::welcome::State,
@@ -321,6 +325,7 @@ impl App {
             live_follow: None,
             spectate_portraits_loading: false,
             pending_play_link: init_play_link.is_some(),
+            save_pictures_building: None,
             startup_watch_link: init_spectate_code,
             rom_actions: Vec::new(),
             scanners,

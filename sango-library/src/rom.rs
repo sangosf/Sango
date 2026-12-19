@@ -295,10 +295,6 @@ impl ModCards {
 
 static MOD_CARDS: std::sync::Mutex<Option<ModCards>> = std::sync::Mutex::new(None);
 
-/// The stack [`build_save_picker_cards`] is building, so it's started once.
-static MOD_CARDS_BUILDING: std::sync::Mutex<Option<(GameRef, Vec<crate::mods::ModKey>)>> =
-    std::sync::Mutex::new(None);
-
 /// Where the save rows' pictures for `game` with `mods` come from, for
 /// [`save_picker_icon`]: 0 the clean cart the ROM scan read (no Mod or
 /// Patch picked, or the stack's ROM gave none), otherwise that stack's
@@ -322,23 +318,11 @@ pub fn save_picker_source(roms: &Scanner, game: Option<GameRef>, mods: &[crate::
     }
 }
 
-/// Claim the build of `game` with `mods`' save row pictures: false when
-/// it is already being built.
-pub fn claim_save_picker_build(game: GameRef, mods: &[crate::mods::ModKey]) -> bool {
-    let mut building = MOD_CARDS_BUILDING.lock().unwrap_or_else(|e| e.into_inner());
-    if building.as_ref().is_some_and(|(g, m)| *g == game && m == mods) {
-        return false;
-    }
-    *building = Some((game, mods.to_vec()));
-    true
-}
-
-/// Build the save rows' pictures for `game` with `mods` (after
-/// [`claim_save_picker_build`]): from the save editor's assets when it
-/// has built this stack's, otherwise from the ROM the stack makes. Slow
-/// (the ROM and its pictures): run it off the UI thread.
+/// Build the save rows' pictures for `game` with `mods`: from the save
+/// editor's assets when it has built this stack's, otherwise from the
+/// ROM the stack makes. Slow (the ROM and its pictures): run it off the
+/// UI thread, once per stack (the caller keeps which one is building).
 pub fn build_save_picker_cards(roms: &Scanner, game: GameRef, mods: &[crate::mods::ModKey]) {
-    static SOURCES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let generation = roms.generation();
     let packages = crate::mods::all();
     #[cfg(feature = "gamesupport-sf3")]
@@ -360,6 +344,42 @@ pub fn build_save_picker_cards(roms: &Scanner, game: GameRef, mods: &[crate::mod
             })
             .map(std::sync::Arc::new)
     };
+    keep_save_picker_cards(
+        roms,
+        generation,
+        packages,
+        game,
+        mods,
+        #[cfg(feature = "gamesupport-sf3")]
+        cards,
+    );
+}
+
+/// Keep the clean cart's pictures for `game` with `mods`' save rows
+/// when [`build_save_picker_cards`] stopped without finishing (it
+/// panicked), as when the stack's ROM gives none, so the build isn't
+/// started again until the scan or the packages change.
+pub fn skip_save_picker_cards(roms: &Scanner, game: GameRef, mods: &[crate::mods::ModKey]) {
+    keep_save_picker_cards(
+        roms,
+        roms.generation(),
+        crate::mods::all(),
+        game,
+        mods,
+        #[cfg(feature = "gamesupport-sf3")]
+        None,
+    );
+}
+
+fn keep_save_picker_cards(
+    roms: &Scanner,
+    generation: u64,
+    packages: std::sync::Arc<Vec<std::sync::Arc<crate::mods::Package>>>,
+    game: GameRef,
+    mods: &[crate::mods::ModKey],
+    #[cfg(feature = "gamesupport-sf3")] cards: Option<std::sync::Arc<sango_gamesupport_sf3::dataview::rom::PickerCards>>,
+) {
+    static SOURCES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     *MOD_CARDS.lock().unwrap_or_else(|e| e.into_inner()) = Some(ModCards {
         roms: roms.clone(),
         generation,
@@ -370,10 +390,6 @@ pub fn build_save_picker_cards(roms: &Scanner, game: GameRef, mods: &[crate::mod
         cards,
         source: SOURCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
     });
-    let mut building = MOD_CARDS_BUILDING.lock().unwrap_or_else(|e| e.into_inner());
-    if building.as_ref().is_some_and(|(g, m)| *g == game && m == mods) {
-        *building = None;
-    }
 }
 
 /// The picture a save's `SaveData::picker_icon_id` names, as (width,

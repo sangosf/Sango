@@ -136,6 +136,7 @@ impl App {
         match message {
             Message::NoOp => iced::Task::none(),
             Message::AnimTick => iced::Task::none(),
+            Message::SavePicturesBuilt { game, mods, finished } => self.save_pictures_built(game, mods, finished),
             Message::Quit => self.quit(),
             Message::Exit => iced::exit(),
             Message::GameWindowFullscreen(id) => self.toggle_game_window_fullscreen(id),
@@ -500,7 +501,7 @@ impl App {
 fn allowed_in_setup(message: &Message) -> bool {
     matches!(
         message,
-        Message::NoOp | Message::AnimTick | Message::Welcome(_) | Message::Rescanned(..)
+        Message::NoOp | Message::AnimTick | Message::SavePicturesBuilt { .. } | Message::Welcome(_) | Message::Rescanned(..)
             | Message::AutoScan | Message::AutoScanned(..) | Message::RefreshModList | Message::ModListRefreshed | Message::RomCheckFinished(..) | Message::Quit | Message::Exit
             | Message::Window(..) | Message::WindowMaximizedQueried { .. } | Message::WindowScaleQueried { .. }
     )

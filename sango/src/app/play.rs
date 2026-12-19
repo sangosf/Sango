@@ -48,23 +48,47 @@ impl App {
     /// Build the picked Mod and Patches' card pictures for the save rows
     /// when they aren't built for the stack picked (a new pick, rescan
     /// or package change), off the UI thread; the rows show the clean
-    /// cart's meanwhile, and the next message after it draws them.
-    pub(super) fn sync_save_pictures(&self) -> iced::Task<Message> {
+    /// cart's meanwhile, and [`Message::SavePicturesBuilt`] draws them.
+    /// One build per stack at a time ([`App::save_pictures_building`]).
+    pub(super) fn sync_save_pictures(&mut self) -> iced::Task<Message> {
         use crate::library::rom;
         let game = self.loadout.game();
         let mods = self.loadout.mods();
         let Some(game) = game.filter(|_| rom::save_picker_source(&self.scanners.roms, game, mods).is_none()) else {
             return iced::Task::none();
         };
-        if !rom::claim_save_picker_build(game, mods) {
+        if self.save_pictures_building.as_ref().is_some_and(|(g, m)| *g == game && m == mods) {
             return iced::Task::none();
         }
+        self.save_pictures_building = Some((game, mods.to_vec()));
         let roms = self.scanners.roms.clone();
         let mods = mods.to_vec();
         iced::Task::perform(
-            tokio::task::spawn_blocking(move || rom::build_save_picker_cards(&roms, game, &mods)),
-            |_| Message::NoOp,
+            tokio::task::spawn_blocking({
+                let mods = mods.clone();
+                move || rom::build_save_picker_cards(&roms, game, &mods)
+            }),
+            move |built| Message::SavePicturesBuilt { game, mods: mods.clone(), finished: built.is_ok() },
         )
+    }
+
+    /// A save-row picture build ended: its claim is let go. One that
+    /// didn't finish (it panicked) keeps the clean cart's pictures for
+    /// its stack, so it isn't started again on the next message.
+    pub(super) fn save_pictures_built(
+        &mut self,
+        game: crate::library::rom::GameRef,
+        mods: Vec<crate::library::mods::ModKey>,
+        finished: bool,
+    ) -> iced::Task<Message> {
+        if !finished {
+            log::warn!("save row pictures: the build stopped; showing the clean cart's");
+            crate::library::rom::skip_save_picker_cards(&self.scanners.roms, game, &mods);
+        }
+        if self.save_pictures_building.as_ref().is_some_and(|(g, m)| *g == game && *m == mods) {
+            self.save_pictures_building = None;
+        }
+        iced::Task::none()
     }
 
     pub(super) fn update_loadout(&mut self, msg: loadout_strip::Message) -> iced::Task<Message> {
