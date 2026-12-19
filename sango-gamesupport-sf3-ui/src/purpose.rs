@@ -16,12 +16,12 @@
 
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, mouse_area, row, scrollable, stack, text, tooltip, Space};
+use iced::widget::{button, column, container, mouse_area, row, scrollable, stack, text, Space};
 use iced::{Alignment, Element, Fill, Length};
 use sango_gamesupport_common_ui::editor::loaded::OpenSave;
 use sango_gamesupport_common_ui::editor::view::{
     baseline_row, caption_on_baseline, clear_all_button, drag_handle, drag_scrolling, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder,
-    remove_button_right, reorder_list, tooltip_style, Action, DragEvent, State,
+    remove_button_right, reorder_list, Action, DragEvent, State,
 };
 use lucide_icons::Icon;
 use sango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
@@ -33,6 +33,7 @@ use sango_gamesupport_sf3_dataview::save::{Save, Version, NO_PURPOSE, NUM_PROFIL
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
+use crate::caption_tooltip;
 use crate::noise_cards::{art_icon, art_image, Art, Unchanged};
 use Art::{Sf2, Sf3};
 
@@ -762,15 +763,12 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                     let profile = missing[place - order.len()];
                     let mut back = order.clone();
                     back.push(profile);
-                    let put_back = tooltip(
+                    let put_back = caption_tooltip(
                         button(Icon::Plus.widget().size(TEXT_BODY))
                             .on_press(Action::Game(Arc::new(SetPurposeOrder(back))))
                             .padding(style::CONTROL_PADDING)
                             .style(widgets::neutral),
-                        container(text(t!(lang, "purpose-put-back")).size(TEXT_CAPTION))
-                            .padding(6)
-                            .style(tooltip_style),
-                        tooltip::Position::Bottom,
+                        t!(lang, "purpose-put-back"),
                     );
                     missing_row(
                         lang,

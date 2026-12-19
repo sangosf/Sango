@@ -36,6 +36,22 @@ pub(crate) const BAR_CONTROL_HEIGHT: f32 = sango_gamesupport_common_ui::style::T
 /// The least width the bar's card keeps beside the Edit / Play actions.
 const CARD_MIN_WIDTH: f32 = 220.0;
 
+/// `content` with `tip` below it on hover: caption-sized words in the
+/// editor's tooltip box, the SF3 tabs' usual tooltip.
+pub(crate) fn caption_tooltip<'a>(
+    content: impl Into<iced::Element<'a, Action>>,
+    tip: String,
+) -> iced::Element<'a, Action> {
+    iced::widget::tooltip(
+        content,
+        iced::widget::container(iced::widget::text(tip).size(sango_gamesupport_common_ui::style::TEXT_CAPTION))
+            .padding(6)
+            .style(sv::tooltip_style),
+        iced::widget::tooltip::Position::Bottom,
+    )
+    .into()
+}
+
 pub struct Ui;
 
 /// The instance tango's per-family registry hands out.

@@ -15,7 +15,7 @@ use iced::{Alignment, Element, Fill, Length};
 use sango_gamesupport_common_ui::dataview::rom::ChipClass;
 use sango_gamesupport_common_ui::editor::loaded::OpenSave;
 use sango_gamesupport_common_ui::editor::view::{
-    caption_on_baseline, edit_choice, edit_number_field, editor_pane, folder, placeholder, tooltip_style, Action, EditState,
+    caption_on_baseline, edit_choice, edit_number_field, editor_pane, folder, placeholder, Action, EditState,
     State, Tab,
 };
 use sango_gamesupport_common_ui::editor::view::tab_icon;
@@ -38,7 +38,7 @@ use crate::abilities::{self, cart_of, save_of};
 use crate::brothers::{self, Art};
 use crate::noise_cards::Art as NoiseArt;
 use crate::rich_pick_list::rich_pick_list_down;
-use crate::{folders, noise_cards, purpose, white_cards};
+use crate::{caption_tooltip, folders, noise_cards, purpose, white_cards};
 
 /// The Folder pane's folder picker (edit mode), as wide as the Folder
 /// tab's.
@@ -186,15 +186,13 @@ impl Fold<'_> {
         let hidden = self.hidden(bit);
         let icon = if hidden { lucide_icons::Icon::ChevronDown } else { lucide_icons::Icon::ChevronUp };
         let tip = if hidden { t!(self.lang, "sf3-overview-section-show") } else { t!(self.lang, "sf3-overview-section-hide") };
-        iced::widget::tooltip(
+        caption_tooltip(
             iced::widget::button(icon.widget().size(TEXT_CAPTION))
                 .on_press(Action::SetOverviewCollapsed(bit, !hidden))
                 .padding([((TEXT_BODY - TEXT_CAPTION) * 1.3) / 2.0, 6.0])
                 .style(dropdown_plate),
-            container(text(tip).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
-            iced::widget::tooltip::Position::Bottom,
+            tip,
         )
-        .into()
     }
 }
 
@@ -440,15 +438,12 @@ fn profile_panel<'a>(
     // MAX HP, and Link Power beside it: gray, the caption's size (the owner's pick).
     let gray_label = |label: String| -> Element<'a, Action> { text(label).size(TEXT_CAPTION).style(muted_text_style).into() };
     let hp_pen = || {
-        iced::widget::tooltip(
+        caption_tooltip(
             iced::widget::button(lucide_icons::Icon::Pencil.widget().size(TEXT_BODY))
                 .on_press(Action::OverviewHpMemory(true))
                 .padding(style::CONTROL_PADDING)
                 .style(widgets::neutral),
-            container(text(t!(lang, "sf3-overview-hp-memory-edit")).size(TEXT_CAPTION))
-                .padding(6)
-                .style(tooltip_style),
-            iced::widget::tooltip::Position::Bottom,
+            t!(lang, "sf3-overview-hp-memory-edit"),
         )
     };
     let hp_of = |editing: bool| -> Element<'a, Action> {
@@ -538,7 +533,7 @@ fn profile_panel<'a>(
                 .into()
         };
         let max_hp_label: Element<'a, Action> = if editing {
-            iced::widget::tooltip(
+            caption_tooltip(
                 iced::widget::button(
                     row![
                         lucide_icons::Icon::Pencil.widget().size(TEXT_CAPTION),
@@ -550,12 +545,8 @@ fn profile_panel<'a>(
                 .on_press(Action::OverviewHpMemory(true))
                 .padding([0.0, 4.0])
                 .style(widgets::neutral),
-                container(text(t!(lang, "sf3-overview-hp-memory-edit")).size(TEXT_CAPTION))
-                    .padding(6)
-                    .style(tooltip_style),
-                iced::widget::tooltip::Position::Bottom,
+                t!(lang, "sf3-overview-hp-memory-edit"),
             )
-            .into()
         } else {
             gray_label(t!(lang, "sf3-overview-max-hp"))
         };
@@ -1775,11 +1766,7 @@ pub(crate) fn bar_controls<'a>(
             None => text(format!("{h}:{m:02}")).size(TEXT_BODY).into(),
         };
         let time = row![label, clock].spacing(8).align_y(Alignment::Center);
-        bar = bar.push(iced::widget::tooltip(
-            time,
-            container(text(t!(lang, "sf3-play-time-tip")).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
-            iced::widget::tooltip::Position::Bottom,
-        ));
+        bar = bar.push(caption_tooltip(time, t!(lang, "sf3-play-time-tip")));
     }
     // The Zenny, before the marks: a number field while editing.
     let zenny: Element<'a, Action> = match edit {
@@ -1806,12 +1793,7 @@ pub(crate) fn bar_controls<'a>(
         } else {
             container(icon).into()
         };
-        iced::widget::tooltip(
-            inner,
-            container(text(star_label(lang, star, version)).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
-            iced::widget::tooltip::Position::Bottom,
-        )
-        .into()
+        caption_tooltip(inner, star_label(lang, star, version))
     };
     // The top row (gold), then the bottom row (silver), a gap between.
     // Taller than the bar's controls, they bleed into its padding rather

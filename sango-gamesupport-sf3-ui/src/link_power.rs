@@ -8,11 +8,11 @@
 
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, mouse_area, row, text, tooltip};
+use iced::widget::{button, column, container, mouse_area, row, text};
 use iced::{Alignment, Element, Fill, Length};
 use lucide_icons::Icon;
 use sango_gamesupport_common_ui::editor::loaded::OpenSave;
-use sango_gamesupport_common_ui::editor::view::{edit_number_field, editor_pane, placeholder, tooltip_style, Action, EditState};
+use sango_gamesupport_common_ui::editor::view::{edit_number_field, editor_pane, placeholder, Action, EditState};
 use sango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use sango_gamesupport_common_ui::t;
 use sango_gamesupport_common_ui::widgets::{self, muted_text_style};
@@ -21,6 +21,7 @@ use sango_gamesupport_sf3_dataview::save::{LINK_POWER_NPC_BROTHERS, MAX_BROTHER_
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
+use crate::caption_tooltip;
 
 /// The Brother battles field's key (its own, for its emptied state).
 const BATTLES_FIELD_KEY: u32 = 0x2820;
@@ -34,21 +35,19 @@ const LABEL_WIDTH: f32 = 220.0;
 /// The pen that opens the screen, with its tooltip: `size` its icon's
 /// size, `padding` the button's.
 pub(crate) fn open_button<'a>(lang: &LanguageIdentifier, size: f32, padding: [f32; 2]) -> Element<'a, Action> {
-    tooltip(
+    caption_tooltip(
         button(Icon::Pencil.widget().size(size))
             .on_press(Action::LinkPowerPage(true))
             .padding(padding)
             .style(widgets::neutral),
-        container(text(t!(lang, "sf3-link-power-edit")).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
-        tooltip::Position::Bottom,
+        t!(lang, "sf3-link-power-edit"),
     )
-    .into()
 }
 
 /// [`open_button`] with `label` after the pen, the pen the caption's size
 /// and the label `size`, with no more padding than the label's own line.
 pub(crate) fn open_button_labelled<'a>(lang: &LanguageIdentifier, label: String, size: f32) -> Element<'a, Action> {
-    tooltip(
+    caption_tooltip(
         button(
             row![Icon::Pencil.widget().size(TEXT_CAPTION), text(label).size(size)]
                 .spacing(4)
@@ -57,10 +56,8 @@ pub(crate) fn open_button_labelled<'a>(lang: &LanguageIdentifier, label: String,
         .on_press(Action::LinkPowerPage(true))
         .padding([0.0, 4.0])
         .style(widgets::neutral),
-        container(text(t!(lang, "sf3-link-power-edit")).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
-        tooltip::Position::Bottom,
+        t!(lang, "sf3-link-power-edit"),
     )
-    .into()
 }
 
 fn caption<'a>(label: String) -> Element<'a, Action> {
@@ -156,12 +153,9 @@ pub(crate) fn page<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, edit:
                 Some(t!(lang, "sf3-link-power-help-quest", with = with as i64)),
                 Some(Box::new(move |on| Action::Game(Arc::new(SetHelpQuestDone(flag, on))))),
             );
-            line = line.push(tooltip(
+            line = line.push(caption_tooltip(
                 quest_tick,
-                container(text(t!(lang, "sf3-link-power-help-quest-tip", flag = format!("{flag:#06x}"))).size(TEXT_CAPTION))
-                    .padding(6)
-                    .style(tooltip_style),
-                tooltip::Position::Bottom,
+                t!(lang, "sf3-link-power-help-quest-tip", flag = format!("{flag:#06x}")),
             ));
         }
         npcs = npcs.push(line);
