@@ -311,7 +311,7 @@ pub enum Event {
 
 /// One console's view of the fight at the start of one battle frame, for
 /// checking the pair's two consoles against each other
-/// ([`crate::split::SplitCheck`]). Each console of a pair runs the whole
+/// ([`crate::pair_check::SplitCheck`]). Each console of a pair runs the whole
 /// battle for both players, so for the same frame both must see the
 /// same thing; when they don't, the pair has split and is showing two
 /// different fights. A tick-stamped record like the samples, truncated

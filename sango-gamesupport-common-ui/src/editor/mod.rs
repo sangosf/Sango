@@ -25,8 +25,8 @@ use crate::editor::view::{RenderOpts, State, Tab};
 use iced::Element;
 use unic_langid::LanguageIdentifier;
 
-pub use crate::build::BuildViolationKind;
 pub use crate::editor::view::Action;
+pub use crate::legality::BuildViolationKind;
 pub use sango_gamesupport::{BuildWarnings, OpaqueBuildWarnings};
 
 pub type Save = dyn crate::dataview::save::Save + Send + Sync;

@@ -46,7 +46,7 @@ pub fn render_folder_edit<'a>(
     // Folder-construction limits (Mega/Giga class caps, per-card copy cap,
     // Standard-only DEF/TAG). A folder the game doesn't check has none.
     let assets = loaded.assets.as_ref();
-    let limits = crate::dataview::build::folder_limits(loaded.save.as_ref(), assets, folder_idx);
+    let limits = crate::dataview::legality::folder_limits(loaded.save.as_ref(), assets, folder_idx);
     let usage = FolderUsage::scan(loaded.save.as_ref(), loaded.assets.as_ref(), folder_idx);
 
     // ----- Left pane: the folder -----

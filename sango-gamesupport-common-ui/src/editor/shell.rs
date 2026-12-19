@@ -61,7 +61,7 @@ impl<G: GameSaveEditor + 'static> sango_gamesupport::SaveEditor for SaveEditorSh
         let save = crate::dataview::save_ref(prepared.save.as_ref());
         let assets = crate::dataview::assets_ref(prepared.assets.as_ref());
         let validation = (validation as &dyn std::any::Any)
-            .downcast_ref::<crate::dataview::build::Validation>()
+            .downcast_ref::<crate::dataview::legality::Validation>()
             .expect("validation must belong to the dataview model");
         let warnings = self.0.build_warnings(save, assets, validation);
         (!warnings.is_empty())

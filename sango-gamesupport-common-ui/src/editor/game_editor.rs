@@ -31,9 +31,9 @@ pub trait GameSaveEditor: Send + Sync {
         &self,
         _save: &Save,
         assets: &Assets,
-        validation: &crate::dataview::build::Validation,
+        validation: &crate::dataview::legality::Validation,
     ) -> Vec<sango_gamesupport::OpaqueBuildWarnings> {
-        crate::build::warnings_from_validation(&validation.common, assets)
+        crate::legality::warnings_from_validation(&validation.common, assets)
     }
 
     /// The section tabs this game's save editor offers, in display order.
@@ -179,13 +179,13 @@ pub trait GameSaveEditor: Send + Sync {
     fn build_report(&self, loaded: &OpenSave) -> BuildReport {
         let save = loaded.save.as_ref();
         let assets = loaded.assets.as_ref();
-        let violations = crate::dataview::build::violations(save, assets);
-        crate::build::report(&violations)
+        let violations = crate::dataview::legality::violations(save, assets);
+        crate::legality::report(&violations)
     }
 
     /// Localized legality errors belonging to `tab`, shown when its red label
     /// is hovered. Games with private rule sets extend or replace this list.
     fn tab_errors(&self, lang: &LanguageIdentifier, tab: Tab, loaded: &OpenSave) -> Vec<String> {
-        crate::build::tab_errors(lang, tab, loaded.save.as_ref(), loaded.assets.as_ref())
+        crate::legality::tab_errors(lang, tab, loaded.save.as_ref(), loaded.assets.as_ref())
     }
 }

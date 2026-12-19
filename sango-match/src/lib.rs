@@ -21,7 +21,7 @@
 //!   [`Link`] — an engine contributes only the boot.
 //! - [`seek`]: requesting a seek and the chase that walks a playback
 //!   between its captures to get there.
-//! - [`split`]: [`split::SplitCheck`], the pair's two consoles checked
+//! - [`pair_check`]: [`pair_check::SplitCheck`], the pair's two consoles checked
 //!   against each other, frame by frame.
 //! - [`analysis`]: folding per-tick samples and telemetry events into
 //!   match statistics, live or offline.
@@ -70,13 +70,13 @@ pub mod diag {
 }
 pub mod input;
 pub mod link;
+pub mod pair_check;
 pub mod replay;
 pub mod resample;
 pub mod screens;
 pub mod seek;
 pub mod solo;
 pub mod spectator;
-pub mod split;
 pub mod statehash;
 pub mod stretch;
 pub mod telemetry;

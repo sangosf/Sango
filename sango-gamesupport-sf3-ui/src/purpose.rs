@@ -812,7 +812,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         // Too short for 3 whole rows (or all, when fewer), the bonuses become
         // one wrapping line, as the Overview's Purpose Card section shows them.
         let rows = bonus_lines(lang, cart, save).len().clamp(1, 3) as f32;
-        crate::split::split(
+        crate::split_pane::split(
             places_pane.into(),
             bonuses_pane(lang, cart, save, true),
             bonuses_inline(lang, cart, save),

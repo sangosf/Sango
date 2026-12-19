@@ -643,16 +643,16 @@ fn folder_limits_follow_the_class_abilities_and_the_uneditable_flag() {
     put_u16(&mut data, ABILITIES + 4, 0x38c5); // GigaClass+1
     let save = Save::new(&flash_with(&data)).unwrap();
     assert_eq!(save.equipped_folder(), 2);
-    let limits = sango_gamesupport_common_dataview::build::folder_limits(&save, &NoAssets, 2);
+    let limits = sango_gamesupport_common_dataview::legality::folder_limits(&save, &NoAssets, 2);
     assert_eq!((limits.mega_limit, limits.giga_limit), (Some(7), Some(2)));
     assert!(limits.reg_tag_standard_only);
 
     put_u16(&mut data, FOLDER_ENTRIES + 2 * 4 + 2, 1);
     let mut save = Save::new(&flash_with(&data)).unwrap();
-    let limits = sango_gamesupport_common_dataview::build::folder_limits(&save, &NoAssets, 2);
+    let limits = sango_gamesupport_common_dataview::legality::folder_limits(&save, &NoAssets, 2);
     assert_eq!((limits.mega_limit, limits.giga_limit), (None, None), "uneditable: unchecked");
-    assert!(sango_gamesupport_common_dataview::build::folder_violations(&save, &NoAssets).is_empty(), "may be short");
-    let limits = sango_gamesupport_common_dataview::build::folder_limits(&save, &NoAssets, 1);
+    assert!(sango_gamesupport_common_dataview::legality::folder_violations(&save, &NoAssets).is_empty(), "may be short");
+    let limits = sango_gamesupport_common_dataview::legality::folder_limits(&save, &NoAssets, 1);
     assert_eq!(limits.mega_limit, Some(7), "the flag is the folder's own");
     assert_eq!(save.folder_archive(2), 1);
     save.set_folder_archive(2, 0x3010);
@@ -663,10 +663,10 @@ fn folder_limits_follow_the_class_abilities_and_the_uneditable_flag() {
     save.set_folder_checked(2, true);
     assert!(save.folder_checked(2));
     assert!(matches!(
-        sango_gamesupport_common_dataview::build::folder_violations(&save, &NoAssets)[..],
-        [sango_gamesupport_common_dataview::build::BuildViolation::FolderNotFull { .. }]
+        sango_gamesupport_common_dataview::legality::folder_violations(&save, &NoAssets)[..],
+        [sango_gamesupport_common_dataview::legality::BuildViolation::FolderNotFull { .. }]
     ));
-    let limits = sango_gamesupport_common_dataview::build::folder_limits(&save, &NoAssets, 2);
+    let limits = sango_gamesupport_common_dataview::legality::folder_limits(&save, &NoAssets, 2);
     assert_eq!(limits.mega_limit, Some(7));
 }
 

@@ -42,7 +42,7 @@ backstop for leads of a tick or more.
 
 Two desync checks run during a match. `Link::state_hash` (built with
 `statehash::StateHasher`) is compared PC against PC, and
-`split::SplitCheck` compares the pair's two consoles each battle frame from
+`pair_check::SplitCheck` compares the pair's two consoles each battle frame from
 confirmed telemetry views.
 
 `solo::Solo` drives one console for single-player sessions. Training uses a

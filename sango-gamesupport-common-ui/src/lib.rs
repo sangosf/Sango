@@ -14,9 +14,9 @@
 pub use sango_gamesupport_common_dataview as dataview;
 pub use sango_ui::{anim, copy_feedback};
 
-pub mod build;
 pub mod editor;
 pub mod i18n;
+pub mod legality;
 pub mod model;
 pub mod style;
 pub mod widgets;

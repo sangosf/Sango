@@ -38,5 +38,5 @@ pub use strip::{icon_strip, strip_card_picture, strip_gap, StripItem, StripMark}
 // The folder's class/copy tallies and structured legality answers live with
 // the model, in `sango_gamesupport::model::rules`. Re-exported here because
 // this is where the panes that render them look.
-pub use crate::build::BuildViolationKind;
+pub use crate::legality::BuildViolationKind;
 pub use crate::model::rules::FolderUsage;

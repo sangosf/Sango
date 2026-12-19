@@ -152,7 +152,7 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
                 .and_then(|v| v.regular_chip_index(folder_idx))
                 .flatten();
             if current != Some(*slot) {
-                let limits = crate::build::folder_limits(save.save.as_ref(), &*save.assets, folder_idx);
+                let limits = crate::legality::folder_limits(save.save.as_ref(), &*save.assets, folder_idx);
                 if limits.reg_tag_standard_only && !slot_may(save, folder_idx, *slot, crate::rom::may_be_regular) {
                     return;
                 }
@@ -163,7 +163,7 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
             // asks for that (the editor greys out the toggle that would
             // form it, so this is a backstop). `None` clears the pair and
             // is always allowed.
-            let limits = crate::build::folder_limits(save.save.as_ref(), &*save.assets, folder_idx);
+            let limits = crate::legality::folder_limits(save.save.as_ref(), &*save.assets, folder_idx);
             if limits.reg_tag_standard_only
                 && !(slot_may(save, folder_idx, *a, crate::rom::may_be_tag)
                     && slot_may(save, folder_idx, *b, crate::rom::may_be_tag))

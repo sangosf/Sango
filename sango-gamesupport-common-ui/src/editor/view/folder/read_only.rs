@@ -122,7 +122,7 @@ fn view_card_rows<M: 'static>(
     let chips_view = loaded.save.view_chips(loaded.assets.as_ref())?;
     let assets = loaded.assets.as_ref();
     let folder_idx = crate::dataview::save::shown_folder(&*chips_view, opts.folder);
-    let limits = crate::dataview::build::folder_limits(loaded.save.as_ref(), assets, folder_idx);
+    let limits = crate::dataview::legality::folder_limits(loaded.save.as_ref(), assets, folder_idx);
     let usage = FolderUsage::scan(loaded.save.as_ref(), loaded.assets.as_ref(), folder_idx);
     let items = folder_items(&*chips_view, folder_idx, grouped);
 

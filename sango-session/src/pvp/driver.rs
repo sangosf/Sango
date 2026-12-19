@@ -171,7 +171,7 @@ impl DriveContext {
             arrival: super::arrival::Arrival::new(),
             phase_held_at: None,
             desync: DesyncCheck::default(),
-            split: sango_match::split::SplitCheck::default(),
+            split: sango_match::pair_check::SplitCheck::default(),
         })
     }
 
@@ -403,7 +403,7 @@ pub struct PvpDriver {
     desync: DesyncCheck,
     /// The console check's: the pair's two consoles' views of each
     /// battle frame, settled ones only.
-    split: sango_match::split::SplitCheck,
+    split: sango_match::pair_check::SplitCheck,
 }
 
 /// Holds below this long make no netplay-log line of their own (they
@@ -508,7 +508,7 @@ fn describe_sound_gaps([short, missing, silent, reprimes, skips, switches]: [u32
     )
 }
 
-fn describe_console_checks(c: &sango_match::split::SplitCheck) -> String {
+fn describe_console_checks(c: &sango_match::pair_check::SplitCheck) -> String {
     if c.compared == 0 && c.unmatched == 0 && c.pending() == 0 {
         // Only Star Force 3's whole pairs (sim 10 on) report views.
         return "console checks: not run (no console views)".to_string();
@@ -643,7 +643,7 @@ impl PvpDriver {
     /// the desync check can't see it). Said once in sango.log and the
     /// netplay log, counted for the session's readout. The match plays
     /// on.
-    fn report_split(&mut self, split: sango_match::split::Split) {
+    fn report_split(&mut self, split: sango_match::pair_check::Split) {
         let m = &self.ctx.metrics;
         m.splits.fetch_add(1, Ordering::Relaxed);
         if m.first_split(split.tick, split.round()) {
@@ -664,11 +664,11 @@ impl PvpDriver {
     }
 
     /// The console check failed the other way: a run of battle frames
-    /// only one console reported ([`sango_match::split::OneSided`]), so
+    /// only one console reported ([`sango_match::pair_check::OneSided`]), so
     /// the two no longer step through the same frames and nothing pairs
     /// up to differ. Said once in sango.log and the netplay log; the
     /// first split, if no frame differed before it.
-    fn report_one_sided(&mut self, o: sango_match::split::OneSided) {
+    fn report_one_sided(&mut self, o: sango_match::pair_check::OneSided) {
         self.ctx.metrics.first_split(o.tick, o.round());
         let what = format!(
             "consoles split at tick {}: from round {} frame {}, only P{}'s console reported battle frames ({} in a row, none compared)",
@@ -676,7 +676,7 @@ impl PvpDriver {
             o.round(),
             o.frame_in_round(),
             o.seat + 1,
-            sango_match::split::ONE_SIDED_RUN,
+            sango_match::pair_check::ONE_SIDED_RUN,
         );
         log::warn!("pvp: {what}");
         if let Some(n) = self.netlog.as_mut() {
@@ -1370,7 +1370,7 @@ mod tests {
 
     #[test]
     fn console_checks_say_when_they_never_ran() {
-        let mut c = sango_match::split::SplitCheck::default();
+        let mut c = sango_match::pair_check::SplitCheck::default();
         assert_eq!(super::describe_console_checks(&c), "console checks: not run (no console views)");
         let v = |tick, seat, frame| (tick, sango_match::telemetry::ConsoleView { seat, frame, view: 1 });
         c.take([v(1, 0, 0x1_0020), v(1, 1, 0x1_0020), v(2, 0, 0x1_0021)]);

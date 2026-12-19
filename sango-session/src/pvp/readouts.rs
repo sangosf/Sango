@@ -194,7 +194,7 @@ impl PvpSession {
     /// What the in-match console check has found: `None` while the
     /// pair's two consoles have seen every battle frame alike. Once they
     /// differ (or stop stepping through the same battle frames, see
-    /// [`sango_match::split::OneSided`]), player 1's console and player
+    /// [`sango_match::pair_check::OneSided`]), player 1's console and player
     /// 2's are playing out two
     /// different fights (on both PCs alike, so [`Self::desync`] stays
     /// quiet); the match plays on, but its result is not to be trusted.

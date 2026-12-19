@@ -11,7 +11,7 @@
 //! [`wrap_save`] / [`wrap_assets`]; this crate is the only place that
 //! looks back inside them.
 
-pub mod build;
+pub mod legality;
 pub mod model;
 pub mod nds;
 pub mod rom;
@@ -25,7 +25,7 @@ pub struct SaveHandle(pub Box<dyn save::Save + Send + Sync>);
 
 impl sango_gamesupport::SaveData for SaveHandle {
     fn validate(&self, assets: &dyn sango_gamesupport::AssetsData) -> Box<dyn sango_gamesupport::Validation> {
-        Box::new(build::validate(self.0.as_ref(), assets_ref(assets)))
+        Box::new(legality::validate(self.0.as_ref(), assets_ref(assets)))
     }
 
     fn to_sram_dump(&self) -> Vec<u8> {

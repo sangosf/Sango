@@ -207,7 +207,7 @@ impl save::NaviView for NaviView<'_> {
     ) -> save::FolderLimits {
         let mut limits = self.folder_limits(assets);
         if (FIRST_BROTHER_FOLDER..ALL_FOLDERS).contains(&folder_idx) {
-            let usage = sango_gamesupport_common_dataview::build::FolderUsage::scan(self.save, assets, folder_idx);
+            let usage = sango_gamesupport_common_dataview::legality::FolderUsage::scan(self.save, assets, folder_idx);
             let (mega, giga) = legit_class_limits(usage.mega, usage.giga);
             limits.mega_limit = Some(mega);
             limits.giga_limit = Some(giga);

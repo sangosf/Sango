@@ -2,8 +2,8 @@
 //! placement, save policy, and localization stop here; the host receives only
 //! opaque [`sango_gamesupport::BuildWarnings`] providers.
 
-use crate::dataview::build::BuildViolation as RawBuildViolation;
-pub use crate::dataview::build::BuildViolationKind;
+use crate::dataview::legality::BuildViolation as RawBuildViolation;
+pub use crate::dataview::legality::BuildViolationKind;
 use crate::i18n::t;
 
 #[derive(Debug, Default)]
@@ -223,7 +223,7 @@ pub fn tab_errors(
     save: &crate::editor::Save,
     assets: &crate::editor::Assets,
 ) -> Vec<String> {
-    let violations = crate::dataview::build::violations(save, assets)
+    let violations = crate::dataview::legality::violations(save, assets)
         .into_iter()
         .filter(|violation| violation_tab(violation) == tab)
         .collect();
@@ -250,7 +250,7 @@ pub fn warnings(
     save: &crate::editor::Save,
     assets: &crate::editor::Assets,
 ) -> Vec<sango_gamesupport::OpaqueBuildWarnings> {
-    warnings_from_validation(&crate::dataview::build::validate(save, assets).common, assets)
+    warnings_from_validation(&crate::dataview::legality::validate(save, assets).common, assets)
 }
 
 pub fn warnings_from_validation(

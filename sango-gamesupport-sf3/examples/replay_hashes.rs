@@ -49,7 +49,7 @@
 //!
 //! With `REPLAY_SPLIT=1` (implies `--observe`) the pair also reports its
 //! consoles' views of each battle frame, as a live match's does, and the
-//! same check a live match runs (`sango_match::split::SplitCheck`) compares
+//! same check a live match runs (`sango_match::pair_check::SplitCheck`) compares
 //! player 1's console with player 2's frame by frame: it prints the first
 //! frame they saw differently, if any, and how many frames it compared.
 //!
@@ -769,12 +769,12 @@ fn play(args: &[String]) {
         telemetry.lock().unwrap().want_console_views(true);
         telemetry
     });
-    let mut split = sango_match::split::SplitCheck::default();
+    let mut split = sango_match::pair_check::SplitCheck::default();
     let mut splits_shown = 0;
     // Every frame each console reported (frame -> tick), for listing the
     // ones only one did.
     let mut reported: [std::collections::BTreeMap<u32, u32>; 2] = Default::default();
-    let mut take_split_views = |split: &mut sango_match::split::SplitCheck| {
+    let mut take_split_views = |split: &mut sango_match::pair_check::SplitCheck| {
         let Some(telemetry) = &split_views else { return };
         let views = telemetry.lock().unwrap().take_views_through(u32::MAX);
         for (tick, v) in &views {

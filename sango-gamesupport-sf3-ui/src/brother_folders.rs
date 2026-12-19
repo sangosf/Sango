@@ -19,7 +19,7 @@ use sango_gamesupport_common_ui::editor::view::{
     baseline_row, caption_on_baseline, clear_all_button, edit_row_wrap_maybe_danger_text, editor_pane, editor_panes, folder, limit_caption, placeholder, remove_button,
     remove_button_right, Action, State,
 };
-use sango_gamesupport_common_ui::dataview::build::folder_limits;
+use sango_gamesupport_common_ui::dataview::legality::folder_limits;
 use sango_gamesupport_common_ui::editor::view::folder::{BuildViolationKind, FolderUsage};
 use sango_gamesupport_common_ui::model::edit::GameEdit;
 use sango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};

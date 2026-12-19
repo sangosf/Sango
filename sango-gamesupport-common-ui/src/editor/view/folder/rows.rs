@@ -19,7 +19,7 @@ pub fn render_build_violation_reasons(
         issues
             .iter()
             .cloned()
-            .map(|issue| crate::build::slot_violation_reason(lang, issue))
+            .map(|issue| crate::legality::slot_violation_reason(lang, issue))
             .collect::<Vec<_>>()
             .join("\n")
     })

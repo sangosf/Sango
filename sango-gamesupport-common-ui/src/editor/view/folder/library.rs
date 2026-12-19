@@ -124,7 +124,7 @@ fn library_entry_row<'a>(
     let info = loaded.assets.chip(chip_id);
     let issue = if !issues.is_empty() {
         let mut reasons: Vec<String> = vec![];
-        for reason in issues.iter().map(|issue| crate::build::library_add_reason(lang, issue.clone())) {
+        for reason in issues.iter().map(|issue| crate::legality::library_add_reason(lang, issue.clone())) {
             if !reasons.contains(&reason) {
                 reasons.push(reason);
             }
@@ -228,8 +228,8 @@ pub fn library_row<'a>(
 /// the type's limit). Every issue keeps the card from being added
 /// (owner, 2026-12-14): a card whose class is at its limit stays in its
 /// colors, its tooltip saying why, as with a full folder.
-fn blocks_adding(kind: &crate::build::BuildViolationKind) -> bool {
-    use crate::build::BuildViolationKind as K;
+fn blocks_adding(kind: &crate::legality::BuildViolationKind) -> bool {
+    use crate::legality::BuildViolationKind as K;
     match kind {
         K::ChipIllegalForGame | K::TooManyCopiesOfChip { .. } => true,
         K::TooManyMegaChips { .. } | K::TooManyGigaChips { .. } | K::TooManyCustomCards { .. } => false,

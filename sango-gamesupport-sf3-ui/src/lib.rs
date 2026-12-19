@@ -17,7 +17,7 @@ mod noise_cards;
 mod overview;
 mod purpose;
 mod rich_pick_list;
-mod split;
+mod split_pane;
 mod white_cards;
 mod window_overlay;
 
@@ -288,8 +288,8 @@ impl GameSaveEditor for Ui {
     fn build_report(&self, loaded: &OpenSave) -> sango_gamesupport_common_ui::editor::BuildReport {
         let save = loaded.save.as_ref();
         let assets = loaded.assets.as_ref();
-        let violations = sango_gamesupport_common_ui::dataview::build::violations(save, assets);
-        let mut report = sango_gamesupport_common_ui::build::report(&violations);
+        let violations = sango_gamesupport_common_ui::dataview::legality::violations(save, assets);
+        let mut report = sango_gamesupport_common_ui::legality::report(&violations);
         if !abilities::errors(&LanguageIdentifier::default(), loaded).is_empty() {
             report.error_tabs.insert(Tab::Abilities);
         }
@@ -303,7 +303,7 @@ impl GameSaveEditor for Ui {
     }
 
     fn tab_errors(&self, lang: &LanguageIdentifier, tab: Tab, loaded: &OpenSave) -> Vec<String> {
-        let mut errors = sango_gamesupport_common_ui::build::tab_errors(lang, tab, loaded.save.as_ref(), loaded.assets.as_ref());
+        let mut errors = sango_gamesupport_common_ui::legality::tab_errors(lang, tab, loaded.save.as_ref(), loaded.assets.as_ref());
         if tab == Tab::Abilities {
             errors.extend(abilities::errors(lang, loaded));
         }

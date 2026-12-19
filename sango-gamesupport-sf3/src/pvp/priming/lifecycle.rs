@@ -113,7 +113,7 @@ impl Layout {
 
     /// What the console in `seat` sees of the fight at the start of
     /// each battle frame, for checking the pair's two consoles against
-    /// each other ([`sango_match::split::SplitCheck`]): both players'
+    /// each other ([`sango_match::pair_check::SplitCheck`]): both players'
     /// lane and HP, in absolute player order (player 1's, the host's,
     /// first), with the frame's feed stamp, which both consoles give
     /// the same frame. Rides the whole pair's slot fill (the battle
