@@ -75,6 +75,19 @@ def check(root: Path) -> list[str]:
 GAME_REGISTRATION = re.compile(r"sango-gamesupport-(?!common$)[a-z0-9]+")
 
 
+# Session files that may write to disk themselves: each one writes only a
+# diagnostics log into the logs folder (`diag::log_dir` or
+# `diag::netplay_log_dir`), never a save, replay or stats file, which go
+# through the host's adapters.
+DIAGNOSTIC_LOGS = {
+    "audio/record.rs",  # the Debug tab's sound recording (WAV + CSV)
+    "pvp/driver.rs",  # the per-tick netplay timing log
+    "pvp/netlog.rs",  # the netplay log and its pruning
+    "replay/timing.rs",  # the replay viewer's timing log
+    "singleplayer.rs",  # single-player's timing log
+}
+
+
 def check_boundaries(root: Path) -> list[str]:
     errors = []
     allowed = {
@@ -87,14 +100,16 @@ def check_boundaries(root: Path) -> list[str]:
         "sango-lobby": {"sango-net", "sango-platform", "sango-net-protocol"},
         "sango-backend-melonds": {"sango-match"},
         "sango-replay-renderer": {"sango-match"},
+        "sango-mods": set(),
+        "sango-spectate": {"sango-replay"},
         "sango-gamesupport": {"sango-match"},
         "sango-gamesupport-common-dataview": {"sango-gamesupport"},
         "sango-session": {
             "sango-gamesupport", "sango-match", "sango-net", "sango-net-protocol", "sango-platform", "sango-replay",
         },
         "sango-library": {
-            "sango-gamesupport", "sango-gamesupport-common-dataview", "sango-match", "sango-net-protocol",
-            "sango-replay", GAME_REGISTRATION,
+            "sango-gamesupport", "sango-gamesupport-common-dataview", "sango-match", "sango-mods",
+            "sango-net-protocol", "sango-replay", GAME_REGISTRATION,
         },
     }
     for crate, permitted in allowed.items():
@@ -106,22 +121,23 @@ def check_boundaries(root: Path) -> list[str]:
                 if not any(dependency == p if isinstance(p, str) else p.fullmatch(dependency) for p in permitted):
                     errors.append(f"{crate}: forbidden layer dependency {dependency}")
     for path in (root / "sango-session/src").rglob("*.rs"):
-        if "std::fs::" in path.read_text():
-            errors.append(f"{path.relative_to(root)}: session persistence must use a host adapter")
+        label = path.relative_to(root / "sango-session/src").as_posix()
+        if "std::fs::" in path.read_text() and label not in DIAGNOSTIC_LOGS:
+            errors.append(f"sango-session/src/{label}: session persistence must use a host adapter")
     return errors
 
 
-def check_resolved_boundaries(root: Path) -> list[str]:
+def check_resolved_boundaries(root: Path, cargo_args: list[str]) -> list[str]:
     errors = []
     checks = {
         "sango-gamesupport-common-dataview": {"iced", "sango-ui"},
         "sango-library": {"iced", "sango-ui", "sango-session", "sango-lobby", "sango-net"},
         "sango-session": {"iced", "sango-net", "datachannel-wrapper", "tango-signaling"},
-        "sango-lobby": {"iced", "sango-library", "sango-session", "sango-match", "mgba", "melonds"},
+        "sango-lobby": {"iced", "sango-library", "sango-session", "sango-match", "melonds"},
     }
     for crate, forbidden in checks.items():
         result = subprocess.run(["cargo", "tree", "--locked", "--offline", "--no-default-features", "-p", crate,
-                                 "--edges", "normal", "--prefix", "none", "--format", "{p}"],
+                                 "--edges", "normal", "--prefix", "none", "--format", "{p}", *cargo_args],
                                 cwd=root, text=True, capture_output=True)
         if result.returncode:
             errors.append(f"{crate}: cannot inspect dependency graph: {result.stderr.strip()}")
@@ -134,8 +150,13 @@ def check_resolved_boundaries(root: Path) -> list[str]:
 
 def main() -> int:
     errors = check(ROOT) + check_boundaries(ROOT)
-    if "--resolved" in sys.argv:
-        errors.extend(check_resolved_boundaries(ROOT))
+    # Anything after `--` goes to `cargo tree`, such as the `--config patch.…`
+    # keys a local build uses for the patched libraries.
+    args, cargo_args = sys.argv[1:], []
+    if "--" in args:
+        args, cargo_args = args[:args.index("--")], args[args.index("--") + 1:]
+    if "--resolved" in args:
+        errors.extend(check_resolved_boundaries(ROOT, cargo_args))
     if errors:
         for error in errors:
             print(error, file=sys.stderr)

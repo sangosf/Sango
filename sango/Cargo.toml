@@ -65,7 +65,7 @@ sdl3-sys = { version = "0.6", default-features = false }
 # to it, so a device swap can change sample rate without rebuilding the
 # running emulator session.
 cpal = "0.18"
-rfd = "0.14"
+rfd.workspace = true
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 # Auto-generated Rust bindings for the Lucide icon font. Gives us
 # `Icon::Foo`, `char::from(Icon::Foo)`, and (with the iced feature)

@@ -13,7 +13,7 @@ sango-gamesupport-sf3-dataview = { path = "../sango-gamesupport-sf3-dataview" }
 iced.workspace = true
 image = { workspace = true, features = ["png"] }
 lucide-icons.workspace = true
-rfd = "0.14"
+rfd.workspace = true
 sweeten.workspace = true
 unic-langid.workspace = true
 
