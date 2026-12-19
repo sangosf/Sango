@@ -1060,7 +1060,6 @@ pub struct Config {
     /// How a DS game's screens are laid out in the emulator pane.
     /// Applied at draw time, so changing it mid-session re-lays the pane
     /// out immediately. Ignored for single-screen consoles.
-    #[serde(default)]
     pub ds_display: DsDisplay,
     /// The other configurations' screen settings (Replays, Replays with
     /// both consoles, Live spectating, Live spectating with both
@@ -1245,7 +1244,6 @@ pub struct Config {
     /// Whether the app should launch (and stay) in fullscreen. The
     /// graphics-settings toggle calls `iced::window::set_mode` live;
     /// this value persists the user's choice across restarts.
-    #[serde(default)]
     pub fullscreen: bool,
     /// Global UI scale factor, fed to `iced::application().scale_factor`.
     /// `1.0` = native; higher values enlarge every widget uniformly.
@@ -1308,7 +1306,6 @@ pub struct Config {
     /// drawer starts closed and the edge handle is the invitation.
     /// Sampled once when the session is installed; the drawer stays
     /// freely toggleable afterwards.
-    #[serde(default)]
     pub show_opponent_setup: bool,
 
     /// Star Force 3: feed both players' buttons straight into the
@@ -2225,10 +2222,12 @@ mod tests {
         assert_eq!(config.opponent_view, OpponentView::Off);
     }
 
-    /// A config.json with no keys at all loads as a fresh install, but
-    /// for the three fields whose field-level `#[serde(default)]` gives
-    /// their type's default instead (fullscreen, show_opponent_setup,
-    /// ds_display).
+    /// A config.json with no keys at all loads as a fresh install: a
+    /// missing key takes [`Config::default`]'s value, never its type's
+    /// (a field-level `#[serde(default)]` would give `false` for
+    /// fullscreen and the setup drawer, and Natural with no gap for the
+    /// screens). The fit to the monitor is the one thing only a new
+    /// setup gets ([`Config::defaults`]).
     #[test]
     fn an_empty_config_loads_as_a_fresh_install() {
         let loaded = serde_json::to_value(serde_json::from_str::<Config>("{}").unwrap()).unwrap();
@@ -2237,7 +2236,7 @@ mod tests {
             panic!("a config serializes to an object");
         };
         let differ: Vec<&String> = fresh.keys().filter(|k| loaded.get(*k) != fresh.get(*k)).collect();
-        assert_eq!(differ, ["ds_display", "fullscreen", "show_opponent_setup"]);
+        assert!(differ.is_empty(), "{differ:?} load differently than a fresh install");
         assert_eq!(loaded.len(), fresh.len());
     }
 
