@@ -7,32 +7,65 @@ use crate::save::{
 use sango_gamesupport_common_dataview::model::edit::{GameEdit, Invalidation};
 use sango_gamesupport_common_dataview::rom::{Assets, ChipClass};
 
-/// Make one of the game's anti-cheat checks pass or fail
-/// ([`Save::set_check_clean`]).
-#[derive(Debug)]
-pub struct SetSaveCheck(pub SaveCheck, pub bool);
-
-impl GameEdit for SetSaveCheck {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_check_clean(self.0, self.1);
-        }
-        Invalidation::default()
+/// Run `f` on the model's save when it is an SF3 one. None of these edits
+/// changes frontend-derived art, so the answer is always
+/// [`Invalidation::default`]. Takes the `save` field, not the whole model,
+/// so an edit can hold `model.assets` while it runs.
+fn on_save(
+    save: &mut Box<dyn sango_gamesupport_common_dataview::save::Save + Send + Sync>,
+    f: impl FnOnce(&mut Save),
+) -> Invalidation {
+    if let Some(save) = save.as_any_mut().downcast_mut::<Save>() {
+        f(save);
     }
+    Invalidation::default()
 }
 
-/// Set or clear the online match poweroff flag
-/// ([`Save::set_online_poweroff`]).
-#[derive(Debug)]
-pub struct SetOnlinePoweroff(pub bool);
+/// Defines a staged edit that calls [`Save`] setters: a `#[derive(Debug)]`
+/// struct with `pub` fields, given as a tuple (`Name(T, U)`) or with no
+/// fields at all (`Name`). Its `apply` binds the edit to the first closure
+/// name and runs the body through [`on_save`] with the save bound to the
+/// second, as a statement. Doc comments pass through to the struct.
+macro_rules! save_edit {
+    ($(#[$meta:meta])* $name:ident($($field:ty),+ $(,)?) => |$edit:ident, $save:ident| $body:expr) => {
+        $(#[$meta])*
+        #[derive(Debug)]
+        pub struct $name($(pub $field),+);
 
-impl GameEdit for SetOnlinePoweroff {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_online_poweroff(self.0);
+        impl GameEdit for $name {
+            fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+                let $edit = self;
+                on_save(&mut model.save, |$save| {
+                    $body;
+                })
+            }
         }
-        Invalidation::default()
-    }
+    };
+    ($(#[$meta:meta])* $name:ident => |$save:ident| $body:expr) => {
+        $(#[$meta])*
+        #[derive(Debug)]
+        pub struct $name;
+
+        impl GameEdit for $name {
+            fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+                on_save(&mut model.save, |$save| {
+                    $body;
+                })
+            }
+        }
+    };
+}
+
+save_edit! {
+    /// Make one of the game's anti-cheat checks pass or fail
+    /// ([`Save::set_check_clean`]).
+    SetSaveCheck(SaveCheck, bool) => |e, save| save.set_check_clean(e.0, e.1)
+}
+
+save_edit! {
+    /// Set or clear the online match poweroff flag
+    /// ([`Save::set_online_poweroff`]).
+    SetOnlinePoweroff(bool) => |e, save| save.set_online_poweroff(e.0)
 }
 
 /// The most Zenny the game holds (`ZennyList_SetCount`).
@@ -45,268 +78,115 @@ pub struct SetZenny(pub u32);
 
 impl GameEdit for SetZenny {
     fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+        on_save(&mut model.save, |save| {
             let clean = save.check_clean(SaveCheck::Zenny);
             save.set_zenny(self.0.min(MAX_ZENNY));
             if !clean {
                 save.set_check_clean(SaveCheck::Zenny, false);
             }
-        }
-        Invalidation::default()
+        })
     }
 }
 
-/// Set the play time in 1/60 s ticks ([`Save::set_play_time`]).
-#[derive(Debug)]
-pub struct SetPlayTime(pub u32);
-
-impl GameEdit for SetPlayTime {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_play_time(self.0);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set the play time in 1/60 s ticks ([`Save::set_play_time`]).
+    SetPlayTime(u32) => |e, save| save.set_play_time(e.0)
 }
 
-/// Light a main menu star or put it out ([`Save::set_main_menu_star`]).
-#[derive(Debug)]
-pub struct SetMainMenuStar(pub MainMenuStar, pub bool);
-
-impl GameEdit for SetMainMenuStar {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_main_menu_star(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Light a main menu star or put it out ([`Save::set_main_menu_star`]).
+    SetMainMenuStar(MainMenuStar, bool) => |e, save| save.set_main_menu_star(e.0, e.1)
 }
 
-/// Make the distribution cards' owner keys match the player ID, or not
-/// ([`Save::set_owner_keys`]).
-#[derive(Debug)]
-pub struct SetOwnerKeys(pub bool);
-
-impl GameEdit for SetOwnerKeys {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_owner_keys(self.0);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Make the distribution cards' owner keys match the player ID, or not
+    /// ([`Save::set_owner_keys`]).
+    SetOwnerKeys(bool) => |e, save| save.set_owner_keys(e.0)
 }
 
-/// Set the equipped abilities, in order, the rest of the 20 slots empty
-/// ([`Save::set_equipped_abilities`]).
-#[derive(Debug)]
-pub struct SetAbilities(pub Vec<u16>);
-
-impl GameEdit for SetAbilities {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_equipped_abilities(&self.0);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set the equipped abilities, in order, the rest of the 20 slots empty
+    /// ([`Save::set_equipped_abilities`]).
+    SetAbilities(Vec<u16>) => |e, save| save.set_equipped_abilities(&e.0)
 }
 
-/// Set the equipped Noise Cards, in order, the rest of the 5 slots
-/// empty ([`Save::set_noise_cards`]).
-#[derive(Debug)]
-pub struct SetNoiseCards(pub Vec<u16>);
-
-impl GameEdit for SetNoiseCards {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_noise_cards(&self.0);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set the equipped Noise Cards, in order, the rest of the 5 slots
+    /// empty ([`Save::set_noise_cards`]).
+    SetNoiseCards(Vec<u16>) => |e, save| save.set_noise_cards(&e.0)
 }
 
-/// Set a profile's text field ([`Save::set_profile_text`]).
-#[derive(Debug)]
-pub struct SetProfileText(pub usize, pub ProfileText, pub String);
-
-impl GameEdit for SetProfileText {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_profile_text(self.0, self.1, &self.2);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set a profile's text field ([`Save::set_profile_text`]).
+    SetProfileText(usize, ProfileText, String) => |e, save| save.set_profile_text(e.0, e.1, &e.2)
 }
 
-/// Rename a folder ([`Save::set_folder_name`]).
-#[derive(Debug)]
-pub struct SetFolderName(pub usize, pub String);
-
-impl GameEdit for SetFolderName {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_folder_name(self.0, &self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Rename a folder ([`Save::set_folder_name`]).
+    SetFolderName(usize, String) => |e, save| save.set_folder_name(e.0, &e.1)
 }
 
-/// Make a folder editable in the game, or not ([`Save::set_folder_checked`]).
-#[derive(Debug)]
-pub struct SetFolderChecked(pub usize, pub bool);
-
-impl GameEdit for SetFolderChecked {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_folder_checked(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Make a folder editable in the game, or not ([`Save::set_folder_checked`]).
+    SetFolderChecked(usize, bool) => |e, save| save.set_folder_checked(e.0, e.1)
 }
 
-/// Put a Transformation Archive on a folder, or take it off with 0
-/// ([`Save::set_folder_archive`]).
-#[derive(Debug)]
-pub struct SetFolderArchive(pub usize, pub u16);
-
-impl GameEdit for SetFolderArchive {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_folder_archive(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Put a Transformation Archive on a folder, or take it off with 0
+    /// ([`Save::set_folder_archive`]).
+    SetFolderArchive(usize, u16) => |e, save| save.set_folder_archive(e.0, e.1)
 }
 
-/// Equip a folder ([`Save::set_equipped_folder`]).
-#[derive(Debug)]
-pub struct EquipFolder(pub usize);
-
-impl GameEdit for EquipFolder {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_equipped_folder(self.0);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Equip a folder ([`Save::set_equipped_folder`]).
+    EquipFolder(usize) => |e, save| save.set_equipped_folder(e.0)
 }
 
-/// Set a profile's number field ([`Save::set_profile_number`]).
-#[derive(Debug)]
-pub struct SetProfileNumber(pub usize, pub ProfileNumber, pub u16);
-
-impl GameEdit for SetProfileNumber {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_profile_number(self.0, self.1, self.2);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set a profile's number field ([`Save::set_profile_number`]).
+    SetProfileNumber(usize, ProfileNumber, u16) => |e, save| save.set_profile_number(e.0, e.1, e.2)
 }
 
-/// Set a profile's Noise form ([`Save::set_profile_noise`]).
-#[derive(Debug)]
-pub struct SetProfileNoise(pub usize, pub u8);
-
-impl GameEdit for SetProfileNoise {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_profile_noise(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set a profile's Noise form ([`Save::set_profile_noise`]).
+    SetProfileNoise(usize, u8) => |e, save| save.set_profile_noise(e.0, e.1)
 }
 
-/// Change the kind of a Brother slot ([`Save::set_brother_kind`]).
-#[derive(Debug)]
-pub struct SetBrotherKind(pub usize, pub BrotherSlot);
-
-impl GameEdit for SetBrotherKind {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_brother_kind(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Change the kind of a Brother slot ([`Save::set_brother_kind`]).
+    SetBrotherKind(usize, BrotherSlot) => |e, save| save.set_brother_kind(e.0, e.1)
 }
 
-/// Pick a server slot's server ([`Save::set_brother_server`]).
-#[derive(Debug)]
-pub struct SetBrotherServer(pub usize, pub u8);
-
-impl GameEdit for SetBrotherServer {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_brother_server(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Pick a server slot's server ([`Save::set_brother_server`]).
+    SetBrotherServer(usize, u8) => |e, save| save.set_brother_server(e.0, e.1)
 }
 
-/// Pick an Opponent Noise slot's record ([`Save::set_brother_opponent_noise`]).
-#[derive(Debug)]
-pub struct SetBrotherOpponentNoise(pub usize, pub usize);
-
-impl GameEdit for SetBrotherOpponentNoise {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_brother_opponent_noise(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Pick an Opponent Noise slot's record ([`Save::set_brother_opponent_noise`]).
+    SetBrotherOpponentNoise(usize, usize) => |e, save| save.set_brother_opponent_noise(e.0, e.1)
 }
 
-/// Turn the Noise Card switch on or off ([`Save::set_noise_cards_on`]).
-#[derive(Debug)]
-pub struct SetNoiseCardsOn(pub bool);
-
-impl GameEdit for SetNoiseCardsOn {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_noise_cards_on(self.0);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Turn the Noise Card switch on or off ([`Save::set_noise_cards_on`]).
+    SetNoiseCardsOn(bool) => |e, save| save.set_noise_cards_on(e.0)
 }
 
-/// Turn the Purpose Card switch on or off ([`Save::set_purposes_on`]).
-#[derive(Debug)]
-pub struct SetPurposesOn(pub bool);
-
-impl GameEdit for SetPurposesOn {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_purposes_on(self.0);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Turn the Purpose Card switch on or off ([`Save::set_purposes_on`]).
+    SetPurposesOn(bool) => |e, save| save.set_purposes_on(e.0)
 }
 
-/// Turn Mega Man's White Card off or back on
-/// ([`Save::set_player_white_card_on`]).
-#[derive(Debug)]
-pub struct SetPlayerWhiteCardOn(pub bool);
-
-impl GameEdit for SetPlayerWhiteCardOn {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_player_white_card_on(self.0);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Turn Mega Man's White Card off or back on
+    /// ([`Save::set_player_white_card_on`]).
+    SetPlayerWhiteCardOn(bool) => |e, save| save.set_player_white_card_on(e.0)
 }
 
-/// Turn Brother slot n's card on or off in folders
-/// ([`Save::set_brother_card_on`]).
-#[derive(Debug)]
-pub struct SetBrotherCardOn(pub usize, pub bool);
-
-impl GameEdit for SetBrotherCardOn {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_brother_card_on(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Turn Brother slot n's card on or off in folders
+    /// ([`Save::set_brother_card_on`]).
+    SetBrotherCardOn(usize, bool) => |e, save| save.set_brother_card_on(e.0, e.1)
 }
 
 /// Turn the cards of Brother slots `.0` on or off in folders at once
@@ -317,66 +197,33 @@ pub struct SetBrotherCardsOn(pub Vec<usize>, pub bool);
 
 impl GameEdit for SetBrotherCardsOn {
     fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+        on_save(&mut model.save, |save| {
             for &slot in &self.0 {
                 save.set_brother_card_on(slot, self.1);
             }
-        }
-        Invalidation::default()
+        })
     }
 }
 
-/// Set the battle camera mode ([`Save::set_battle_camera`]).
-#[derive(Debug)]
-pub struct SetBattleCamera(pub u8);
-
-impl GameEdit for SetBattleCamera {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_battle_camera(self.0);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set the battle camera mode ([`Save::set_battle_camera`]).
+    SetBattleCamera(u8) => |e, save| save.set_battle_camera(e.0)
 }
 
-/// Set how many of a Sub Card the save holds ([`Save::set_sub_card_count`]).
-#[derive(Debug)]
-pub struct SetSubCardCount(pub usize, pub u8);
-
-/// Set item list 2's item `n`'s count ([`Save::set_key_item_count`]).
-#[derive(Debug)]
-pub struct SetKeyItemCount(pub usize, pub u8);
-
-impl GameEdit for SetKeyItemCount {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_key_item_count(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set how many of a Sub Card the save holds ([`Save::set_sub_card_count`]).
+    SetSubCardCount(usize, u8) => |e, save| save.set_sub_card_count(e.0, e.1)
 }
 
-impl GameEdit for SetSubCardCount {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_sub_card_count(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set item list 2's item `n`'s count ([`Save::set_key_item_count`]).
+    SetKeyItemCount(usize, u8) => |e, save| save.set_key_item_count(e.0, e.1)
 }
 
-/// Set a profile's time for a boss ([`Save::set_boss_time`]): profile,
-/// boss record, packed time.
-#[derive(Debug)]
-pub struct SetBossTime(pub usize, pub u16, pub u32);
-
-impl GameEdit for SetBossTime {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_boss_time(self.0, self.1, self.2);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set a profile's time for a boss ([`Save::set_boss_time`]): profile,
+    /// boss record, packed time.
+    SetBossTime(usize, u16, u32) => |e, save| save.set_boss_time(e.0, e.1, e.2)
 }
 
 /// Set Mega Man's and all 6 Brother slots' times for these bosses to one
@@ -386,106 +233,51 @@ pub struct SetAllBossTimes(pub Vec<u16>, pub u32);
 
 impl GameEdit for SetAllBossTimes {
     fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+        on_save(&mut model.save, |save| {
             for profile in 0..crate::save::NUM_PROFILES {
                 for &record in &self.0 {
                     save.set_boss_time(profile, record, self.1);
                 }
             }
-        }
-        Invalidation::default()
+        })
     }
 }
 
-/// Show a boss on the Record screen, or not ([`Save::set_boss_record_shown`]).
-#[derive(Debug)]
-pub struct SetBossRecordShown(pub u16, pub bool);
-
-impl GameEdit for SetBossRecordShown {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_boss_record_shown(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Show a boss on the Record screen, or not ([`Save::set_boss_record_shown`]).
+    SetBossRecordShown(u16, bool) => |e, save| save.set_boss_record_shown(e.0, e.1)
 }
 
-/// Keep an Opponent Noise record, or not ([`Save::set_opponent_noise_owned`]).
-#[derive(Debug)]
-pub struct SetOpponentNoiseOwned(pub usize, pub bool);
-
-impl GameEdit for SetOpponentNoiseOwned {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_opponent_noise_owned(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Keep an Opponent Noise record, or not ([`Save::set_opponent_noise_owned`]).
+    SetOpponentNoiseOwned(usize, bool) => |e, save| save.set_opponent_noise_owned(e.0, e.1)
 }
 
-/// Rename an Opponent Noise record ([`Save::set_opponent_noise_name`]).
-#[derive(Debug)]
-pub struct SetOpponentNoiseName(pub usize, pub String);
-
-impl GameEdit for SetOpponentNoiseName {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_opponent_noise_name(self.0, &self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Rename an Opponent Noise record ([`Save::set_opponent_noise_name`]).
+    SetOpponentNoiseName(usize, String) => |e, save| save.set_opponent_noise_name(e.0, &e.1)
 }
 
-/// Set an Opponent Noise record's Noise form ([`Save::set_opponent_noise_form`]).
-#[derive(Debug)]
-pub struct SetOpponentNoiseForm(pub usize, pub u8);
-
-impl GameEdit for SetOpponentNoiseForm {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_opponent_noise_form(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set an Opponent Noise record's Noise form ([`Save::set_opponent_noise_form`]).
+    SetOpponentNoiseForm(usize, u8) => |e, save| save.set_opponent_noise_form(e.0, e.1)
 }
 
-/// Set an Opponent Noise record's White Card set ([`Save::set_opponent_noise_white_card`]).
-#[derive(Debug)]
-pub struct SetOpponentNoiseWhiteCard(pub usize, pub u8);
-
-impl GameEdit for SetOpponentNoiseWhiteCard {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_opponent_noise_white_card(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set an Opponent Noise record's White Card set ([`Save::set_opponent_noise_white_card`]).
+    SetOpponentNoiseWhiteCard(usize, u8) => |e, save| save.set_opponent_noise_white_card(e.0, e.1)
 }
 
-/// Set a Brother's team byte ([`Save::set_profile_team_bonus`]).
-#[derive(Debug)]
-pub struct SetProfileTeamBonus(pub usize, pub bool);
-
-impl GameEdit for SetProfileTeamBonus {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_profile_team_bonus(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set a Brother's team byte ([`Save::set_profile_team_bonus`]).
+    SetProfileTeamBonus(usize, bool) => |e, save| save.set_profile_team_bonus(e.0, e.1)
 }
 
-/// Write a profile's team emblem from [`crate::save::EMBLEM_SIZE`] RGBA pixels
-/// ([`Save::set_profile_emblem_rgba`]; checked before it's sent).
-#[derive(Debug)]
-pub struct SetProfileEmblem(pub usize, pub Vec<u8>);
-
-impl GameEdit for SetProfileEmblem {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            let _ = save.set_profile_emblem_rgba(self.0, &self.1);
-        }
-        Invalidation::default()
+save_edit! {
+    /// Write a profile's team emblem from [`crate::save::EMBLEM_SIZE`] RGBA pixels
+    /// ([`Save::set_profile_emblem_rgba`]; checked before it's sent).
+    SetProfileEmblem(usize, Vec<u8>) => |e, save| {
+        let _ = save.set_profile_emblem_rgba(e.0, &e.1);
     }
 }
 
@@ -497,105 +289,48 @@ pub struct PasteBrother(pub Vec<usize>, pub std::sync::Arc<Vec<u8>>);
 
 impl GameEdit for PasteBrother {
     fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+        on_save(&mut model.save, |save| {
             for &slot in &self.0 {
                 save.paste_brother(slot, &self.1);
             }
-        }
-        Invalidation::default()
+        })
     }
 }
 
-/// Put every real Brother on Mega Man's team
-/// ([`Save::put_brothers_on_team`]).
-#[derive(Debug)]
-pub struct PutBrothersOnTeam;
-
-impl GameEdit for PutBrothersOnTeam {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.put_brothers_on_team();
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Put every real Brother on Mega Man's team
+    /// ([`Save::put_brothers_on_team`]).
+    PutBrothersOnTeam => |save| save.put_brothers_on_team()
 }
 
-/// Set a profile's game version ([`Save::set_profile_version`]).
-#[derive(Debug)]
-pub struct SetProfileVersion(pub usize, pub Version);
-
-impl GameEdit for SetProfileVersion {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_profile_version(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set a profile's game version ([`Save::set_profile_version`]).
+    SetProfileVersion(usize, Version) => |e, save| save.set_profile_version(e.0, e.1)
 }
 
-/// Set a profile's team logo number ([`Save::set_profile_logo`]).
-#[derive(Debug)]
-pub struct SetProfileLogo(pub usize, pub u8);
-
-impl GameEdit for SetProfileLogo {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_profile_logo(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set a profile's team logo number ([`Save::set_profile_logo`]).
+    SetProfileLogo(usize, u8) => |e, save| save.set_profile_logo(e.0, e.1)
 }
 
-/// Make a character an NPC Brother or not ([`Save::set_npc_brother`]).
-#[derive(Debug)]
-pub struct SetNpcBrother(pub u32, pub bool);
-
-impl GameEdit for SetNpcBrother {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_npc_brother(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Make a character an NPC Brother or not ([`Save::set_npc_brother`]).
+    SetNpcBrother(u32, bool) => |e, save| save.set_npc_brother(e.0, e.1)
 }
 
-/// Set an NPC Brother's help quest flag ([`Save::set_help_quest_done`]).
-#[derive(Debug)]
-pub struct SetHelpQuestDone(pub usize, pub bool);
-
-impl GameEdit for SetHelpQuestDone {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_help_quest_done(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set an NPC Brother's help quest flag ([`Save::set_help_quest_done`]).
+    SetHelpQuestDone(usize, bool) => |e, save| save.set_help_quest_done(e.0, e.1)
 }
 
-/// Set the Brother battles' Link Power ([`Save::set_brother_battle_link_power`]).
-#[derive(Debug)]
-pub struct SetBrotherBattleLinkPower(pub u8);
-
-impl GameEdit for SetBrotherBattleLinkPower {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_brother_battle_link_power(self.0);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set the Brother battles' Link Power ([`Save::set_brother_battle_link_power`]).
+    SetBrotherBattleLinkPower(u8) => |e, save| save.set_brother_battle_link_power(e.0)
 }
 
-/// Set a profile's Purpose ([`Save::set_profile_purpose`]).
-#[derive(Debug)]
-pub struct SetProfilePurpose(pub usize, pub u8);
-
-impl GameEdit for SetProfilePurpose {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_profile_purpose(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set a profile's Purpose ([`Save::set_profile_purpose`]).
+    SetProfilePurpose(usize, u8) => |e, save| save.set_profile_purpose(e.0, e.1)
 }
 
 /// Set profiles' Purposes, (profile, Purpose) pairs in one edit
@@ -605,12 +340,11 @@ pub struct SetProfilePurposes(pub Vec<(usize, u8)>);
 
 impl GameEdit for SetProfilePurposes {
     fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+        on_save(&mut model.save, |save| {
             for &(profile, purpose) in &self.0 {
                 save.set_profile_purpose(profile, purpose);
             }
-        }
-        Invalidation::default()
+        })
     }
 }
 
@@ -621,36 +355,52 @@ pub struct SetWhiteCards(pub Vec<(usize, u8)>);
 
 impl GameEdit for SetWhiteCards {
     fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+        on_save(&mut model.save, |save| {
             for &(profile, set) in &self.0 {
                 save.set_profile_white_card(profile, set);
             }
-        }
-        Invalidation::default()
+        })
     }
+}
+
+/// Whether a folder slot holds no card (0, or 0xffff as some saves have
+/// it).
+fn is_empty_card(card: u16) -> bool {
+    card == 0 || card == 0xffff
+}
+
+/// Whether a card's class is Mega or Giga.
+fn is_mega_or_giga(class: Option<ChipClass>) -> bool {
+    matches!(class, Some(ChipClass::Mega | ChipClass::Giga))
 }
 
 /// A folder card's class; `None` for an empty slot or an unknown card.
 fn card_class(assets: &dyn Assets, card: u16) -> Option<ChipClass> {
-    (card != 0 && card != 0xffff)
+    (!is_empty_card(card))
         .then(|| assets.chip(card as usize).map(|c| c.class()))
         .flatten()
 }
 
+/// Brother `brother`'s (0-5) folder cards of `class`, in folder order.
+fn brother_cards_of_class<'a>(
+    save: &'a Save,
+    assets: &'a dyn Assets,
+    brother: usize,
+    class: ChipClass,
+) -> impl Iterator<Item = u16> + 'a {
+    (0..FOLDER_SIZE)
+        .map(move |slot| save.folder_card(FIRST_BROTHER_FOLDER + brother, slot))
+        .filter(move |&card| card_class(assets, card) == Some(class))
+}
+
 /// The Brother's Mega or Giga: the first of `class` in their folder.
 pub fn brother_class_card(save: &Save, assets: &dyn Assets, brother: usize, class: ChipClass) -> Option<u16> {
-    (0..FOLDER_SIZE)
-        .map(|slot| save.folder_card(FIRST_BROTHER_FOLDER + brother, slot))
-        .find(|&card| card_class(assets, card) == Some(class))
+    brother_cards_of_class(save, assets, brother, class).next()
 }
 
 /// How many of `class` the Brother's folder holds past their first one.
 pub fn brother_extra_class_cards(save: &Save, assets: &dyn Assets, brother: usize, class: ChipClass) -> usize {
-    (0..FOLDER_SIZE)
-        .map(|slot| save.folder_card(FIRST_BROTHER_FOLDER + brother, slot))
-        .filter(|&card| card_class(assets, card) == Some(class))
-        .count()
-        .saturating_sub(1)
+    brother_cards_of_class(save, assets, brother, class).count().saturating_sub(1)
 }
 
 /// A version-exclusive Giga requires a Brother of its edition in the slot.
@@ -674,9 +424,7 @@ pub fn brother_opposing_gigas(save: &Save, assets: &dyn Assets, brother: usize) 
         return 0;
     };
     let version = save.profile_version(brother + 1).byte();
-    (0..FOLDER_SIZE)
-        .map(|slot| save.folder_card(FIRST_BROTHER_FOLDER + brother, slot))
-        .filter(|&card| card_class(assets, card) == Some(ChipClass::Giga))
+    brother_cards_of_class(save, assets, brother, ChipClass::Giga)
         .filter(|&card| cart.card_version(card as usize).is_some_and(|v| v != 0xff && v != version))
         .filter(|&card| !cart.card_is_legal_for(card as usize, version))
         .count()
@@ -709,8 +457,8 @@ fn with_class_card(
         cards[slot] = card;
         return cards;
     }
-    let empty = |c: u16| c == 0 || c == 0xffff;
-    let taken = |c: u16| matches!(class_of(c), Some(ChipClass::Mega | ChipClass::Giga));
+    let empty = is_empty_card;
+    let taken = |c: u16| is_mega_or_giga(class_of(c));
     let target = if !taken(cards[home]) {
         Some(home)
     } else {
@@ -736,6 +484,28 @@ pub struct BrotherClassCards {
     pub giga: Option<Option<u16>>,
 }
 
+/// Folder `folder`'s 30 cards, in slot order.
+fn folder_cards(save: &Save, folder: usize) -> [u16; FOLDER_SIZE] {
+    std::array::from_fn(|slot| save.folder_card(folder, slot))
+}
+
+/// Write `cards` over folder `folder`, slot 0 first.
+fn set_folder_cards(save: &mut Save, folder: usize, cards: [u16; FOLDER_SIZE]) {
+    for (slot, card) in cards.into_iter().enumerate() {
+        save.set_folder_card(folder, slot, card);
+    }
+}
+
+/// The slot the first Mega (0) or Giga (1) of a Brother's folder goes to
+/// when the folder has none of that class yet.
+fn class_home(class: ChipClass) -> usize {
+    if class == ChipClass::Mega {
+        0
+    } else {
+        1
+    }
+}
+
 /// Change Brothers' Mega and Giga, the first of each in their folders,
 /// leaving any others alone.
 #[derive(Debug)]
@@ -745,31 +515,25 @@ impl GameEdit for SetBrotherClassCards {
     fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
         let assets = model.assets.as_ref();
         let class_of = |card: u16| card_class(assets, card);
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+        on_save(&mut model.save, |save| {
             for change in &self.0 {
                 let folder = FIRST_BROTHER_FOLDER + change.brother;
-                let mut cards = std::array::from_fn(|slot| save.folder_card(folder, slot));
+                let mut cards = folder_cards(save, folder);
                 if let Some(card) = change.mega {
-                    cards = with_class_card(cards, ChipClass::Mega, card, 0, &class_of);
+                    cards = with_class_card(cards, ChipClass::Mega, card, class_home(ChipClass::Mega), &class_of);
                 }
                 if let Some(card) = change.giga {
-                    cards = with_class_card(cards, ChipClass::Giga, card, 1, &class_of);
+                    cards = with_class_card(cards, ChipClass::Giga, card, class_home(ChipClass::Giga), &class_of);
                 }
-                for (slot, card) in cards.into_iter().enumerate() {
-                    save.set_folder_card(folder, slot, card);
-                }
+                set_folder_cards(save, folder, cards);
             }
-        }
-        Invalidation::default()
+        })
     }
 }
 
 /// The Brother's cards of `class`, in folder order.
 pub fn brother_class_cards(save: &Save, assets: &dyn Assets, brother: usize, class: ChipClass) -> Vec<u16> {
-    (0..FOLDER_SIZE)
-        .map(|slot| save.folder_card(FIRST_BROTHER_FOLDER + brother, slot))
-        .filter(|&card| card_class(assets, card) == Some(class))
-        .collect()
+    brother_cards_of_class(save, assets, brother, class).collect()
 }
 
 /// Whether a Brother's folder with `megas` Megas and `gigas` Gigas can
@@ -802,11 +566,11 @@ fn with_added_class_card(
         return cards;
     }
     if !cards.iter().any(|&c| class_of(c) == Some(class)) {
-        let home = if class == ChipClass::Mega { 0 } else { 1 };
+        let home = class_home(class);
         return with_class_card(cards, class, Some(card), home, class_of);
     }
-    let empty = |c: u16| c == 0 || c == 0xffff;
-    let taken = |c: u16| matches!(class_of(c), Some(ChipClass::Mega | ChipClass::Giga));
+    let empty = is_empty_card;
+    let taken = |c: u16| is_mega_or_giga(class_of(c));
     let target = cards.iter().position(|&c| empty(c)).or_else(|| cards.iter().position(|&c| !taken(c)));
     if let Some(target) = target {
         cards[target] = card;
@@ -828,16 +592,13 @@ impl GameEdit for AddBrotherClassCards {
     fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
         let assets = model.assets.as_ref();
         let class_of = |card: u16| card_class(assets, card);
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+        on_save(&mut model.save, |save| {
             for &(brother, card) in &self.cards {
                 let folder = FIRST_BROTHER_FOLDER + brother;
-                let cards = std::array::from_fn(|slot| save.folder_card(folder, slot));
-                for (slot, card) in with_added_class_card(cards, card, self.copies, &class_of).into_iter().enumerate() {
-                    save.set_folder_card(folder, slot, card);
-                }
+                let cards = with_added_class_card(folder_cards(save, folder), card, self.copies, &class_of);
+                set_folder_cards(save, folder, cards);
             }
-        }
-        Invalidation::default()
+        })
     }
 }
 
@@ -851,7 +612,7 @@ pub struct RemoveBrotherCards {
 
 impl GameEdit for RemoveBrotherCards {
     fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+        on_save(&mut model.save, |save| {
             for &(brother, card) in &self.cards {
                 let folder = FIRST_BROTHER_FOLDER + brother;
                 for slot in (0..FOLDER_SIZE).rev() {
@@ -863,22 +624,30 @@ impl GameEdit for RemoveBrotherCards {
                     }
                 }
             }
-        }
-        Invalidation::default()
+        })
     }
 }
 
-/// Set the Purpose Card's order ([`Save::set_purpose_order`]).
-#[derive(Debug)]
-pub struct SetPurposeOrder(pub Vec<usize>);
+save_edit! {
+    /// Set the Purpose Card's order ([`Save::set_purpose_order`]).
+    SetPurposeOrder(Vec<usize>) => |e, save| save.set_purpose_order(&e.0)
+}
 
-impl GameEdit for SetPurposeOrder {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_purpose_order(&self.0);
+/// `out` with `id` in place of the first entry `same` picks (when there is
+/// a `same`), else with `id` added at the end; `None` when `out` already
+/// holds `room` entries.
+fn replace_or_push(mut out: Vec<u16>, id: u16, same: Option<impl Fn(u16) -> bool>, room: usize) -> Option<Vec<u16>> {
+    if let Some(same) = same {
+        if let Some(i) = out.iter().position(|&a| same(a)) {
+            out[i] = id;
+            return Some(out);
         }
-        Invalidation::default()
     }
+    if out.len() >= room {
+        return None;
+    }
+    out.push(id);
+    Some(out)
 }
 
 /// The equipped abilities (empty slots dropped) after equipping `id` the
@@ -886,19 +655,9 @@ impl GameEdit for SetPurposeOrder {
 /// place of the equipped one of its group; group 0 (HP, Mega and Giga
 /// Class) stacks, and goes after the rest. `None` when there is no room.
 pub fn with_ability(equipped: &[u16], id: u16, group: impl Fn(u16) -> u8) -> Option<Vec<u16>> {
-    let mut out: Vec<u16> = equipped.iter().copied().filter(|&a| a != 0).collect();
+    let out: Vec<u16> = equipped.iter().copied().filter(|&a| a != 0).collect();
     let g = group(id);
-    if g != 0 {
-        if let Some(i) = out.iter().position(|&a| group(a) == g) {
-            out[i] = id;
-            return Some(out);
-        }
-    }
-    if out.len() >= crate::save::NUM_ABILITY_SLOTS {
-        return None;
-    }
-    out.push(id);
-    Some(out)
+    replace_or_push(out, id, (g != 0).then_some(|a: u16| group(a) == g), crate::save::NUM_ABILITY_SLOTS)
 }
 
 /// The equipped Noise Cards (empty slots dropped) after equipping
@@ -906,18 +665,8 @@ pub fn with_ability(equipped: &[u16], id: u16, group: impl Fn(u16) -> u8) -> Opt
 /// equipped one of its suit and rank (`key`), the Jokers sharing one; a
 /// card whose `key` is `None` only adds. `None` when there is no room.
 pub fn with_noise_card(equipped: &[u16], number: u16, key: impl Fn(u16) -> Option<(u8, u8)>) -> Option<Vec<u16>> {
-    let mut out = equipped.to_vec();
-    if let Some(k) = key(number) {
-        if let Some(i) = out.iter().position(|&n| key(n) == Some(k)) {
-            out[i] = number;
-            return Some(out);
-        }
-    }
-    if out.len() >= crate::save::NUM_NOISE_SLOTS {
-        return None;
-    }
-    out.push(number);
-    Some(out)
+    let k = key(number);
+    replace_or_push(equipped.to_vec(), number, k.map(|k| move |n: u16| key(n) == Some(k)), crate::save::NUM_NOISE_SLOTS)
 }
 
 #[cfg(test)]
@@ -961,9 +710,7 @@ mod tests {
             assert!(brother_can_hold(&save, &cart, brother, 0x001));
         }
         // Brother 1 with a Giga of their version, then switched.
-        for slot in 0..FOLDER_SIZE {
-            save.set_folder_card(FIRST_BROTHER_FOLDER, slot, 0);
-        }
+        set_folder_cards(&mut save, FIRST_BROTHER_FOLDER, [0; FOLDER_SIZE]);
         let giga = if save.profile_version(1) == Version::BlackAce { 0x0c4 } else { 0x0c9 };
         save.set_folder_card(FIRST_BROTHER_FOLDER, 0, giga);
         assert_eq!(brother_opposing_gigas(&save, &cart, 0), 0);
@@ -1096,29 +843,13 @@ mod tests {
     }
 }
 
-/// Set how many HP Memories of a kind are collected
-/// ([`Save::set_hp_memories`]).
-#[derive(Debug)]
-pub struct SetHpMemories(pub usize, pub u8);
-
-impl GameEdit for SetHpMemories {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_hp_memories(self.0, self.1);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Set how many HP Memories of a kind are collected
+    /// ([`Save::set_hp_memories`]).
+    SetHpMemories(usize, u8) => |e, save| save.set_hp_memories(e.0, e.1)
 }
 
-/// Equip a Mega Weapon, marking it owned ([`Save::set_mega_weapon`]).
-#[derive(Debug)]
-pub struct SetMegaWeapon(pub u16);
-
-impl GameEdit for SetMegaWeapon {
-    fn apply(&self, model: &mut sango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
-        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_mega_weapon(self.0);
-        }
-        Invalidation::default()
-    }
+save_edit! {
+    /// Equip a Mega Weapon, marking it owned ([`Save::set_mega_weapon`]).
+    SetMegaWeapon(u16) => |e, save| save.set_mega_weapon(e.0)
 }
