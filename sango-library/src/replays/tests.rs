@@ -151,3 +151,133 @@ fn rejects_missing_game_metadata() {
         Err(ResolveError::MissingGameInfo { player: 1 })
     ));
 }
+
+/// [`crate::test_support::Memory`] that counts the opens of each file.
+#[derive(Default)]
+struct Counted {
+    files: crate::test_support::Memory,
+    opens: std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, usize>>,
+}
+
+impl Storage for Counted {
+    fn read(&self, path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+        self.files.read(path)
+    }
+    fn open(&self, path: &std::path::Path) -> std::io::Result<Box<dyn crate::storage::ReadSeek>> {
+        *self.opens.lock().unwrap().entry(path.to_path_buf()).or_default() += 1;
+        self.files.open(path)
+    }
+    fn write(&self, path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+        self.files.write(path, data)
+    }
+    fn remove_file(&self, path: &std::path::Path) -> std::io::Result<()> {
+        self.files.remove_file(path)
+    }
+    fn create_dir_all(&self, path: &std::path::Path) -> std::io::Result<()> {
+        self.files.create_dir_all(path)
+    }
+    fn rename(&self, from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+        self.files.rename(from, to)
+    }
+    fn is_file(&self, path: &std::path::Path) -> bool {
+        self.files.is_file(path)
+    }
+    fn list<'a>(&'a self, roots: &'a [std::path::PathBuf]) -> crate::storage::ListFuture<'a> {
+        self.files.list(roots)
+    }
+}
+
+#[test]
+fn a_rescan_opens_only_the_replays_added_or_changed() {
+    let fixture = Fixture::new();
+    let storage = Counted::default();
+    let dir = std::path::PathBuf::from("/replays");
+    let write = |name: &str, ts: u64| {
+        let metadata = sango_replay::Metadata {
+            ts,
+            link_code: name.into(),
+            ..fixture.metadata.clone()
+        };
+        let raw = sango_replay::encode_header(sango_replay::VERSION, 0, &metadata, [0; 16], [b"", b""]).unwrap();
+        storage.write(&dir.join(format!("{name}.sangoreplay")), &raw).unwrap();
+    };
+    write("a", 1);
+    write("b", 2);
+    storage.write(&dir.join("junk.sangoreplay"), b"nope").unwrap();
+    storage.write(&dir.join("a.mp4"), b"a video").unwrap();
+    // A listing as a disk gives it: a time per file, here its tick.
+    let times = std::sync::Mutex::new(std::collections::HashMap::<std::path::PathBuf, u64>::new());
+    let listing = |touched: &[&str]| {
+        let mut times = times.lock().unwrap();
+        for name in touched {
+            *times.entry(dir.join(name)).or_default() += 1;
+        }
+        Listing::new(
+            storage
+                .files
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(path, data)| Entry {
+                    path: path.clone(),
+                    len: data.len() as u64,
+                    modified: Some(times.get(path).copied().unwrap_or(0)),
+                })
+                .collect(),
+        )
+    };
+    let opens = |name: &str| storage.opens.lock().unwrap().get(&dir.join(name)).copied().unwrap_or(0);
+    let catalog = crate::catalog::Catalog::new();
+    let names = |replays: &[ScannedReplay]| {
+        replays
+            .iter()
+            .map(|r| format!("{} {}", r.metadata.link_code, r.metadata.ts))
+            .collect::<Vec<_>>()
+    };
+    let check = |listing: &Listing, want: &[&str]| {
+        catalog.rescan_replays(&storage, listing);
+        let got = names(&catalog.replays.read());
+        assert_eq!(got, want);
+        // What a full scan finds (it opens everything; counted apart).
+        let before = storage.opens.lock().unwrap().clone();
+        assert_eq!(names(&scan_replays(&storage, listing)), got);
+        *storage.opens.lock().unwrap() = before;
+    };
+
+    check(&listing(&[]), &["b 2", "a 1"]);
+    assert_eq!((opens("a.sangoreplay"), opens("b.sangoreplay"), opens("junk.sangoreplay")), (1, 1, 1));
+    assert_eq!(opens("a.mp4"), 0, "an export isn't a replay");
+
+    // A match adds a replay: only it is opened.
+    write("c", 3);
+    check(&listing(&["c.sangoreplay"]), &["c 3", "b 2", "a 1"]);
+    assert_eq!(
+        (opens("a.sangoreplay"), opens("b.sangoreplay"), opens("junk.sangoreplay"), opens("c.sangoreplay")),
+        (1, 1, 1, 1)
+    );
+
+    // A file rewritten in place is opened again; a removed one goes.
+    write("a", 4);
+    storage.remove_file(&dir.join("b.sangoreplay")).unwrap();
+    check(&listing(&["a.sangoreplay"]), &["a 4", "c 3"]);
+    assert_eq!((opens("a.sangoreplay"), opens("c.sangoreplay")), (2, 1));
+    // So is a bad file that changed (it may be a replay now).
+    write("junk", 5);
+    check(&listing(&["junk.sangoreplay"]), &["junk 5", "a 4", "c 3"]);
+    assert_eq!(opens("junk.sangoreplay"), 2);
+
+    // A listing without times can't tell: everything is opened.
+    let untimed = Listing::new(
+        listing(&[])
+            .entries()
+            .iter()
+            .map(|e| Entry {
+                modified: None,
+                ..e.clone()
+            })
+            .collect(),
+    );
+    check(&untimed, &["junk 5", "a 4", "c 3"]);
+    assert_eq!((opens("a.sangoreplay"), opens("c.sangoreplay"), opens("junk.sangoreplay")), (3, 2, 3));
+}

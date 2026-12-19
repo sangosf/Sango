@@ -22,6 +22,9 @@ pub struct Catalog {
     save_scan: std::sync::Arc<std::sync::Mutex<()>>,
     pub saves: save::Scanner,
     pub replays: replays::Scanner,
+    /// The files the replay scan found unreadable, so the next one
+    /// doesn't open them again while they're unchanged.
+    replay_unreadable: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<crate::storage::Entry>>>,
 }
 
 impl Default for Catalog {
@@ -65,6 +68,7 @@ impl Catalog {
             save_scan: Default::default(),
             saves: save::Scanner::new(),
             replays: replays::Scanner::new(),
+            replay_unreadable: Default::default(),
         }
     }
 
@@ -112,11 +116,28 @@ impl Catalog {
         self.saves.rescan_if_changed(listing, || Some(save::scan_saves(storage, listing)));
     }
 
-    /// Refresh the replay index from its own listing.
+    /// Refresh the replay index from its own listing. Only the files
+    /// added or changed since the last scan are opened: the rest keep
+    /// what it found.
     pub fn rescan_replays(&self, storage: &dyn Storage, listing: &Listing) {
         let start = std::time::Instant::now();
-        self.replays
-            .rescan_if_changed(listing, || Some(replays::scan_replays(storage, listing)));
+        self.replays.rescan_if_changed(listing, || {
+            // No lock is held while this runs, so reading the items
+            // here is safe.
+            let mut known = replays::Known {
+                replays: self
+                    .replays
+                    .read()
+                    .iter()
+                    .filter(|r| r.modified.is_some())
+                    .map(|r| (r.path.clone(), r.clone()))
+                    .collect(),
+                unreadable: std::mem::take(&mut *self.replay_unreadable.lock().unwrap_or_else(|e| e.into_inner())),
+            };
+            let found = replays::scan_replays_reusing(storage, listing, &mut known);
+            *self.replay_unreadable.lock().unwrap_or_else(|e| e.into_inner()) = known.unreadable;
+            Some(found)
+        });
         log::debug!("rescan: replays {:.1?}", start.elapsed());
     }
 

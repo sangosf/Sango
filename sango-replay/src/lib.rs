@@ -31,7 +31,8 @@ pub const HEADER: &[u8] = b"TOOT";
 /// The file extension new recordings get, without the dot. Sango's own
 /// (2026-11-15); recordings made before then are `.tangoreplay`, and they
 /// still load: the library scan and playback go by the `TOOT` header and
-/// metadata, never by the extension.
+/// metadata, never by the extension (the scan only leaves out video
+/// exports and other media).
 pub const EXTENSION: &str = "sangoreplay";
 /// SIO-engine replays. The input stream is one continuous run of pair
 /// ticks from session start, replayed by rebooting and re-priming a

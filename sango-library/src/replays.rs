@@ -5,8 +5,9 @@
 //! the session layer's business. This module prepares its library inputs.
 
 use crate::scanner;
-use crate::storage::{Listing, Storage};
+use crate::storage::{Entry, Listing, Storage};
 
+#[derive(Clone)]
 pub struct ScannedReplay {
     pub path: std::path::PathBuf,
     /// The recorder's player slot — picks the "you" side out of the
@@ -15,6 +16,8 @@ pub struct ScannedReplay {
     pub metadata: sango_replay::Metadata,
     /// File size in bytes, from the listing.
     pub len: u64,
+    /// Modification time from the listing (see [`Entry::modified`]).
+    pub modified: Option<u64>,
 }
 
 impl ScannedReplay {
@@ -156,6 +159,29 @@ fn local_game_playable(side: Option<&sango_replay::metadata::Side>) -> bool {
     }
 }
 
+/// What the replays folder holds besides replays: video exports (and
+/// the `.part` of one being written) and other media. Never opened.
+const NOT_REPLAYS: &[&str] = &[
+    "mp4", "mkv", "webm", "mov", "avi", "part", "png", "jpg", "jpeg", "gif", "bmp", "wav", "mp3", "flac", "ogg",
+];
+
+fn not_a_replay(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| NOT_REPLAYS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+/// What earlier scans found, for [`scan_replays_reusing`]: a file whose
+/// path, size and time are what they were is not opened again.
+#[derive(Default)]
+pub struct Known {
+    /// The replays found, by path.
+    pub replays: std::collections::HashMap<std::path::PathBuf, ScannedReplay>,
+    /// The files that didn't parse or aren't playable here, as listed
+    /// then. Only files with a time are kept.
+    pub unreadable: std::collections::BTreeSet<Entry>,
+}
+
 /// Reads the metadata header out of each file in `listing`, skipping
 /// anything that doesn't parse. Goes through [`Storage::open`] rather
 /// than reading whole files — a replay runs to megabytes and only its
@@ -164,8 +190,33 @@ fn local_game_playable(side: Option<&sango_replay::metadata::Side>) -> bool {
 /// [`compute_stats`] for the lazy follow-up. Sorts results newest-first,
 /// with ties broken by link code.
 pub fn scan_replays(storage: &dyn Storage, listing: &Listing) -> Vec<ScannedReplay> {
+    scan_replays_reusing(storage, listing, &mut Known::default())
+}
+
+/// [`scan_replays`], taking what `known` has for a file listed with the
+/// same path, size and time instead of opening it, and leaving in
+/// `known.unreadable` the files of `listing` that were skipped.
+pub fn scan_replays_reusing(storage: &dyn Storage, listing: &Listing, known: &mut Known) -> Vec<ScannedReplay> {
     let mut out = Vec::new();
+    let mut unreadable = std::collections::BTreeSet::new();
     for entry in listing.entries() {
+        if not_a_replay(&entry.path) {
+            continue;
+        }
+        if entry.modified.is_some() {
+            if known.unreadable.contains(entry) {
+                unreadable.insert(entry.clone());
+                continue;
+            }
+            if let Some(replay) = known
+                .replays
+                .remove(&entry.path)
+                .filter(|r| r.len == entry.len && r.modified == entry.modified)
+            {
+                out.push(replay);
+                continue;
+            }
+        }
         let mut f = match storage.open(&entry.path) {
             Ok(f) => f,
             Err(e) => {
@@ -181,6 +232,9 @@ pub fn scan_replays(storage: &dyn Storage, listing: &Listing) -> Vec<ScannedRepl
             // what made a pathological one invisible.
             Err(e) => {
                 log::debug!("replay scan: {}: {e}", entry.path.display());
+                if entry.modified.is_some() {
+                    unreadable.insert(entry.clone());
+                }
                 continue;
             }
         };
@@ -189,6 +243,9 @@ pub fn scan_replays(storage: &dyn Storage, listing: &Listing) -> Vec<ScannedRepl
         // compiled in) or whose family has bumped its replay version
         // past the recording's — there's no way to view or export them.
         if !local_game_playable(metadata.side(local_player_index)) {
+            if entry.modified.is_some() {
+                unreadable.insert(entry.clone());
+            }
             continue;
         }
         out.push(ScannedReplay {
@@ -196,8 +253,10 @@ pub fn scan_replays(storage: &dyn Storage, listing: &Listing) -> Vec<ScannedRepl
             local_player_index,
             metadata,
             len: entry.len,
+            modified: entry.modified,
         });
     }
+    known.unreadable = unreadable;
     out.sort_by_key(|r| (std::cmp::Reverse(r.metadata.ts), r.metadata.link_code.clone()));
     out
 }
