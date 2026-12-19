@@ -159,6 +159,11 @@ fn u16_at(buf: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes(buf[offset..offset + 2].try_into().unwrap())
 }
 
+/// `N` u16s from `offset` on, as `buf` holds them.
+fn u16s_at<const N: usize>(buf: &[u8], offset: usize) -> [u16; N] {
+    std::array::from_fn(|i| u16_at(buf, offset + i * 2))
+}
+
 fn put_u32(buf: &mut [u8], offset: usize, v: u32) {
     buf[offset..offset + 4].copy_from_slice(&v.to_le_bytes());
 }
@@ -1180,6 +1185,12 @@ fn encode_char(ch: char) -> Option<u16> {
     Some(0xff00 | (code - 0x20) as u16)
 }
 
+/// The first `max` of `text`'s chars the game has codes for
+/// ([`encode_char`]); the others are dropped.
+fn encode_text(text: &str, max: usize) -> Vec<u16> {
+    text.chars().filter_map(encode_char).take(max).collect()
+}
+
 /// The Sub Card list (item list 4, `ItemList4_SetCount`): 6 count bytes
 /// (SmEnrgy, LrgEnrgy, D.Enrgy, Unlocker, Cloaker, SrchEye), a clean flag
 /// byte at +7, and the counts' sum (u32 at +8), kept up with each count.
@@ -1317,27 +1328,41 @@ pub struct Param {
     pub noise_on: bool,
 }
 
-/// The equipped Noise Cards' abilities and their Noise Hand's, in that
-/// order, each marked as from the Noise Cards.
-fn noise_block(data: &[u8], cart: &rom::Assets) -> Vec<(u16, bool)> {
-    let cards: Vec<&rom::NoiseCard> = (0..NUM_NOISE_SLOTS)
-        .filter_map(|i| cart.noise_card(u16_at(data, NOISE_CARDS + i * 2) as usize))
-        .collect();
-    let mut out: Vec<(u16, bool)> = cards.iter().map(|c| (c.ability, true)).collect();
-    out.extend(crate::noise::noise_hand(&cards).bonus.into_iter().map(|a| (a, true)));
+/// The equipped Noise Cards of `data`, looked up in `cart`'s Noise Card
+/// table, in slot order. Empty slots and numbers past the table are dropped.
+fn equipped_noise_cards<'a>(data: &[u8], cart: &'a rom::Assets) -> Vec<&'a rom::NoiseCard> {
+    u16s_at::<NUM_NOISE_SLOTS>(data, NOISE_CARDS).iter().filter_map(|&n| cart.noise_card(n as usize)).collect()
+}
+
+/// The Noise Card switch of `data` ([`NOISE_ENABLED`] bit 0).
+/// [`Save::noise_cards_on`] over a bare buffer.
+fn noise_cards_on_in(data: &[u8]) -> bool {
+    data[NOISE_ENABLED] & 1 != 0
+}
+
+/// `cards`' own abilities, in order, then their Noise Hand's.
+fn noise_abilities(cards: &[&rom::NoiseCard]) -> Vec<u16> {
+    let mut out: Vec<u16> = cards.iter().map(|c| c.ability).collect();
+    out.extend(crate::noise::noise_hand(cards).bonus);
     out
+}
+
+/// The effect ability `id` has in the cart's ability table, or `id`
+/// itself when the table has no entry for it.
+fn ability_effect(cart: &rom::Assets, id: u16) -> u16 {
+    cart.ability(id).map_or(id, |a| a.effect)
 }
 
 /// What the HP+ effects add to max HP: the equipped abilities' and, while
 /// Noise Cards are on, the Noise Cards' and their Noise Hand's.
 fn hp_bonus(data: &[u8], cart: &rom::Assets) -> u32 {
     let hp = |id: u16| {
-        let effect = cart.ability(id).map_or(id, |a| a.effect);
+        let effect = ability_effect(cart, id);
         HP_EFFECTS.iter().find(|&&(e, _)| e == effect).map_or(0, |&(_, hp)| hp)
     };
     let abilities: u32 = (0..NUM_ABILITY_SLOTS).map(|i| hp(u16_at(data, ABILITIES + i * 2))).sum();
-    let noise: u32 = if data[NOISE_ENABLED] & 1 != 0 {
-        noise_block(data, cart).into_iter().map(|(id, _)| hp(id)).sum()
+    let noise: u32 = if noise_cards_on_in(data) {
+        noise_abilities(&equipped_noise_cards(data, cart)).into_iter().map(hp).sum()
     } else {
         0
     };
@@ -1654,18 +1679,15 @@ impl Save {
 
     /// How many of the equipped abilities are among `ids`.
     fn abilities_among(&self, ids: &[u16]) -> usize {
-        (0..NUM_ABILITY_SLOTS)
-            .filter(|i| ids.contains(&u16_at(&self.data, ABILITIES + i * 2)))
-            .count()
+        self.equipped_abilities().iter().filter(|id| ids.contains(id)).count()
     }
 
     /// The Mega and Giga count bonuses from the equipped abilities and,
     /// `cards` being the equipped Noise Cards, from those cards' own
     /// abilities and their Noise Hand.
     fn class_bonuses(&self, cards: &[&rom::NoiseCard]) -> (usize, usize) {
-        let mut noise = cards.iter().map(|c| c.ability).collect::<Vec<_>>();
-        noise.extend(crate::noise::noise_hand(cards).bonus);
-        if self.data[NOISE_ENABLED] & 1 == 0 {
+        let mut noise = noise_abilities(cards);
+        if !self.noise_cards_on() {
             noise.clear();
         }
         let among = |ids: &[u16]| noise.iter().filter(|a| ids.contains(a)).count();
@@ -1683,9 +1705,7 @@ impl Save {
     /// The Mega and Giga card limits of folders the game checks: 5 Megas
     /// and 1 Giga, plus the class bonuses ([`Save::class_bonuses`]).
     pub fn class_limits(&self, cart: &rom::Assets) -> (usize, usize) {
-        let cards: Vec<&rom::NoiseCard> =
-            self.noise_cards().iter().filter_map(|&n| cart.noise_card(n as usize)).collect();
-        let (mega, giga) = self.class_bonuses(&cards);
+        let (mega, giga) = self.class_bonuses(&equipped_noise_cards(&self.data, cart));
         (BASE_MEGA_LIMIT + mega, BASE_GIGA_LIMIT + giga)
     }
 
@@ -1693,21 +1713,18 @@ impl Save {
     /// limits, the Support Use summon and the ability effects, each
     /// marked with where it comes from ([`Param`]).
     pub fn param(&self, cart: &rom::Assets) -> Param {
-        let effect = |id: u16| cart.ability(id).map_or(id, |a| a.effect);
         let noise_on = self.noise_cards_on();
         // The Noise Cards' rows first (the 5 cards, the Noise Hand and the
         // suit bugs), sorted by the Ability Wave's key, then the equipped
         // abilities in slot order; nothing left out or merged
         // (`func_ov128_02166760`).
-        let mut noise: Vec<u16> = noise_block(&self.data, cart).into_iter().map(|(id, _)| id).collect();
+        let mut noise: Vec<u16> = noise_abilities(&equipped_noise_cards(&self.data, cart));
         noise.sort_by_key(|&id| cart.ability(id).map_or((u8::MAX, 0, id), |a| (a.sort_key, a.level, id)));
         let mut abilities: Vec<ParamAbility> =
-            noise.into_iter().map(|id| ParamAbility { id, effect: effect(id), noise: true }).collect();
+            noise.into_iter().map(|id| ParamAbility { id, effect: ability_effect(cart, id), noise: true }).collect();
         let equipped: Vec<ParamAbility> = self
-            .equipped_abilities()
-            .into_iter()
-            .filter(|&id| id != 0)
-            .map(|id| ParamAbility { id, effect: effect(id), noise: false })
+            .nonempty_abilities()
+            .map(|id| ParamAbility { id, effect: ability_effect(cart, id), noise: false })
             .collect();
         // The last Support applied wins: the abilities', then the Noise
         // Cards' while they're on.
@@ -1732,23 +1749,20 @@ impl Save {
     /// bonuses and, while their bit is on, the equipped Noise Cards'
     /// (RE notes `docs/card_damage_bonus.md`). The Purposes add none.
     pub fn attack_bonuses(&self, cart: &rom::Assets) -> AttackBonuses {
-        let effect = |id: u16| cart.ability(id).map_or(id, |a| a.effect);
         let block = |ids: &mut dyn Iterator<Item = u16>| {
             let mut block = [0; NUM_ATTACK_BONUS_SLOTS];
             for id in ids {
-                let effect = effect(id);
+                let effect = ability_effect(cart, id);
                 for &(_, slot, amount) in ATTACK_BONUS_EFFECTS.iter().filter(|(e, _, _)| *e == effect) {
                     block[slot] = (block[slot] + amount).min(MAX_ATTACK_BONUS);
                 }
             }
             block
         };
-        let abilities = block(&mut self.equipped_abilities().into_iter().filter(|&id| id != 0));
-        let cards: Vec<&rom::NoiseCard> =
-            self.noise_cards().iter().filter_map(|&n| cart.noise_card(n as usize)).collect();
-        let noise = if self.data[NOISE_ENABLED] & 1 != 0 {
-            let hand = crate::noise::noise_hand(&cards).bonus;
-            block(&mut cards.iter().map(|c| c.ability).chain(hand))
+        let abilities = block(&mut self.nonempty_abilities());
+        let cards = equipped_noise_cards(&self.data, cart);
+        let noise = if self.noise_cards_on() {
+            block(&mut noise_abilities(&cards).into_iter())
         } else {
             [0; NUM_ATTACK_BONUS_SLOTS]
         };
@@ -1782,16 +1796,19 @@ impl Save {
     /// The 20 ability slots, as the save holds them (0 empty; the game
     /// can leave a gap).
     pub fn equipped_abilities(&self) -> [u16; NUM_ABILITY_SLOTS] {
-        std::array::from_fn(|i| u16_at(&self.data, ABILITIES + i * 2))
+        u16s_at(&self.data, ABILITIES)
+    }
+
+    /// The equipped abilities, empty slots skipped.
+    fn nonempty_abilities(&self) -> impl Iterator<Item = u16> {
+        self.equipped_abilities().into_iter().filter(|&id| id != 0)
     }
 
     /// Fill the ability slots with `abilities`, in order, the rest empty.
     /// Each ability is listed owned at least as many times as it is
     /// equipped, with its check byte, so the game finds it owned.
     pub fn set_equipped_abilities(&mut self, abilities: &[u16]) {
-        for i in 0..NUM_ABILITY_SLOTS {
-            put_u16(&mut self.data, ABILITIES + i * 2, abilities.get(i).copied().unwrap_or(0));
-        }
+        self.put_u16s(ABILITIES, abilities, NUM_ABILITY_SLOTS);
         for &id in abilities.iter().take(NUM_ABILITY_SLOTS) {
             let equipped = abilities.iter().take(NUM_ABILITY_SLOTS).filter(|&&a| a == id).count() as u8;
             if id != 0 && self.ability_count(id) < equipped {
@@ -1804,7 +1821,7 @@ impl Save {
     /// The 5 Noise Card slots, as the save holds them
     /// ([`NO_NOISE_CARD`] empty).
     pub fn noise_cards(&self) -> [u16; NUM_NOISE_SLOTS] {
-        std::array::from_fn(|i| u16_at(&self.data, NOISE_CARDS + i * 2))
+        u16s_at(&self.data, NOISE_CARDS)
     }
 
     /// Fill the Noise Card slots with `cards`, in order, the rest empty.
@@ -1975,22 +1992,30 @@ impl Save {
     /// Write the folder's name as [`Save::set_profile_text`] writes a
     /// line: the chars the game has codes for, up to 8, then zeros.
     pub fn set_folder_name(&mut self, folder: usize, name: &str) {
-        let chars: Vec<u16> = name.chars().filter_map(encode_char).take(FOLDER_NAME_LEN).collect();
+        let chars = encode_text(name, FOLDER_NAME_LEN);
         let at = Self::folder_at(folder);
-        for i in 0..FOLDER_NAME_CHARS {
-            put_u16(&mut self.data, at + i * 2, chars.get(i).copied().unwrap_or(0));
-        }
+        self.put_u16s(at, &chars, FOLDER_NAME_CHARS);
         self.edited = true;
+    }
+
+    /// Write `len` u16s at `at`: `values`, then zeros past their end.
+    /// Values past `len` are not written.
+    fn put_u16s(&mut self, at: usize, values: &[u16], len: usize) {
+        for i in 0..len {
+            put_u16(&mut self.data, at + i * 2, values.get(i).copied().unwrap_or(0));
+        }
+    }
+
+    /// The save chars at `at`: up to `len`, stopping at the first 0 or
+    /// 0xffff.
+    fn chars_at(&self, at: usize, len: usize) -> impl Iterator<Item = u16> + '_ {
+        (0..len).map(move |i| u16_at(&self.data, at + i * 2)).take_while(|c| *c != 0 && *c != 0xffff)
     }
 
     /// Up to `len` chars of save text at `at`, as [`Save::folder_name`]
     /// decodes them.
     fn text_at(&self, at: usize, len: usize) -> String {
-        (0..len)
-            .map(|i| u16_at(&self.data, at + i * 2))
-            .take_while(|c| *c != 0 && *c != 0xffff)
-            .map(decode_char)
-            .collect()
+        self.chars_at(at, len).map(decode_char).collect()
     }
 
     fn profile(profile: usize) -> usize {
@@ -2001,9 +2026,7 @@ impl Save {
     /// message's two lines come joined by a newline.
     pub fn profile_text(&self, profile: usize, field: ProfileText) -> String {
         let at = Self::profile(profile) + field.offset();
-        (0..field.capacity())
-            .map(|i| u16_at(&self.data, at + i * 2))
-            .take_while(|c| *c != 0 && *c != 0xffff)
+        self.chars_at(at, field.capacity())
             .map(|c| if c == LINE_BREAK { '\n' } else { decode_char(c) })
             .collect()
     }
@@ -2016,7 +2039,7 @@ impl Save {
         let lines: Vec<Vec<u16>> = value
             .split('\n')
             .take(if field == ProfileText::Message { 2 } else { 1 })
-            .map(|line| line.chars().filter_map(encode_char).take(field.line_len()).collect())
+            .map(|line| encode_text(line, field.line_len()))
             .collect();
         let mut out = lines[0].clone();
         if let Some(second) = lines.get(1).filter(|l| !l.is_empty()) {
@@ -2024,9 +2047,7 @@ impl Save {
             out.extend(second);
         }
         let at = Self::profile(profile) + field.offset();
-        for i in 0..field.capacity() {
-            put_u16(&mut self.data, at + i * 2, out.get(i).copied().unwrap_or(0));
-        }
+        self.put_u16s(at, &out, field.capacity());
         self.edited = true;
     }
 
@@ -2340,10 +2361,10 @@ impl Save {
     /// equipped Noise Card while the Noise Cards are turned on.
     pub fn ga_plus(&self, cart: &rom::Assets, element: usize) -> bool {
         let effect = GA_PLUS_EFFECT + element as u16;
-        let of = |id: u16| cart.ability(id).map_or(id, |a| a.effect);
-        let abilities = self.equipped_abilities().into_iter().filter(|&id| id != 0).any(|id| of(id) == effect);
-        let noise = self.data[NOISE_ENABLED] & 1 != 0
-            && self.noise_cards().iter().filter_map(|&n| cart.noise_card(n as usize)).any(|c| of(c.ability) == effect);
+        let of = |id: u16| ability_effect(cart, id);
+        let abilities = self.nonempty_abilities().any(|id| of(id) == effect);
+        let noise =
+            self.noise_cards_on() && equipped_noise_cards(&self.data, cart).iter().any(|c| of(c.ability) == effect);
         abilities || noise
     }
 
@@ -2404,12 +2425,9 @@ impl Save {
         if n >= NUM_OPPONENT_NOISE {
             return;
         }
-        let chars: Vec<u16> =
-            name.chars().filter_map(encode_char).take(OPPONENT_NOISE_NAME / 2 - 1).collect();
+        let chars = encode_text(name, OPPONENT_NOISE_NAME / 2 - 1);
         let at = Self::opponent_noise_at(n);
-        for i in 0..OPPONENT_NOISE_NAME / 2 {
-            put_u16(&mut self.data, at + 2 * i, chars.get(i).copied().unwrap_or(0));
-        }
+        self.put_u16s(at, &chars, OPPONENT_NOISE_NAME / 2);
         self.edited = true;
     }
 
@@ -2431,15 +2449,10 @@ impl Save {
 
     /// Opponent Noise record `n` (0-7), if owned.
     pub fn opponent_noise(&self, n: usize) -> Option<OpponentNoise> {
-        if n >= NUM_OPPONENT_NOISE || self.data[OPPONENT_NOISE_OWNED + n] == 0 {
+        if !self.opponent_noise_owned(n) {
             return None;
         }
-        let at = Self::opponent_noise_at(n);
-        Some(OpponentNoise {
-            name: self.text_at(at, OPPONENT_NOISE_NAME / 2),
-            noise: self.data[at + OPPONENT_NOISE_NAME],
-            white_card: self.data[at + OPPONENT_NOISE_NAME + 1],
-        })
+        self.opponent_noise_record(n)
     }
 
     /// The kind of slot to make, in [`Save::set_brother_kind`].
@@ -2843,7 +2856,7 @@ impl Save {
 
     /// The Noise Card switch ([`NOISE_ENABLED`] bit 0).
     pub fn noise_cards_on(&self) -> bool {
-        self.data[NOISE_ENABLED] & 1 != 0
+        noise_cards_on_in(&self.data)
     }
 
     pub fn set_noise_cards_on(&mut self, on: bool) {
@@ -3464,7 +3477,7 @@ impl save::NaviView for NaviView<'_> {
     /// folder isn't checked ([`save::ChipsView::folder_checked`]).
     fn folder_limits(&self, assets: &dyn sango_gamesupport_common_dataview::rom::Assets) -> save::FolderLimits {
         let cards: Vec<&rom::NoiseCard> = match assets.underlying_any().downcast_ref::<rom::Assets>() {
-            Some(cart) => self.save.noise_cards().iter().filter_map(|&n| cart.noise_card(n as usize)).collect(),
+            Some(cart) => equipped_noise_cards(&self.save.data, cart),
             None => vec![],
         };
         let (mega, giga) = self.save.class_bonuses(&cards);
@@ -3986,13 +3999,13 @@ mod tests {
             let attack: Vec<_> = save
                 .equipped_abilities()
                 .into_iter()
-                .chain(save.noise_cards().into_iter().filter_map(|n| cart.noise_card(n as usize)).map(|c| c.ability))
+                .chain(equipped_noise_cards(&save.data, &cart).into_iter().map(|c| c.ability))
                 .filter(|&id| ATTACK_BONUS_EFFECTS.iter().any(|e| Some(e.0) == cart.ability(id).map(|a| a.effect)))
                 .filter_map(|id| cart.ability(id).map(|a| a.name.clone()))
                 .collect();
             eprintln!(
                 "{name}: noise bit {}, {attack:?} -> {:?}; Cannon {:?}, Sword {:?}, Drill Arm 1 {:?}, Heat Upper 1 {:?}, Gemini Spark {:?}, Muramasa {:?}",
-                save.data[NOISE_ENABLED] & 1,
+                save.noise_cards_on() as u8,
                 save.attack_bonuses(&cart),
                 shown(&save, 0x001),
                 shown(&save, 0x013),
