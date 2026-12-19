@@ -65,7 +65,7 @@ impl Presentation {
             ds
         };
         if key.joint() {
-            remember_joint_view(ctx.opponent_view);
+            ds_layout::remember_joint_view(ctx.opponent_view);
         }
         let four_screens = four_screens && ds.is_some();
         let joint = key.joint() && ds.is_some();
@@ -717,24 +717,17 @@ pub(crate) fn pov_stacking(ctx: Ctx<'_>) -> (crate::config::OpponentView, bool) 
     Presentation::of(ctx).placed_stacking().unwrap_or((view, false))
 }
 
-/// The stacking both top screens as one console's two were last drawn
-/// with (a live viewer's window picks it, see [`live_opponent_view`]):
-/// what Settings lays them out by.
-static JOINT_VIEW: std::sync::Mutex<Option<crate::config::OpponentView>> = std::sync::Mutex::new(None);
-
-fn remember_joint_view(view: crate::config::OpponentView) {
-    *JOINT_VIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some(view);
-}
-
 /// The stacking both top screens as one console's two follow, for
-/// Settings: as last drawn, else what a live viewer's window would pick
-/// (`chosen`: the opponent view setting; `d`: their settings).
+/// Settings: as last drawn ([`ds_layout::last_joint_view`]; a live
+/// viewer's window picks it, see [`live_opponent_view`]), else what a
+/// live viewer's window would pick (`chosen`: the opponent view
+/// setting; `d`: their settings).
 pub(crate) fn joint_view(
     chosen: crate::config::OpponentView,
     d: crate::config::DsDisplay,
 ) -> crate::config::OpponentView {
     use crate::config::OpponentView as V;
-    if let Some(view) = *JOINT_VIEW.lock().unwrap_or_else(|e| e.into_inner()) {
+    if let Some(view) = ds_layout::last_joint_view() {
         return view;
     }
     if !matches!(chosen, V::StackHorizontally | V::StackVertically) {
