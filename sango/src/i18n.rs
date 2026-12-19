@@ -38,18 +38,6 @@ pub fn t(lang: &unic_langid::LanguageIdentifier, key: &str) -> String {
     sango_ui::i18n::t(&*LOCALES, lang, key)
 }
 
-/// Like [`t_opt`], but substitutes Fluent placeholders
-/// ([`sango_ui::i18n::t_args_opt`]). For [`t_opt!`] with placeholders,
-/// which nothing in the app uses today.
-#[allow(dead_code)]
-pub fn t_args_opt(
-    lang: &unic_langid::LanguageIdentifier,
-    key: &str,
-    args: &[(&'static str, FluentValue<'_>)],
-) -> Option<String> {
-    sango_ui::i18n::t_args_opt(&*LOCALES, lang, key, args)
-}
-
 /// Like [`t`], but substitutes Fluent placeholders. Pass each
 /// `(name, value)` as a borrowed slice so callers don't have to build
 /// a HashMap inline:
@@ -90,13 +78,6 @@ macro_rules! t {
 macro_rules! t_opt {
     ($lang:expr, $key:literal $(,)?) => {
         $crate::i18n::t_opt($lang, $key)
-    };
-    ($lang:expr, $key:literal, $($k:ident = $v:expr),+ $(,)?) => {
-        $crate::i18n::t_args_opt(
-            $lang,
-            $key,
-            &[$((stringify!($k), $crate::i18n::FluentValue::from($v))),+],
-        )
     };
 }
 
