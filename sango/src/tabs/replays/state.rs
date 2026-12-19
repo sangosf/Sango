@@ -113,7 +113,7 @@ pub struct ReplaysState {
     /// the detail panel slides in from the right.
     pub detail_enter: crate::ui::anim::Enter,
     /// Each list row's text, built once per replay and kept until the
-    /// scan, the language or the time zone changes — see
+    /// scan, the language, the replays folder or the time zone changes — see
     /// [`list::RowTexts`]. Filled from `view`, hence the cell.
     pub(super) row_texts: std::cell::RefCell<list::RowTexts>,
 }

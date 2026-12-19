@@ -2,10 +2,13 @@
 //!
 //! [`compute_stats`] reads a whole replay to count its ticks, and a launch
 //! would otherwise do that again for every replay in the folder.
-//! [`TickCache`] keeps each count in one small file in the cache folder,
-//! keyed by the replay's path, size and time and stamped with the replay
-//! format and counting versions, so a changed file or a changed counter is
-//! counted again. A file that is missing, unreadable or of another version
+//! [`TickCache`] keeps each count in one small file in the cache folder
+//! ([`Config::cache_path`](crate::config::Config::cache_path): the
+//! platform cache folder, `%LOCALAPPDATA%\Sango` on Windows, not the data
+//! folder; `<data>/cache` only for a host without one), keyed by the
+//! replay's path, size and time and stamped with the replay format and
+//! counting versions, so a changed file or a changed counter is counted
+//! again. A file that is missing, unreadable or of another version
 //! reads as empty.
 
 use super::{compute_stats, ReplayStats, ScannedReplay};

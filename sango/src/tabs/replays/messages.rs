@@ -60,7 +60,7 @@ pub enum Message {
     /// mask), folded under one variant — see [`ExportMessage`] and
     /// [`ReplaysState::update_export`].
     Export(ExportMessage),
-    /// Lazy-load result from `replays::compute_stats`. The App
+    /// Lazy-load result from `replays::TickCache::stats`. The App
     /// kicks one worker per missing path post-scan; each result
     /// arrives as one of these messages and lands in
     /// [`ReplaysState::stats`].

@@ -64,8 +64,6 @@ pub(crate) fn transformation_archive_color(theme: &iced::Theme) -> iced::Color {
     }
 }
 
-/// Whether the Folder tab's pick (`folder`, else the equipped one) shows a
-/// Transformation Archive's cards rather than the save's.
 /// Whether the shown folder (`folder`, else the equipped one) is marked
 /// as a Transformation Archive folder.
 pub(crate) fn marked_as_archive(loaded: &OpenSave, folder: Option<usize>) -> bool {
@@ -76,6 +74,8 @@ pub(crate) fn marked_as_archive(loaded: &OpenSave, folder: Option<usize>) -> boo
     !save.folder_checked(view_folder(shown).0)
 }
 
+/// Whether the Folder tab's pick (`folder`, else the equipped one) shows a
+/// Transformation Archive's cards rather than the save's.
 pub(crate) fn shows_archive(loaded: &OpenSave, folder: Option<usize>) -> bool {
     let Some(save) = crate::abilities::save_of(loaded) else {
         return false;
@@ -182,10 +182,6 @@ fn archive_picker<'a>(
     )
 }
 
-/// A game switch's tick for a tab's bar (the Purpose Card's and Noise
-/// Cards' "Turned On", Mega Man's White Card's), like the Brother Folders'
-/// Advanced Mode tick, with what it does on hover. It changes the save,
-/// so only while editing.
 /// Why the player's folder editor can't take `id` though the card table
 /// has it: one of the GX cards the game never gave out, or a Giga of the
 /// other version (shown, grayed out, so it can be found). None for the
@@ -221,6 +217,10 @@ fn follow_tip<'a>(tip: String) -> Element<'a, Action> {
     )
 }
 
+/// A game switch's tick for a tab's bar (the Purpose Card's and Noise
+/// Cards' "Turned On", Mega Man's White Card's), like the Brother Folders'
+/// Advanced Mode tick, with what it does on hover. It changes the save,
+/// so only while editing.
 pub fn switch_control<'a>(
     label: String,
     on: bool,

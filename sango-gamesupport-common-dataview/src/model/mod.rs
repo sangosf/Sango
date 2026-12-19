@@ -7,13 +7,15 @@ pub use edit::*;
 pub use sango_gamesupport::GameRef;
 
 /// Which sections of a loaded save can be edited in place. Each flag is a
-/// capability probe — `view_*_mut().is_some()` — which needs `&mut save`,
+/// capability probe — `view_*_mut(assets).is_some()`, against the ROM
+/// assets the save is shown with — which needs `&mut save`,
 /// so it's computed once and cached on the immutable [`SaveModel`] (a
 /// frontend's per-frame render only holds `&SaveModel`). Sections a game
 /// models itself answer through its UI crate (`SaveEditor::tab_editable`).
 #[derive(Clone, Copy, Default)]
 pub struct Editability {
-    /// `view_chips_mut().is_some()` — drives the Folder tab's Edit button.
+    /// `view_chips_mut(assets).is_some()` — drives the Folder tab's Edit
+    /// button.
     pub folder: bool,
 }
 

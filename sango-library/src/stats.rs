@@ -4,7 +4,9 @@
 //! readers can inspect stats without re-simulating the recording.
 
 /// Where a replay's cached match stats live: the replay's path relative
-/// to the replays root, mirrored under `<data>/cache/replay-stats/` with
+/// to the replays root, mirrored under `<cache>/replay-stats/` (`<cache>`
+/// being [`Config::cache_path`](crate::config::Config::cache_path), the
+/// platform cache folder, `%LOCALAPPDATA%\Sango` on Windows) with
 /// `.stats` appended — NOT a sidecar next to the replay, so the replays
 /// folder stays clean and writing stats doesn't churn the rescan
 /// fingerprint.
