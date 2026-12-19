@@ -136,6 +136,7 @@ iced_wgpu = { path = "vendor/iced_wgpu" }
 # the presentation engine is slow (the window froze for good after a
 # drag or a system-wide stall): upstream wgpu #9029 / #11000, plus the
 # AMD FULL_SCREEN_EXCLUSIVE_MODE_LOST reply and logging of the code.
+# Its examples are left out (never built here).
 wgpu-hal = { path = "vendor/wgpu-hal" }
 # sweeten 0.14.0 whose pick_list steps through its entries with the
 # mouse wheel and the Up/Down keys (no Ctrl needed).
