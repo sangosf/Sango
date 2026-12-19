@@ -27,6 +27,25 @@ on:
   # week would otherwise hit a tag build cold. This refills on demand.
   workflow_dispatch:
 
+# melonds-rs (with its melonDS submodule), melonds-rollback and getgud
+# are private repos in the sangosf org, which this run's GITHUB_TOKEN
+# can't read. SANGOSF_READ_TOKEN is a fine-grained token with read-only
+# Contents on those four; each URL is rewritten to carry it, through git
+# config set in the environment (GIT_CONFIG_*), and Cargo fetches with
+# the git CLI so the rewrite applies. Only those four URLs: the checkout
+# of this repo keeps its own token.
+env:
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  GIT_CONFIG_COUNT: "4"
+  GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.SANGOSF_READ_TOKEN }}@github.com/sangosf/melonds-rs.insteadOf
+  GIT_CONFIG_VALUE_0: https://github.com/sangosf/melonds-rs
+  GIT_CONFIG_KEY_1: url.https://x-access-token:${{ secrets.SANGOSF_READ_TOKEN }}@github.com/sangosf/melonDS.insteadOf
+  GIT_CONFIG_VALUE_1: https://github.com/sangosf/melonDS
+  GIT_CONFIG_KEY_2: url.https://x-access-token:${{ secrets.SANGOSF_READ_TOKEN }}@github.com/sangosf/melonds-rollback.insteadOf
+  GIT_CONFIG_VALUE_2: https://github.com/sangosf/melonds-rollback
+  GIT_CONFIG_KEY_3: url.https://x-access-token:${{ secrets.SANGOSF_READ_TOKEN }}@github.com/sangosf/getgud.insteadOf
+  GIT_CONFIG_VALUE_3: https://github.com/sangosf/getgud
+
 jobs:
   check-win32-x64:
     runs-on: windows-2022
