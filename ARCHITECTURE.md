@@ -57,7 +57,7 @@ Files are listed in the order the data flows, from the tab to the engine.
 | The SF3 save editor | `sango-gamesupport-sf3-ui/src/lib.rs` (the tabs), `sango-gamesupport-common-ui/src/editor/` (the shell), `sango-gamesupport-sf3-dataview/src/edit.rs`, `sango-gamesupport-sf3-dataview/src/save/`, `sango-library/src/loadout/resolve.rs` (`Resolver::preview`) |
 | The screen editor | `sango/src/tabs/settings/graphics.rs`, `sango/src/ui/layout_editor/` (the editor: its canvas, drags, pickers and options bar), `sango/src/ui/screen_layout/` (the DS screen geometry the editor, the game view and export share), `sango/src/platform/video/ds_layout/` (melonDS's screen layout and touch mapping, Sango's Custom layout, the stacked panes and the picture-in-picture) |
 | Netplay matches | `sango/src/tabs/play/lobby.rs`, `sango/src/app/lobby.rs`, `sango-lobby/src/state.rs`, `sango-matchmaking-server/src/index.ts`, `sango-session/src/pvp/driver.rs`, `sango-match/src/engine.rs`, `sango-gamesupport-sf3/src/pvp/` (`engine.rs` and `rules.rs` the sim versions, `priming/` the walk and the input feed) |
-| Settings and `config.json` | `sango/src/tabs/settings/`, `sango/src/app/settings.rs`, `sango/src/config.rs`, `sango-library/src/config.rs` |
+| Settings and `config.json` | `sango/src/tabs/settings/`, `sango/src/app/settings.rs`, `sango/src/config/`, `sango-library/src/config.rs` |
 | ROM and save scanning, first launch | `sango/src/tabs/welcome.rs`, `sango/src/app/library.rs`, `sango-library/src/rom.rs`, `sango-library/src/save.rs` |
 
 ## Dependencies
@@ -175,7 +175,7 @@ and cache paths, the matchmaking and spectating endpoints, the mod lists
 (`mod_list`, `main_mod_list`), and the selection memory (last game and
 family, save per family and per version, Mod and Patches stack per version,
 the file picked in a multi-file save, match type per family, favorite
-patches). `sango/src/config.rs` owns every other setting,
+patches). `sango/src/config/` owns every other setting,
 including nickname, language, and frame delay (clamped on load), and
 `flatten`s the library struct into it. `config.json` stays one flat object with the
 keys the single-struct config wrote; tests there pin its key set and round trip.
