@@ -80,9 +80,9 @@ pub(super) fn export_page<'a>(
     let pads = settings.input_display.then(|| {
         // As the render sizes them (see `spawn_replay_render`): as big as
         // the player draws them in a window of the video's height, at the
-        // UI scale. Every replay here is a DS one.
+        // UI scale.
         let scale = (video.height as f32 / 1080.0).max(0.5) * config.ui_scale;
-        let chip = crate::replay_inputs::Overlay::chip_size(true, scale);
+        let chip = crate::replay_inputs::Overlay::chip_size(scale);
         preview::Pads {
             spots: super::canvas::input_spots(
                 &settings.layout,

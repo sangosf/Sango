@@ -528,11 +528,10 @@ impl App {
                 Some(c) if user_settings.input_display || user_settings.pov => {
                     let local = engine.config.local_player;
                     let first = if swap_sides { 1 - local } else { local };
-                    let ds = engine.backend.keys_mask() & (sango_session::keys::X | sango_session::keys::Y) != 0;
                     // As big as the player draws them in a window of the
                     // video's height (1080 = 1×), at the UI scale.
                     let scale = (c.height as f32 / 1080.0).max(0.5) * self.config.ui_scale;
-                    let chip = crate::replay_inputs::Overlay::chip_size(ds, scale);
+                    let chip = crate::replay_inputs::Overlay::chip_size(scale);
                     let spots = tabs::replays::export_input_spots(
                         &user_settings.layout,
                         c.width,
@@ -593,7 +592,6 @@ impl App {
                     });
                     Some(Box::new(crate::replay_inputs::Overlay {
                         seats,
-                        ds,
                         colors,
                         touch_screen: layout.touch,
                         cache: Default::default(),

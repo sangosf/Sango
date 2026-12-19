@@ -55,14 +55,6 @@ pub(super) fn input_display_overlay<'a>(
         std::mem::swap(&mut local, &mut remote);
         std::mem::swap(&mut local_nick, &mut remote_nick);
     }
-    // X and Y mean a DS, and the pads draw the full face diamond for
-    // one. Asked of the console rather than counted off the screens:
-    // a session composes only the screens its mode uses, so a DS can
-    // present one.
-    let ds = {
-        use sango_session::keys;
-        r.local_game().pvp.keys_mask() & (keys::X | keys::Y) != 0
-    };
     let joys = [local, remote];
     // Slot 0 is the shown player, slot 1 the other: by player number,
     // which each is.
@@ -80,7 +72,7 @@ pub(super) fn input_display_overlay<'a>(
     Some(
         iced::widget::responsive(move |size| {
             let (pw, ph) = (size.width, size.height);
-            let (cw1, ch1) = crate::replay_inputs::chip_size(ds);
+            let (cw1, ch1) = crate::replay_inputs::chip_size();
             let mut layers = iced::widget::Stack::new().width(Fill).height(Fill);
             for slot in 0..2 {
                 if !slot_shown[slot] {
@@ -115,7 +107,7 @@ pub(super) fn input_display_overlay<'a>(
                         chip_h: ch1,
                     })
                 };
-                let picture = pad_image(state, slot, joys[slot], ds, &nicks, colors, scale);
+                let picture = pad_image(state, slot, joys[slot], &nicks, colors, scale);
                 let body = iced::widget::mouse_area(
                     iced::widget::image(picture)
                         .width(Length::Fixed(cw))
@@ -210,7 +202,6 @@ fn pad_image(
     state: &State,
     slot: usize,
     joy: u16,
-    ds: bool,
     nicks: &[String; 2],
     colors: crate::replay_inputs::Colors,
     scale: f32,
@@ -227,7 +218,7 @@ fn pad_image(
         .images
         .entry(key)
         .or_insert_with(|| {
-            let (w, h, px) = crate::replay_inputs::chip_rgba(joy, ds, &nicks[slot], colors, scale * DRAW_SCALE);
+            let (w, h, px) = crate::replay_inputs::chip_rgba(joy, &nicks[slot], colors, scale * DRAW_SCALE);
             iced::widget::image::Handle::from_rgba(w, h, px)
         })
         .clone()

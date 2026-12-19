@@ -330,16 +330,10 @@ pub fn find_by_rom_info(games: &[GameRef], code: &[u8; 4], revision: u8) -> Opti
         .find(|g| g.rom_code_and_revision() == (code, revision))
 }
 
-/// Where each console keeps the game code and mask-ROM revision in its
-/// cartridge header. A dump is identified by trying every layout: a
-/// wrong guess reads bytes that match no registration, and the CRC32
-/// below is the real gate either way.
-const HEADER_LAYOUTS: &[(usize, usize)] = &[
-    // Game Boy Advance.
-    (0xac, 0xbc),
-    // Nintendo DS.
-    (0x0c, 0x1e),
-];
+/// Where a cartridge header keeps the game code and mask-ROM revision
+/// (the DS layout; every registered game is a DS one). The CRC32 below
+/// is the real gate either way.
+const HEADER_LAYOUTS: &[(usize, usize)] = &[(0x0c, 0x1e)];
 
 /// Identify a dump by its header alone, for one [`detect`] turned down:
 /// the `code`/`revision` bytes name a registered game but the CRC32

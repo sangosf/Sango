@@ -61,8 +61,7 @@ impl Colors {
 mod size {
     pub const CELL: f32 = 24.0;
     pub const SEAM: f32 = 2.0;
-    pub const PAD_W_GBA: f32 = 160.0;
-    pub const PAD_W_DS: f32 = 176.0;
+    pub const PAD_W: f32 = 176.0;
     pub const SHOULDER_H: f32 = 15.0;
     pub const ROW_GAP: f32 = 8.0;
     pub const FACE_KEY: f32 = 32.0;
@@ -78,27 +77,22 @@ mod size {
 }
 
 /// One player's chip at 1×: its size.
-pub fn chip_size(ds: bool) -> (f32, f32) {
+pub fn chip_size() -> (f32, f32) {
     use size::*;
-    let pad_w = if ds { PAD_W_DS } else { PAD_W_GBA };
-    let face_h = if ds {
-        DIAMOND + 10.0 + PILL_H * 2.0 + 4.0
-    } else {
-        14.0 + FACE_KEY + 10.0 + PILL_H * 2.0 + 4.0
-    };
+    let face_h = DIAMOND + 10.0 + PILL_H * 2.0 + 4.0;
     let pad_h = SHOULDER_H + ROW_GAP + face_h;
     (
-        pad_w + CHIP_PAD_X * 2.0,
+        PAD_W + CHIP_PAD_X * 2.0,
         CHIP_PAD_Y * 2.0 + pad_h + CAPTION_GAP + CAPTION * 1.3,
     )
 }
 
 /// Draw one chip into `frame` at scale `k`.
-fn paint_chip(frame: &mut geometry::Frame<iced_tiny_skia::Renderer>, joy: u16, ds: bool, nick: &str, c: Colors, k: f32) {
+fn paint_chip(frame: &mut geometry::Frame<iced_tiny_skia::Renderer>, joy: u16, nick: &str, c: Colors, k: f32) {
     use size::*;
     let at = |x: f32, y: f32| Point::new(x * k, y * k);
     let sz = |w: f32, h: f32| Size::new(w * k, h * k);
-    let (cw, ch) = chip_size(ds);
+    let (cw, ch) = chip_size();
     let chip = Path::rounded_rectangle(at(0.5, 0.5), sz(cw - 1.0, ch - 1.0), (6.0 * k).into());
     frame.fill(&chip, c.chip);
     frame.stroke(&chip, Stroke::default().with_width(k).with_color(c.chip_border));
@@ -150,30 +144,28 @@ fn paint_chip(frame: &mut geometry::Frame<iced_tiny_skia::Renderer>, joy: u16, d
     let pill = |r: f32| -> iced::border::Radius { r.into() };
 
     let (x0, y0) = (CHIP_PAD_X, CHIP_PAD_Y);
-    let pad_w = if ds { PAD_W_DS } else { PAD_W_GBA };
+    let pad_w = PAD_W;
 
-    // Shoulders, and the mic between them on a DS.
+    // Shoulders, and the mic between them.
     key(frame, x0, y0, 56.0, SHOULDER_H, pill(999.0), keys::L, "L", 9.0, ui);
     key(frame, x0 + pad_w - 56.0, y0, 56.0, SHOULDER_H, pill(999.0), keys::R, "R", 9.0, ui);
-    if ds {
-        key(
-            frame,
-            x0 + (pad_w - 44.0) / 2.0,
-            y0,
-            44.0,
-            SHOULDER_H,
-            pill(999.0),
-            keys::MIC,
-            "BLOW",
-            9.0,
-            ui,
-        );
-    }
+    key(
+        frame,
+        x0 + (pad_w - 44.0) / 2.0,
+        y0,
+        44.0,
+        SHOULDER_H,
+        pill(999.0),
+        keys::MIC,
+        "BLOW",
+        9.0,
+        ui,
+    );
 
     // The face: D-pad left, buttons and Start/Select right, centered on
     // each other.
     let face_y = y0 + SHOULDER_H + ROW_GAP;
-    let cluster_h = if ds { DIAMOND } else { 14.0 + FACE_KEY };
+    let cluster_h = DIAMOND;
     let right_h = cluster_h + 10.0 + PILL_H * 2.0 + 4.0;
     let dpad_h = CELL * 3.0 + SEAM * 2.0;
     let dpad_y = face_y + (right_h - dpad_h) / 2.0;
@@ -206,21 +198,16 @@ fn paint_chip(frame: &mut geometry::Frame<iced_tiny_skia::Renderer>, joy: u16, d
     // The inert hub.
     key(frame, x0 + step, dpad_y + step, CELL, CELL, 3.0.into(), 0, "", 0.0, ui);
 
-    let right_w = if ds { DIAMOND } else { FACE_KEY * 2.0 + 6.0 };
+    let right_w = DIAMOND;
     let rx = x0 + pad_w - right_w;
     let face = |frame: &mut geometry::Frame<iced_tiny_skia::Renderer>, x: f32, y: f32, bit: u32, label: &str| {
         key(frame, x, y, FACE_KEY, FACE_KEY, pill(999.0), bit, label, 13.0, ui);
     };
-    if ds {
-        let mid = (DIAMOND - FACE_KEY) / 2.0;
-        face(frame, rx + mid, face_y, keys::X, "X");
-        face(frame, rx, face_y + mid, keys::Y, "Y");
-        face(frame, rx + DIAMOND - FACE_KEY, face_y + mid, keys::A, "A");
-        face(frame, rx + mid, face_y + DIAMOND - FACE_KEY, keys::B, "B");
-    } else {
-        face(frame, rx, face_y + 14.0, keys::B, "B");
-        face(frame, rx + FACE_KEY + 6.0, face_y, keys::A, "A");
-    }
+    let mid = (DIAMOND - FACE_KEY) / 2.0;
+    face(frame, rx + mid, face_y, keys::X, "X");
+    face(frame, rx, face_y + mid, keys::Y, "Y");
+    face(frame, rx + DIAMOND - FACE_KEY, face_y + mid, keys::A, "A");
+    face(frame, rx + mid, face_y + DIAMOND - FACE_KEY, keys::B, "B");
     let px = rx + (right_w - PILL_W) / 2.0;
     let py = face_y + cluster_h + 10.0;
     key(frame, px, py, PILL_W, PILL_H, pill(999.0), keys::START, "START", 8.0, ui);
@@ -239,10 +226,10 @@ fn paint_chip(frame: &mut geometry::Frame<iced_tiny_skia::Renderer>, joy: u16, d
 }
 
 /// One chip as an RGBA picture at scale `k`.
-fn rasterize_chip(joy: u16, ds: bool, nick: &str, c: Colors, k: f32) -> (u32, u32, Vec<u8>) {
-    let (cw, ch) = chip_size(ds);
+fn rasterize_chip(joy: u16, nick: &str, c: Colors, k: f32) -> (u32, u32, Vec<u8>) {
+    let (cw, ch) = chip_size();
     let (w, h) = ((cw * k).ceil().max(1.0) as u32, (ch * k).ceil().max(1.0) as u32);
-    rasterize(w, h, |frame| paint_chip(frame, joy, ds, nick, c, k))
+    rasterize(w, h, |frame| paint_chip(frame, joy, nick, c, k))
 }
 
 /// A `w` × `h` picture of what `paint` draws, premultiplied RGBA.
@@ -276,8 +263,8 @@ fn rasterize(w: u32, h: u32, paint: impl FnOnce(&mut geometry::Frame<iced_tiny_s
 /// One chip as straight (not premultiplied) RGBA at scale `k`, for
 /// showing as an image: the replay viewer draws its pads with the same
 /// code as the video.
-pub fn chip_rgba(joy: u16, ds: bool, nick: &str, c: Colors, k: f32) -> (u32, u32, Vec<u8>) {
-    let (w, h, mut px) = rasterize_chip(joy, ds, nick, c, k);
+pub fn chip_rgba(joy: u16, nick: &str, c: Colors, k: f32) -> (u32, u32, Vec<u8>) {
+    let (w, h, mut px) = rasterize_chip(joy, nick, c, k);
     for p in px.chunks_exact_mut(4) {
         let a = p[3] as u32;
         if a > 0 && a < 255 {
@@ -455,7 +442,6 @@ pub struct Seat {
 /// The input display as the renderer draws it over each frame.
 pub struct Overlay {
     pub seats: Vec<Seat>,
-    pub ds: bool,
     pub colors: Colors,
     /// Which screen index is the touch screen.
     pub touch_screen: Option<usize>,
@@ -468,8 +454,8 @@ pub struct Overlay {
 
 impl Overlay {
     /// A chip's size in the video, for laying them out.
-    pub fn chip_size(ds: bool, scale: f32) -> (f32, f32) {
-        let (w, h) = chip_size(ds);
+    pub fn chip_size(scale: f32) -> (f32, f32) {
+        let (w, h) = chip_size();
         (w * scale, h * scale)
     }
 }
@@ -495,7 +481,7 @@ impl crate::replay_render::Overlay for Overlay {
             let picture = self
                 .cache
                 .entry((slot, joy))
-                .or_insert_with(|| rasterize_chip(joy, self.ds, &seat.nickname, self.colors, seat.scale));
+                .or_insert_with(|| rasterize_chip(joy, &seat.nickname, self.colors, seat.scale));
             blend(frame, width, height, picture, seat.at.0.round() as i32, seat.at.1.round() as i32);
         }
         if let Some((at, picture)) = &self.pov {
@@ -519,8 +505,8 @@ mod tests {
         }
         let colors = Colors::of(&iced::Theme::Dark);
         let joy = (keys::A | keys::LEFT | keys::L) as u16;
-        let (w, h, px) = rasterize_chip(joy, true, "Player", colors, 2.0);
-        let (cw, ch) = chip_size(true);
+        let (w, h, px) = rasterize_chip(joy, "Player", colors, 2.0);
+        let (cw, ch) = chip_size();
         assert_eq!((w, h), ((cw * 2.0).ceil() as u32, (ch * 2.0).ceil() as u32));
         assert!(px.chunks_exact(4).any(|p| p[3] > 0));
         if let Ok(path) = std::env::var("INPUT_CHIP_PNG") {
