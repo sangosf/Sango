@@ -104,24 +104,16 @@ pub fn main() {
     }
 }
 
-/// Initial link code parsed from CLI args, stashed in a global
-/// so `App::new` (which iced calls with no arguments) can pick
-/// it up. Set once at startup; cleared after the first read so
-/// re-runs don't replay the same code.
-static INIT_LINK_CODE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-/// The spectate code of a `sango://spectate/<code>` link Sango was
-/// started with, for `App::new` the same way.
-static INIT_SPECTATE_CODE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-/// The link code of a `sango://play/<link code>` link Sango was started
-/// with: `App::new` fills it in and searches once the library is scanned.
-static INIT_PLAY_LINK: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+/// Sango's logo mark (512 px PNG): the window icon, the nav strip's
+/// logo and the About page's.
+pub(crate) const ICON_PNG: &[u8] = include_bytes!("icon.png");
 
-/// Decode `icon.png` into an iced `window::Icon`. Returns
+/// Decode [`ICON_PNG`] into an iced `window::Icon`. Returns
 /// `None` on any failure (image-crate decode error, dimension
 /// mismatch, etc.) — the OS just falls back to its default
 /// icon, no need to escalate.
 pub(crate) fn load_window_icon() -> Option<iced::window::Icon> {
-    let img = image::load_from_memory(include_bytes!("icon.png")).ok()?.into_rgba8();
+    let img = image::load_from_memory(ICON_PNG).ok()?.into_rgba8();
     let (w, h) = img.dimensions();
     iced::window::icon::from_rgba(img.into_raw(), w, h).ok()
 }
@@ -217,18 +209,16 @@ fn run_app() -> iced::Result {
     // it through). Bad args here would have failed in the
     // supervisor already, so unwrap is fine.
     let args = <Args as clap::Parser>::parse();
-    let init_link_code = args.command.map(|c| match c {
+    let link_code = args.command.map(|c| match c {
         Command::Join { link_code } => link_code,
     });
-    let _ = INIT_LINK_CODE.set(init_link_code);
     let link = args.link.as_deref().and_then(spectate_link::parse_link);
-    let (spectate, play) = match link {
+    let (spectate_code, play_link) = match link {
         Some(spectate_link::Link::Spectate(code)) => (Some(code), None),
         Some(spectate_link::Link::Play(code)) => (None, Some(code)),
         None => (None, None),
     };
-    let _ = INIT_SPECTATE_CODE.set(spectate);
-    let _ = INIT_PLAY_LINK.set(play);
+    let launch = app::LaunchArgs { link_code, spectate_code, play_link };
     // Answer sango:// links (per user, only if no working handler is
     // registered yet). Best effort: links just don't open Sango without it.
     spectate_link::register_handler();
@@ -385,7 +375,7 @@ fn run_app() -> iced::Result {
         // which is before iced boots the app.
         #[cfg(target_os = "macos")]
         platform::mac_quit::install();
-        App::new(main_window.clone())
+        App::new(main_window.clone(), launch.clone())
     };
     // A daemon, not an application: the game can have windows of its
     // own (see `app::game_window`). The main window is opened by

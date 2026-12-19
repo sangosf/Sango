@@ -8,7 +8,7 @@
 use crate::library::Catalog;
 use crate::platform::audio;
 use crate::ui::anim;
-use crate::{config, discord, i18n, netplay, selection, session, tabs, updater, INIT_LINK_CODE, INIT_PLAY_LINK, INIT_SPECTATE_CODE};
+use crate::{config, discord, i18n, netplay, selection, session, tabs, updater};
 use i18n::t;
 use tabs::patches::PatchesState;
 use tabs::replays::ReplaysState;
@@ -230,8 +230,21 @@ impl LibraryScan {
     }
 }
 
+/// What Sango was started with from the command line, for [`App::new`].
+#[derive(Clone, Debug, Default)]
+pub struct LaunchArgs {
+    /// `Join <link code>` (or a Discord join routed the same way):
+    /// filled in on the Play tab.
+    pub link_code: Option<String>,
+    /// A `sango://spectate/<code>` link: the Spectate tab opens with it.
+    pub spectate_code: Option<String>,
+    /// A `sango://play/<link code>` link: filled in, and searched with
+    /// once the library is scanned.
+    pub play_link: Option<String>,
+}
+
 impl App {
-    pub fn new(main_window: iced::window::Settings) -> (Self, iced::Task<Message>) {
+    pub fn new(main_window: iced::window::Settings, launch: LaunchArgs) -> (Self, iced::Task<Message>) {
         let (main_window, open_main) = iced::window::open(main_window);
         let mut config = config::Config::load_or_create();
         let picked_firmware_color = config.pick_default_firmware_color();
@@ -290,20 +303,18 @@ impl App {
         // A clicked sango://spectate/<code> link: open the Spectate tab
         // with it filled in.
         let mut spectate = tabs::spectate::State::default();
-        let init_spectate_code = INIT_SPECTATE_CODE.get().and_then(|c| c.clone());
+        let LaunchArgs { link_code: init_link_code, spectate_code: init_spectate_code, play_link: init_play_link } = launch;
         if let Some(code) = &init_spectate_code {
             spectate.open_link(code);
         }
         // CLI `Join <code>` (or Discord deep-link routed through
         // the same channel) lands here — prefill the link code so
         // the user can hit Fight straight away.
-        let init_link_code = INIT_LINK_CODE.get().and_then(|c| c.clone());
         if let Some(code) = &init_link_code {
             play.adopt_link_code(code.clone());
         }
         // A clicked sango://play/<link code> link: filled in the same way,
         // and searched with once the library is scanned.
-        let init_play_link = INIT_PLAY_LINK.get().and_then(|c| c.clone());
         if let Some(code) = &init_play_link {
             play.adopt_link_code(code.clone());
         }
