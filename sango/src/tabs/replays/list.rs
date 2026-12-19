@@ -34,7 +34,103 @@ impl DateFilter {
     }
 }
 
+/// The text of one list row that only its replay, its stats, the
+/// language and the time zone decide. Formatting it means chrono's
+/// local-time lookup and several Fluent lookups, and the tab is drawn
+/// again after every message (an export's progress, an animation
+/// tick), so it is built once per replay instead of once per draw.
+pub(super) struct RowText {
+    /// First line: the timestamp in local time.
+    ts: String,
+    /// Second line: "game @ code · nicknames".
+    caption: String,
+    /// The match-type name the stats line leads with.
+    type_name: String,
+    /// The stats line, with the stats it was built from: rebuilt when
+    /// the replay's stats differ from those.
+    stats_line: Option<(StatsKey, String)>,
+    /// Everything the search matches against, built the first time a
+    /// search needs it (see [`search_haystack`]).
+    haystack: Option<String>,
+}
+
+/// The parts of [`replays::ReplayStats`] the stats line shows.
+type StatsKey = (u32, Option<u32>, bool);
+
+fn stats_key(s: &replays::ReplayStats) -> StatsKey {
+    (s.tick_count, s.round_count, s.is_complete)
+}
+
+/// What every row's text depends on besides its own replay: the scan
+/// it came from (a rescan may have re-read a changed file), the
+/// language, the replays folder (the search haystack holds paths
+/// relative to it) and the time zone.
+#[derive(PartialEq)]
+struct RowTextsKey {
+    generation: u64,
+    lang: LanguageIdentifier,
+    replays_path: std::path::PathBuf,
+    zone: super::format::ZoneStamp,
+}
+
+/// [`RowText`] per replay path, all dropped when the [`RowTextsKey`]
+/// changes.
+#[derive(Default)]
+pub(super) struct RowTexts {
+    key: Option<RowTextsKey>,
+    rows: std::collections::HashMap<std::path::PathBuf, RowText>,
+}
+
 impl ReplaysState {
+    /// Drop the cached row text when anything all rows depend on has
+    /// changed since it was built. Called by `view` before the rows are
+    /// read; `generation` is the replays scanner's, taken before its items.
+    pub(super) fn refresh_row_texts(&self, lang: &LanguageIdentifier, replays_path: &std::path::Path, generation: u64) {
+        let key = RowTextsKey {
+            generation,
+            lang: lang.clone(),
+            replays_path: replays_path.to_path_buf(),
+            zone: super::format::zone_stamp(),
+        };
+        let mut texts = self.row_texts.borrow_mut();
+        if texts.key.as_ref() != Some(&key) {
+            texts.rows.clear();
+            texts.key = Some(key);
+        }
+    }
+
+    /// Run `f` on `r`'s cached row text, building it first if needed.
+    fn with_row_text<T>(
+        &self,
+        lang: &LanguageIdentifier,
+        r: &replays::ScannedReplay,
+        f: impl FnOnce(&mut RowText) -> T,
+    ) -> T {
+        let mut texts = self.row_texts.borrow_mut();
+        let row = texts.rows.entry(r.path.clone()).or_insert_with(|| {
+            let (ts, caption) = Self::replay_caption(lang, r);
+            let md = &r.metadata;
+            let family = r
+                .local_side()
+                .and_then(|s| s.game_info.as_ref())
+                .map(|g| g.rom_family.as_str())
+                .unwrap_or_default();
+            RowText {
+                ts,
+                caption,
+                type_name: crate::library::game::match_type_name(
+                    lang,
+                    family,
+                    md.match_type as u8,
+                    md.match_subtype as u8,
+                ),
+                stats_line: None,
+                haystack: None,
+            }
+        });
+        f(row)
+    }
+
     /// The playback queue, its own pane under the replay list — `None` when
     /// nothing is queued, so the tab looks exactly as it did for anyone who
     /// never uses it. A header (count + Play + Clear) over one row per
@@ -100,7 +196,7 @@ impl ReplaysState {
             // just failing when its turn comes.
             let scanned = replays.iter().find(|r| &r.path == path);
             let (line, caption) = match scanned {
-                Some(r) => Self::replay_caption(lang, r),
+                Some(r) => self.with_row_text(lang, r, |t| (t.ts.clone(), t.caption.clone())),
                 None => (
                     path.file_name()
                         .map(|n| n.to_string_lossy().into_owned())
@@ -269,11 +365,13 @@ impl ReplaysState {
     /// haystack — see [`search_haystack`]. Completeness only drops a
     /// row once its stats have actually loaded — unloaded entries
     /// pass through so a freshly-scanned replay isn't hidden during
-    /// the lazy stats-worker window.
+    /// the lazy stats-worker window. `query` is the search box's text,
+    /// trimmed and lowercased once for the whole list.
     pub(super) fn matches_filters(
         &self,
         lang: &LanguageIdentifier,
         replays_path: &std::path::Path,
+        query: &str,
         r: &replays::ScannedReplay,
     ) -> bool {
         let g_ok = self
@@ -287,13 +385,13 @@ impl ReplaysState {
             })
             .unwrap_or(true);
         let d_ok = self.date_filter.matches(r.metadata.ts);
-        let query = self.search.trim().to_lowercase();
-        let s_ok = query.is_empty() || {
-            // Haystack is only built for a non-empty query, so the
-            // idle (no-search) view pays nothing per row.
-            let hay = search_haystack(lang, replays_path, r);
-            query.split_whitespace().all(|term| hay.contains(term))
-        };
+        let s_ok = query.is_empty()
+            || self.with_row_text(lang, r, |t| {
+                // Haystack is only built for a non-empty query, so the
+                // idle (no-search) view pays nothing for it.
+                let hay = t.haystack.get_or_insert_with(|| search_haystack(lang, replays_path, r));
+                query.split_whitespace().all(|term| hay.contains(term))
+            });
         let c_ok = self.show_incomplete || self.stats.get(&r.path).map(|s| s.is_complete).unwrap_or(false);
         g_ok && d_ok && s_ok && c_ok
     }
@@ -326,6 +424,34 @@ impl ReplaysState {
         )
     }
 
+    /// A list row's text lines from its cached [`RowText`]: the timestamp,
+    /// the caption, and the stats line once the replay's stats are in
+    /// (rebuilt only when those stats change).
+    fn row_lines(&self, lang: &LanguageIdentifier, r: &replays::ScannedReplay) -> (String, String, Option<String>) {
+        let stats = self.stats.get(&r.path);
+        self.with_row_text(lang, r, |t| {
+            let stats_line = stats.map(|s| {
+                let key = stats_key(s);
+                match &t.stats_line {
+                    Some((built, line)) if *built == key => line.clone(),
+                    _ => {
+                        // The match-type name (e.g. "Triple") leads.
+                        let mut parts = vec![t.type_name.clone()];
+                        parts.extend(s.round_count.map(|n| t!(lang, "replays-round-count", count = n as i64)));
+                        parts.push(crate::session::format_tick(s.tick_count));
+                        if !s.is_complete {
+                            parts.push(t!(lang, "replays-incomplete"));
+                        }
+                        let line = parts.join(" · ");
+                        t.stats_line = Some((key, line.clone()));
+                        line
+                    }
+                }
+            });
+            (t.ts.clone(), t.caption.clone(), stats_line)
+        })
+    }
+
     /// One row of the replay list: timestamp + status glyph, the
     /// "game @ code · nicknames" line, an optional stats line once the
     /// lazy stats worker gets here, and a bottom progress strip while
@@ -336,10 +462,6 @@ impl ReplaysState {
         r: &replays::ScannedReplay,
         idx: usize,
     ) -> Element<'a, Message> {
-        let md = &r.metadata;
-        let (ts_str, caption) = Self::replay_caption(lang, r);
-        let local_gi = r.local_side().and_then(|s| s.game_info.as_ref());
-
         let selected = self.selected.as_ref() == Some(&r.path);
         // Right-edge status glyph: a clapperboard while a render
         // is in flight, a green check on success, a red X on
@@ -399,10 +521,6 @@ impl ReplaysState {
         } else {
             Space::new().height(Length::Fixed(4.0)).into()
         };
-        // Match-type name (e.g. "Triple") for the stats line.
-        let family = local_gi.map(|g| g.rom_family.clone()).unwrap_or_default();
-        let type_name =
-            crate::library::game::match_type_name(lang, &family, md.match_type as u8, md.match_subtype as u8);
         // Stats line: "Triple (2 rounds) · 0:42" once the lazy
         // stats worker gets here, with " · incomplete" tacked on
         // when the recorded stream didn't reach END_OF_REPLAY.
@@ -411,16 +529,8 @@ impl ReplaysState {
         // dedicated stats-line template just to glue them.
         // The round count is only there for a replay whose telemetry
         // analysis is cached — nothing else counts rounds.
+        let (ts_str, caption, stats_line) = self.row_lines(lang, r);
         let stats = self.stats.get(&r.path);
-        let stats_line = stats.map(|s| {
-            let mut parts = vec![type_name.clone()];
-            parts.extend(s.round_count.map(|n| t!(lang, "replays-round-count", count = n as i64)));
-            parts.push(crate::session::format_tick(s.tick_count));
-            if !s.is_complete {
-                parts.push(t!(lang, "replays-incomplete"));
-            }
-            parts.join(" · ")
-        });
         let is_complete = stats.map(|s| s.is_complete).unwrap_or(true);
         // Two static caption lines, optionally a third with
         // duration / rounds / incomplete (only when stats
@@ -505,4 +615,82 @@ pub(super) fn search_haystack(
         .unwrap_or_default();
     parts.push(format!("{parent}{filename}"));
     parts.join("\n").to_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn replay(path: &str, ts: u64) -> replays::ScannedReplay {
+        let mut metadata = sango_replay::Metadata::default();
+        metadata.ts = ts;
+        replays::ScannedReplay {
+            path: std::path::PathBuf::from(path),
+            local_player_index: 0,
+            metadata,
+            len: 0,
+            modified: None,
+        }
+    }
+
+    #[test]
+    fn zone_stamp_holds_while_the_zone_does() {
+        assert!(super::super::format::zone_stamp() == super::super::format::zone_stamp());
+    }
+
+    /// The cached lines read exactly like freshly built ones, the stats
+    /// line follows the stats, and a new scan or language rebuilds.
+    #[test]
+    fn row_text_matches_a_fresh_build() {
+        let lang: LanguageIdentifier = "en-US".parse().unwrap();
+        let root = std::path::Path::new("replays");
+        let mut state = ReplaysState::default();
+        let r = replay("replays/a.sangoreplay", 1_700_000_000_000);
+        state.refresh_row_texts(&lang, root, 1);
+
+        let (ts, caption, line) = state.row_lines(&lang, &r);
+        assert_eq!((ts, caption), ReplaysState::replay_caption(&lang, &r));
+        assert_eq!(line, None);
+
+        state.stats.insert(
+            r.path.clone(),
+            replays::ReplayStats {
+                tick_count: 60 * 42,
+                round_count: None,
+                is_complete: true,
+            },
+        );
+        let complete = state.row_lines(&lang, &r).2.unwrap();
+        assert!(complete.ends_with("0:42"), "{complete}");
+        state.stats.get_mut(&r.path).unwrap().is_complete = false;
+        let incomplete = state.row_lines(&lang, &r).2.unwrap();
+        assert_eq!(incomplete, format!("{complete} · {}", t!(&lang, "replays-incomplete")));
+
+        // Same key: the row stays; a new scan drops it.
+        state.refresh_row_texts(&lang, root, 1);
+        assert_eq!(state.row_texts.borrow().rows.len(), 1);
+        state.refresh_row_texts(&lang, root, 2);
+        assert!(state.row_texts.borrow().rows.is_empty());
+        let ja: LanguageIdentifier = "ja-JP".parse().unwrap();
+        state.row_lines(&lang, &r);
+        state.refresh_row_texts(&ja, root, 2);
+        assert!(state.row_texts.borrow().rows.is_empty());
+    }
+
+    /// The search sees the same haystack as before it was cached.
+    #[test]
+    fn search_uses_the_cached_haystack() {
+        let lang: LanguageIdentifier = "en-US".parse().unwrap();
+        let root = std::path::Path::new("replays");
+        let state = ReplaysState {
+            show_incomplete: true,
+            ..Default::default()
+        };
+        let r = replay("replays/sub/match.sangoreplay", 1_700_000_000_000);
+        state.refresh_row_texts(&lang, root, 1);
+        assert!(state.matches_filters(&lang, root, "sub/match", &r));
+        assert!(!state.matches_filters(&lang, root, "nothing-like-it", &r));
+        let cached = state.row_texts.borrow().rows[&r.path].haystack.clone();
+        assert_eq!(cached, Some(search_haystack(&lang, root, &r)));
+    }
 }

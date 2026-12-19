@@ -224,6 +224,10 @@ pub struct ReplaysState {
     /// Entrance restarted when a different replay is selected —
     /// the detail panel slides in from the right.
     pub detail_enter: crate::ui::anim::Enter,
+    /// Each list row's text, built once per replay and kept until the
+    /// scan, the language or the time zone changes — see
+    /// [`list::RowTexts`]. Filled from `view`, hence the cell.
+    row_texts: std::cell::RefCell<list::RowTexts>,
 }
 
 /// A replay's match stats, cooked for drawing (see
@@ -735,6 +739,9 @@ impl ReplaysState {
         // starts.
         let export_blocked = export::netplay_blocks_export(netplay_phase, false);
         let replays_path = config.replays_path();
+        // Read before the items, so cached row text is never tagged
+        // with a newer scan than the one it was built from.
+        let generation = scanners.replays.generation();
         let replays = scanners.replays.read();
 
         // The selected replay's Export page takes the tab's whole area,
@@ -751,9 +758,11 @@ impl ReplaysState {
         let top = self.filter_strip(lang, &replays);
 
         // Left list — AND of game + search + completeness filters.
+        self.refresh_row_texts(lang, &replays_path, generation);
+        let query = self.search.trim().to_lowercase();
         let filtered: Vec<&replays::ScannedReplay> = replays
             .iter()
-            .filter(|r| self.matches_filters(lang, &replays_path, r))
+            .filter(|r| self.matches_filters(lang, &replays_path, &query, r))
             .collect();
         let mut list = column![].spacing(2).padding([8, 0]);
         for (idx, r) in filtered.iter().enumerate() {
