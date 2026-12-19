@@ -890,8 +890,9 @@ impl SkipCustomScreen {
     pub const MAX_SECONDS: f32 = 30.0;
 
     /// How long the OK sound is kept after the shown player presses OK
-    /// ("Wait for "OK" sound"), in ticks: the sound effect's length.
-    pub const OK_SOUND_TICKS: u32 = 45;
+    /// ("Wait for "OK" sound"), in ticks: the sound effect's length, and
+    /// the frame it starts after the press.
+    pub const OK_SOUND_TICKS: u32 = 48;
 
     /// The spans to cut out of a recording whose Custom Screens stood
     /// open over `custom` (`[start, end)` ticks) and whose rounds start
@@ -985,18 +986,17 @@ pub enum ViewerGap {
 }
 
 impl ReplayExportLayout {
-    /// Takes the replay viewer's screen setup (Settings → Graphics):
-    /// the opponent view, and the screen settings it draws with that
-    /// view (the "Replays, both consoles" ones with both consoles one
-    /// beside or over the other, else the one-console "Replays" ones,
-    /// whose picture-in-picture place comes along). The video size
-    /// stays the export's own. `viewer_area` is the viewer's game area
+    /// Takes the replay viewer's screen settings (Settings → Graphics)
+    /// for the opponent view `view` (the export's own, or the viewer's
+    /// for its defaults): the "Replays, both consoles" ones with both
+    /// consoles one beside or over the other, else the one-console
+    /// "Replays" ones, whose picture-in-picture place comes along. The
+    /// video takes `view`; its size stays its own. `viewer_area` is the viewer's game area
     /// (as the screen editor measures it), which the picture-in-
     /// picture's size is measured against. Returns what couldn't be
     /// carried over.
-    pub fn match_viewer(&mut self, config: &Config, viewer_area: (f32, f32)) -> Vec<ViewerGap> {
+    pub fn match_viewer(&mut self, config: &Config, viewer_area: (f32, f32), view: OpponentView) -> Vec<ViewerGap> {
         let mut gaps = Vec::new();
-        let view = config.opponent_view;
         let one = DsLayoutKey::one(DsLayoutContext::Replays);
         let key = DsLayoutKey::new(
             DsLayoutContext::Replays,
@@ -2418,7 +2418,7 @@ mod tests {
             size: Some((1280, 720)),
             ..Default::default()
         };
-        assert_eq!(l.match_viewer(&c, (1920.0, 1000.0)), vec![]);
+        assert_eq!(l.match_viewer(&c, (1920.0, 1000.0), c.opponent_view), vec![]);
         assert_eq!(l.size, Some((1280, 720)));
         assert_eq!(l.opponent, OpponentView::PictureInPicture);
         assert_eq!(l.display, d);
@@ -2454,7 +2454,7 @@ mod tests {
         c.set_display(both, d2);
         let mut l = ReplayExportLayout::default();
         // No four-screen places: the split panes' one-console places.
-        assert_eq!(l.match_viewer(&c, (1920.0, 1000.0)), vec![ViewerGap::Effect]);
+        assert_eq!(l.match_viewer(&c, (1920.0, 1000.0), c.opponent_view), vec![ViewerGap::Effect]);
         assert_eq!(l.opponent, OpponentView::StackVertically);
         assert_eq!(l.display.sizing, ds_layout::Sizing::EmphasizeBottom);
         assert_eq!(l.display.placement(one, 0), d1.placement(one, 0));
@@ -2462,8 +2462,37 @@ mod tests {
         d2.set_placements(both, Some(&[place(0.0), place(1.0)]));
         c.set_display(both, d2);
         c.video_filter.clear();
-        assert_eq!(l.match_viewer(&c, (1920.0, 1000.0)), vec![ViewerGap::FourScreens]);
+        assert_eq!(l.match_viewer(&c, (1920.0, 1000.0), c.opponent_view), vec![ViewerGap::FourScreens]);
         assert_eq!(l.display.placement(one, 0), d1.placement(one, 0));
+    }
+
+    /// The export's own opponent view picks which of the viewer's
+    /// settings come over, and stays.
+    #[test]
+    fn matching_the_viewer_keeps_the_exports_opponent_view() {
+        let mut c = Config::default();
+        c.opponent_view = OpponentView::Off;
+        let one = DsLayoutKey::one(DsLayoutContext::Replays);
+        let both = DsLayoutKey::both(DsLayoutContext::Replays);
+        let mut d1 = c.display(one);
+        d1.layout = ds_layout::LayoutType::Vertical;
+        c.set_display(one, d1);
+        let mut d2 = c.display(both);
+        d2.layout = ds_layout::LayoutType::Horizontal;
+        d2.gap = 24;
+        c.set_display(both, d2);
+        let mut l = ReplayExportLayout {
+            opponent: OpponentView::StackVertically,
+            ..Default::default()
+        };
+        l.match_viewer(&c, (1920.0, 1000.0), l.opponent);
+        assert_eq!(l.opponent, OpponentView::StackVertically);
+        assert_eq!(l.display.layout, ds_layout::LayoutType::Horizontal);
+        assert_eq!(l.display.gap, 24);
+        l.opponent = OpponentView::Off;
+        l.match_viewer(&c, (1920.0, 1000.0), l.opponent);
+        assert_eq!(l.opponent, OpponentView::Off);
+        assert_eq!(l.display.layout, ds_layout::LayoutType::Vertical);
     }
 
     /// The encoder choices are remembered; a config from before them,

@@ -486,6 +486,55 @@ pub struct Request<'a> {
     pub ok_hold: Option<u32>,
 }
 
+/// What a render knows of one Custom Screen's shown player's OK.
+#[derive(Clone, Copy, Debug, Default)]
+struct OkSeen {
+    /// Seen still choosing: a done seen after it is the OK itself.
+    choosing: bool,
+    /// The tick of the OK (its sound asked for on it); one before the
+    /// render first looked, for a clip that starts after it.
+    at: Option<u32>,
+}
+
+impl OkSeen {
+    /// What is known after a tick on which the shown player is `done`
+    /// (or not), keeping `hold` ticks of the OK.
+    fn next(self, done: bool, tick: u32, hold: u32) -> Self {
+        match (self.at, done) {
+            (Some(_), _) => self,
+            (None, false) => Self { choosing: true, ..self },
+            (None, true) if self.choosing => Self { at: Some(tick), ..self },
+            (None, true) => Self {
+                at: Some(tick.saturating_sub(hold.saturating_add(1))),
+                ..self
+            },
+        }
+    }
+}
+
+impl Cut {
+    /// Whether `tick` (inside this Custom Screen) is left out, with what
+    /// is known of the shown player's OK and the OK's `hold`, if kept.
+    fn cuts(self, tick: u32, seen: OkSeen, hold: Option<u32>) -> bool {
+        if tick < self.from || tick >= self.to {
+            return false;
+        }
+        match (hold, seen.at) {
+            (None, _) => true,
+            // Still choosing: cut until the OK.
+            (Some(_), None) => true,
+            (Some(hold), Some(ok)) => {
+                let back = ok.saturating_add(hold);
+                tick < ok || (tick >= back && self.to.saturating_sub(back.max(self.from)) >= MIN_TAIL_CUT)
+            }
+        }
+    }
+}
+
+/// The shortest cut worth making after a kept OK: a few frames left
+/// out jump for nothing (0.25 s).
+const MIN_TAIL_CUT: u32 = 15;
+
 /// One Custom Screen's cut: `[from, to)`, the Custom Screen having
 /// opened at `open` (from when the shown player's OK counts).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -768,12 +817,13 @@ pub struct Render<W: Writer> {
     custom_screen_speedup: bool,
     fast: Fast,
     frame_size: (u32, u32),
-    /// [`Request::cuts`], sorted, each with the tick its shown player
-    /// pressed OK on (with [`Request::ok_hold`]), and whether the last
-    /// tick was in one.
-    cuts: Vec<(Cut, Option<u32>)>,
+    /// [`Request::cuts`], sorted, each with what is known of its shown
+    /// player's OK (with [`Request::ok_hold`]), and whether the last
+    /// tick was in one or faded out into one.
+    cuts: Vec<(Cut, OkSeen)>,
     ok_hold: Option<u32>,
     in_cut: bool,
+    faded_out: bool,
 
     scratch: Vec<i16>,
     samples: Vec<i16>,
@@ -827,7 +877,7 @@ impl<W: Writer> Render<W> {
             ok_hold,
         } = request;
         cuts.sort_unstable();
-        let cuts = cuts.into_iter().map(|c| (c, None)).collect();
+        let cuts = cuts.into_iter().map(|c| (c, OkSeen::default())).collect();
         canceller.check()?;
         let local_player = config.local_player;
         if local_player >= 2 {
@@ -866,7 +916,8 @@ impl<W: Writer> Render<W> {
         // when one is open.
         let set = backend.open_replay(config)?;
         canceller.check()?;
-        let booted = boot_cancellable(&set, land_on, custom_screen_speedup, canceller);
+        // "Wait for "OK" sound" reads each player's OK the same way.
+        let booted = boot_cancellable(&set, land_on, custom_screen_speedup || ok_hold.is_some(), canceller);
         // A cancel during the walk fails the boot; say it as a cancel.
         canceller.check()?;
         let mut playback = booted?;
@@ -1020,6 +1071,7 @@ impl<W: Writer> Render<W> {
             cuts,
             ok_hold,
             in_cut: false,
+            faded_out: false,
             fast: Fast {
                 active: false,
                 skip: false,
@@ -1142,7 +1194,9 @@ impl<W: Writer> Render<W> {
             self.note_ok(tick);
         }
         let cut = should_write && self.cut_at(tick);
-        let fade_in = std::mem::replace(&mut self.in_cut, cut) && !cut;
+        // In after a cut, or after a tick faded out for a cut that turned
+        // out not to come (the OK seen on the tick it would have begun).
+        let fade_in = (std::mem::replace(&mut self.in_cut, cut) || self.faded_out) && !cut;
         let should_write = should_write && !cut;
         if should_write && !self.prev_should_write {
             for converter in &mut self.audio_converters {
@@ -1166,9 +1220,13 @@ impl<W: Writer> Render<W> {
         // The tick before a cut ends any sped-up stretch, so its faded
         // sound is written as it is rather than held back in one.
         let fade_out = should_write && self.cut_at(tick.saturating_add(1));
+        self.faded_out = fade_out;
+        // The kept OK plays at its own speed: sped up, the stretch would
+        // squeeze its sound and lose its ends to the stretcher.
         let fast = self.custom_screen_speedup
             && should_write
             && !fade_out
+            && !self.in_ok_hold(tick)
             && self.playback.either_player_in_custom_screen();
         if fast != self.fast.active {
             self.fast.reset();
@@ -1369,29 +1427,33 @@ impl<W: Writer> Render<W> {
         self.cuts.get(i).is_some_and(|(c, _)| c.open <= tick).then_some(i)
     }
 
-    /// With "Wait for "OK" sound": the tick the shown player is first
-    /// seen done with the Custom Screen `tick` falls in.
+    /// With "Wait for "OK" sound": the tick the shown player presses OK
+    /// on the Custom Screen `tick` falls in. Done is a state that lasts
+    /// until the screen closes, so only a done after a seen choosing is
+    /// the OK; one already done when first looked at (a clip starting
+    /// after it) is taken as long past.
     fn note_ok(&mut self, tick: u32) {
         let Some(i) = self.cut_of(tick) else { return };
-        if self.cuts[i].1.is_none() && self.playback.players_done_with_custom_screen()[self.first_seat] {
-            self.cuts[i].1 = Some(tick);
+        if self.cuts[i].1.at.is_some() {
+            return;
         }
+        let done = self.playback.players_done_with_custom_screen()[self.first_seat];
+        self.cuts[i].1 = self.cuts[i].1.next(done, tick, self.ok_hold.unwrap_or(0));
+    }
+
+    /// Whether `tick` is in the kept stretch of a shown player's OK.
+    fn in_ok_hold(&self, tick: u32) -> bool {
+        let (Some(hold), Some(i)) = (self.ok_hold, self.cut_of(tick)) else { return false };
+        self.cuts[i].1.at.is_some_and(|ok| ok <= tick && tick < ok.saturating_add(hold))
     }
 
     /// Whether `tick` is cut: inside a cut, and with "Wait for "OK"
-    /// sound" not from the shown player's OK through its sound.
+    /// sound" not from the shown player's OK through its sound, nor in
+    /// a cut after it too short to be worth one.
     fn cut_at(&self, tick: u32) -> bool {
         let Some(i) = self.cut_of(tick) else { return false };
-        let (c, ok) = self.cuts[i];
-        if tick < c.from {
-            return false;
-        }
-        match (self.ok_hold, ok) {
-            (None, _) => true,
-            // Still choosing: cut until the OK.
-            (Some(_), None) => true,
-            (Some(hold), Some(ok)) => tick < ok || tick >= ok.saturating_add(hold),
-        }
+        let (c, seen) = self.cuts[i];
+        c.cuts(tick, seen, self.ok_hold)
     }
 
     fn close_chapter(&mut self, (round, start): (usize, u64)) {
@@ -1575,6 +1637,33 @@ mod tests {
 
     /// A cut's edges fade the sound to silence and back, along the
     /// tick, so it doesn't click.
+    /// Waiting for the OK: cut to the shown player's OK, keep its sound,
+    /// cut again to the lead before the turn; a cut left too short to
+    /// be worth one is kept; an OK from before the render looked counts
+    /// as long past.
+    #[test]
+    fn a_cut_waits_for_the_shown_players_ok() {
+        let c = Cut { open: 100, from: 160, to: 1000 };
+        let hold = Some(48);
+        let mut seen = OkSeen::default();
+        for t in 100..400 {
+            seen = seen.next(t >= 400, t, 48);
+        }
+        assert!(!c.cuts(150, seen, hold) && c.cuts(160, seen, hold) && c.cuts(399, seen, hold));
+        seen = seen.next(true, 400, 48);
+        assert_eq!(seen.at, Some(400));
+        assert!(!c.cuts(400, seen, hold) && !c.cuts(447, seen, hold));
+        assert!(c.cuts(448, seen, hold) && c.cuts(999, seen, hold) && !c.cuts(1000, seen, hold));
+        // The other player close behind: the few ticks left are kept.
+        let short = Cut { to: 455, ..c };
+        assert!(!c.cuts(447, seen, hold) && !short.cuts(450, seen, hold));
+        // Already done when first looked at: nothing kept for it.
+        let late = OkSeen::default().next(true, 500, 48);
+        assert!(c.cuts(500, late, hold) && c.cuts(600, late, hold));
+        // Without the wait, the whole span goes.
+        assert!(c.cuts(447, seen, None));
+    }
+
     #[test]
     fn a_cut_fades_its_edges() {
         let mut out = vec![1000i16; 8];

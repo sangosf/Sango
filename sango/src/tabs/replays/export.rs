@@ -360,7 +360,9 @@ impl ReplaysState {
                 let (area, _) =
                     crate::ui::layout_editor::area_for(one, config.display(one), OpponentView::PictureInPicture);
                 let s = &mut self.export_settings;
-                self.export_viewer_gaps = s.layout.match_viewer(config, area);
+                // The viewer's settings for the export's own opponent view.
+                let view = s.layout.opponent;
+                self.export_viewer_gaps = s.layout.match_viewer(config, area, view);
                 // The overlays where the viewer has them too.
                 s.pads = config.replay_input_pads;
                 s.pov_place = config.replay_pov_place;
@@ -406,13 +408,24 @@ impl ReplaysState {
                 let mut s = ExportSettings::default();
                 s.advanced = advanced;
                 s.layout.size = Some(default_size());
+                // The screens and overlays as the replay viewer has
+                // them, its opponent view included.
+                use crate::config::{DsLayoutContext, DsLayoutKey, OpponentView};
+                let one = DsLayoutKey::one(DsLayoutContext::Replays);
+                let (area, _) =
+                    crate::ui::layout_editor::area_for(one, config.display(one), OpponentView::PictureInPicture);
+                let gaps = s.layout.match_viewer(config, area, config.opponent_view);
+                s.pads = config.replay_input_pads;
+                s.pov_place = config.replay_pov_place;
                 self.export_settings = s;
                 self.export_custom_size = (!VIDEO_SIZES.contains(&default_size())).then(|| {
                     let (w, h) = default_size();
                     (w.to_string(), h.to_string())
                 });
                 self.export_skip_fields = None;
-                self.export_viewer_gaps.clear();
+                // What the viewer's settings couldn't carry over, said as
+                // Match the replay viewer says it.
+                self.export_viewer_gaps = gaps;
                 Some(Effect::PersistExportAll(s))
             }
             ExportMessage::SetOverlayPlace(slot, place) => {
