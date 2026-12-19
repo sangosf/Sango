@@ -305,6 +305,7 @@ mod tests {
             }
             Served(served)
         };
+        let _turn = crate::mods::SCAN_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let storage = Memory::default();
         let mut config = Config::with_data_path("/data".into());
         config.main_mod_list = MAIN.into();

@@ -312,6 +312,7 @@ mod tests {
             eprintln!("SANGO_TEST_ROMS / SANGO_TEST_EDITED not set, skipping");
             return;
         };
+        let _turn = crate::mods::SCAN_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let rj_jp = crate::game::find_by_rom_info(b"CRRJ", 1).unwrap();
         let clean = std::fs::read(Path::new(&dir).join("rj_jp.nds")).unwrap();
         let storage = crate::test_support::Memory::default();

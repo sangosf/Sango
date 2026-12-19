@@ -23,7 +23,7 @@
 
 use crate::config::Config;
 use crate::rom::{GameRef, Scanner};
-use crate::storage::{Listing, Storage};
+use crate::storage::{Entry as FileEntry, Listing, Storage};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use sango_mods::index::{Entry, Index};
@@ -203,11 +203,117 @@ fn replaced_package(
     Some((package, fresh))
 }
 
+/// The settings that pick which files a [`scan`] reads.
+#[derive(PartialEq)]
+struct ScanSettings {
+    remotes: Vec<Remote>,
+    source: Source,
+    mods_path: PathBuf,
+    bundled: Option<PathBuf>,
+}
+
+/// Everything the catalog a [`scan`] leaves depends on: the settings,
+/// every package file in the listing (by path, size and time), and
+/// every other file it read or looked for. A scan with the same key
+/// reads the same bytes. Files it doesn't read (`list.json`, ETags,
+/// pins) are left out, so fetching a list doesn't make the next scan
+/// read everything again.
+struct ScanKey {
+    settings: ScanSettings,
+    packages: Vec<FileEntry>,
+    looked: Vec<(PathBuf, Option<FileEntry>)>,
+}
+
+/// The package files in a listing: the ones a scan may read as loose
+/// packages.
+fn package_files(listing: &Listing) -> Vec<FileEntry> {
+    listing
+        .entries()
+        .iter()
+        .filter(|e| e.path.extension().is_some_and(|x| x == sango_mods::package::EXTENSION))
+        .cloned()
+        .collect()
+}
+
+/// The last [`scan`]'s key and problems, when the next scan with the
+/// same key may be skipped (see [`Reads`]). Set together with
+/// [`CATALOG`], under its lock.
+static LAST_SCAN: std::sync::Mutex<Option<(ScanKey, Vec<String>)>> = std::sync::Mutex::new(None);
+
+/// The catalog is process-wide: tests that scan take turns.
+#[cfg(test)]
+pub(crate) static SCAN_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// What a [`scan`] looked at, for whether the next one may be skipped.
+/// It may when every file it read or looked for is in the listing with
+/// a time, or is missing from a folder the listing covers (one that
+/// turns up there changes the listing), and it wrote nothing. A list
+/// can name a file anywhere (`../x`, another drive, a link), and a
+/// change there would not show in the listing.
+struct Reads<'a> {
+    listed: std::collections::HashMap<&'a Path, &'a FileEntry>,
+    roots: Vec<PathBuf>,
+    looked: Vec<(PathBuf, Option<FileEntry>)>,
+    tracked: bool,
+}
+
+impl Reads<'_> {
+    fn look(&mut self, storage: &dyn Storage, path: &Path) {
+        if !self.tracked {
+            return;
+        }
+        if let Some(&entry) = self.listed.get(path) {
+            self.tracked = entry.modified.is_some();
+            self.looked.push((path.to_path_buf(), Some(entry.clone())));
+            return;
+        }
+        let under_root = self.roots.iter().any(|root| {
+            path.strip_prefix(root)
+                .is_ok_and(|rest| rest.components().all(|c| matches!(c, std::path::Component::Normal(_))))
+        });
+        self.tracked = under_root && !storage.is_file(path);
+        self.looked.push((path.to_path_buf(), None));
+    }
+
+    fn wrote(&mut self) {
+        self.tracked = false;
+    }
+}
+
 /// Rebuild the catalog from the built-ins, the mod list, and the loose
 /// packages in `listing` (a listing of [`scan_roots`]). Returns what
 /// went wrong along the way, one line each, for the log and the UI;
-/// a bad package is skipped, never fatal.
+/// a bad package is skipped, never fatal. Nothing is read again when
+/// no file and no setting it depends on changed since the last scan:
+/// the catalog is already what a scan would build.
 pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<String> {
+    let settings = ScanSettings {
+        remotes: remotes(config),
+        source: Source::from_setting(config),
+        mods_path: config.mods_path(),
+        bundled: config.bundled_mods_dir.clone(),
+    };
+    let package_entries = package_files(listing);
+    let listed: std::collections::HashMap<&Path, &FileEntry> =
+        listing.entries().iter().map(|e| (e.path.as_path(), e)).collect();
+    {
+        let last = LAST_SCAN.lock().unwrap();
+        if let Some((last, problems)) = last.as_ref() {
+            if last.settings == settings
+                && last.packages == package_entries
+                && last.looked.iter().all(|(path, entry)| listed.get(path.as_path()).copied() == entry.as_ref())
+            {
+                log::debug!("mods: no package or list changed; the catalog stays");
+                return problems.clone();
+            }
+        }
+    }
+    let mut reads = Reads {
+        tracked: package_entries.iter().all(|e| e.modified.is_some()),
+        listed,
+        roots: scan_roots(config),
+        looked: Vec::new(),
+    };
     let mut problems = Vec::new();
     let mut packages = builtins();
     let push = |packages: &mut Vec<Arc<Package>>, p: Package| {
@@ -221,21 +327,44 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
 
     let mut listed_files = std::collections::HashSet::new();
     // The lists fetched from the web, each kept with its packages.
-    for remote in remotes(config) {
+    for remote in &settings.remotes {
         let list_path = remote.dir.join(sango_mods::index::FILE_NAME);
+        reads.look(storage, &list_path);
         // Not fetched yet (offline since install): nothing to say.
         if storage.is_file(&list_path) {
-            read_list(storage, config, &list_path, &remote.dir, true, &mut packages, &mut problems, &mut listed_files);
+            read_list(
+                storage,
+                config,
+                &list_path,
+                &remote.dir,
+                true,
+                &mut packages,
+                &mut problems,
+                &mut listed_files,
+                &mut reads,
+            );
         }
     }
-    if let Source::Local(list_path) = Source::from_setting(config) {
+    if let Source::Local(list_path) = &settings.source {
         let base = list_path.parent().map(Path::to_path_buf).unwrap_or_default();
-        if list_path == config.mods_path().join(sango_mods::index::FILE_NAME) && !storage.is_file(&list_path) {
+        if *list_path == config.mods_path().join(sango_mods::index::FILE_NAME) && !storage.is_file(list_path) {
             // The default local list: start one, so there's a file to add to.
             let _ = storage.create_dir_all(&config.mods_path());
-            let _ = storage.write(&list_path, Index::default().to_json().as_bytes());
+            let _ = storage.write(list_path, Index::default().to_json().as_bytes());
+            reads.wrote();
         }
-        read_list(storage, config, &list_path, &base, false, &mut packages, &mut problems, &mut listed_files);
+        reads.look(storage, list_path);
+        read_list(
+            storage,
+            config,
+            list_path,
+            &base,
+            false,
+            &mut packages,
+            &mut problems,
+            &mut listed_files,
+            &mut reads,
+        );
     }
 
     // Loose packages anywhere under the mods folder.
@@ -269,6 +398,14 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
     if !unchanged {
         *catalog = Some(Arc::new(packages));
     }
+    *LAST_SCAN.lock().unwrap() = reads.tracked.then(|| {
+        let key = ScanKey {
+            settings,
+            packages: package_entries,
+            looked: reads.looked,
+        };
+        (key, problems.clone())
+    });
     problems
 }
 
@@ -285,6 +422,7 @@ fn read_list(
     packages: &mut Vec<Arc<Package>>,
     problems: &mut Vec<String>,
     listed_files: &mut std::collections::HashSet<PathBuf>,
+    reads: &mut Reads,
 ) {
     let push = |packages: &mut Vec<Arc<Package>>, p: Package| {
         let dup = packages
@@ -316,6 +454,7 @@ fn read_list(
             base.join(&entry.path)
         };
         listed_files.insert(file.clone());
+        reads.look(storage, &file);
         // A remote list names every package it has; only the ones
         // fetched so far are here.
         if remote && !storage.is_file(&file) {
@@ -340,6 +479,7 @@ fn read_list(
         }
     }
     if changed {
+        reads.wrote();
         if let Err(e) = crate::storage::write_atomic(storage, list_path, refreshed.to_json().as_bytes()) {
             problems.push(format!("{}: {e}", list_path.display()));
         }
@@ -526,18 +666,58 @@ async fn fetch_one(
     Ok(())
 }
 
+/// A downloaded package file as it was when it last matched its list
+/// entry: the file's size and time, and the entry's size and hash.
+#[derive(PartialEq)]
+struct Verified {
+    len: u64,
+    modified: u64,
+    size: Option<u64>,
+    sha256: Option<String>,
+}
+
+/// The downloaded packages last found to match their entries, by file.
+/// A file that still has the same size and time is the bytes that
+/// matched, so [`fetch_packages`] doesn't read and hash every package
+/// again on each rescan.
+static VERIFIED: std::sync::Mutex<std::collections::BTreeMap<PathBuf, Verified>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
 /// Every package a web list names that isn't in its folder yet or no
 /// longer matches the list.
 async fn fetch_packages(http: &dyn crate::http::Http, storage: &dyn Storage, remote: &Remote) -> Result<(), String> {
     let Some(index) = read_index(storage, &remote.dir.join(sango_mods::index::FILE_NAME)) else {
         return Ok(());
     };
+    let files = storage.list(std::slice::from_ref(&remote.dir)).await;
+    let stamps: std::collections::HashMap<&Path, (u64, u64)> = files
+        .entries()
+        .iter()
+        .filter_map(|e| Some((e.path.as_path(), (e.len, e.modified?))))
+        .collect();
     for (name, version, entry) in index.entries() {
         let file = remote.dir.join(format!("{name}-{version}.{}", sango_mods::package::EXTENSION));
-        let current = crate::storage::read_opt(storage, &file)
-            .ok()
-            .flatten()
-            .is_some_and(|raw| entry.verify(&raw).is_ok());
+        // Taken before the read, so a file changing in between is read
+        // again next time, never missed.
+        let stamp = stamps.get(file.as_path()).map(|&(len, modified)| Verified {
+            len,
+            modified,
+            size: entry.size,
+            sha256: entry.sha256.clone(),
+        });
+        let known = stamp.is_some() && VERIFIED.lock().unwrap().get(&file) == stamp.as_ref();
+        let current = known
+            || crate::storage::read_opt(storage, &file)
+                .ok()
+                .flatten()
+                .is_some_and(|raw| entry.verify(&raw).is_ok());
+        {
+            let mut verified = VERIFIED.lock().unwrap();
+            match stamp.filter(|_| current) {
+                Some(stamp) => verified.insert(file.clone(), stamp),
+                None => verified.remove(&file),
+            };
+        }
         if current {
             continue;
         }
@@ -891,6 +1071,7 @@ mod tests {
     #[test]
     fn the_mod_list_and_loose_packages_join_the_built_ins() {
         use crate::storage::{Entry as FileEntry, Listing};
+        let _turn = SCAN_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let storage = crate::test_support::Memory::default();
         let mut config = crate::config::Config::default();
         config.data_path = std::path::PathBuf::from("/data");
@@ -1021,5 +1202,245 @@ bytes = \"00\"
         assert_eq!(hidden_label(jp_ba, &[]), HiddenLabel::Japanese);
         // A package that doesn't set it leaves the default.
         assert_eq!(hidden_label(us_ba, &[key("sf3_jp_sound")]), HiddenLabel::Standard);
+    }
+
+    /// A package whose title (one letter) sets its bytes but not its size.
+    fn titled(name: &str, title: &str) -> (Package, Vec<u8>) {
+        let raw = format!(
+            "format = 1\nkind = \"patch\"\nname = \"{name}\"\nversion = \"1.0.0\"\ntitle = \"{title}\"\ngames = [\"CRBE_00\"]\n[[changes]]\ntype = \"edit\"\nfile = \"arm9\"\noffset = 0\nbytes = \"00\"\n"
+        );
+        let package = Package::new(sango_mods::Manifest::parse(&raw).unwrap());
+        let mut out = std::io::Cursor::new(Vec::new());
+        sango_mods::package::write(&package, None, &mut out).unwrap();
+        (package, out.into_inner())
+    }
+
+    /// What a disk listing of the scan roots gives: each file with a time.
+    fn timed_listing(storage: &crate::test_support::Memory, config: &Config, time: impl Fn(&Path) -> u64) -> Listing {
+        let roots = scan_roots(config);
+        Listing::new(
+            storage
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                // A disk walk never gives a `..`.
+                .filter(|(p, _)| roots.iter().any(|r| p.starts_with(r)))
+                .filter(|(p, _)| p.components().all(|c| c != std::path::Component::ParentDir))
+                .map(|(path, data)| crate::storage::Entry {
+                    path: path.clone(),
+                    len: data.len() as u64,
+                    modified: Some(time(path)),
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn a_scan_with_nothing_changed_reads_nothing_again() {
+        let _turn = SCAN_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let storage = crate::test_support::Memory::default();
+        let mut config = Config::default();
+        config.data_path = PathBuf::from("/gate");
+        config.main_mod_list = "off".into();
+        let v = semver::Version::new(1, 0, 0);
+        let title = || find("gated", &v).unwrap().manifest.title.clone();
+
+        let loose = config.mods_path().join("gated-1.0.0.sangomod");
+        let (_, a) = titled("gated", "a");
+        let (_, b) = titled("gated", "b");
+        assert_eq!(a.len(), b.len());
+        storage.write(&loose, &a).unwrap();
+        storage
+            .write(&config.mods_path().join(sango_mods::index::FILE_NAME), Index::default().to_json().as_bytes())
+            .unwrap();
+        let listing = timed_listing(&storage, &config, |_| 1);
+        scan(&storage, &config, &listing);
+        assert_eq!(title(), "a");
+
+        // Swapped behind a listing that says nothing changed: not read.
+        storage.write(&loose, &b).unwrap();
+        scan(&storage, &config, &listing);
+        assert_eq!(title(), "a", "an unchanged listing skips the scan");
+        // So does a file it doesn't read (a list fetch writes these).
+        storage.write(&config.mods_path().join("pins.json"), b"{}").unwrap();
+        let fetched = timed_listing(&storage, &config, |_| 1);
+        assert_ne!(fetched, listing);
+        scan(&storage, &config, &fetched);
+        assert_eq!(title(), "a", "a file the scan doesn't read changes nothing");
+        // The file's new time is a change.
+        let later = timed_listing(&storage, &config, |p| if p == loose { 2 } else { 1 });
+        scan(&storage, &config, &later);
+        assert_eq!(title(), "b");
+        // A listing without times (a store that keeps none) always reads.
+        let untimed = Listing::new(
+            later
+                .entries()
+                .iter()
+                .map(|e| crate::storage::Entry {
+                    modified: None,
+                    ..e.clone()
+                })
+                .collect(),
+        );
+        storage.write(&loose, &a).unwrap();
+        scan(&storage, &config, &untimed);
+        assert_eq!(title(), "a");
+        storage.write(&loose, &b).unwrap();
+        scan(&storage, &config, &untimed);
+        assert_eq!(title(), "b");
+        // A setting that picks other lists is a change too.
+        storage.write(&loose, &a).unwrap();
+        scan(&storage, &config, &later);
+        assert_eq!(title(), "a");
+        storage.write(&loose, &b).unwrap();
+        config.mod_list = "/gate/nowhere".into();
+        assert_eq!(scan(&storage, &config, &later).len(), 1, "the list it names is missing");
+        assert_eq!(title(), "b");
+        config.mod_list = String::new();
+
+        // A list may name a file outside every folder the listing covers;
+        // a scan that read one always reads again.
+        storage.remove_file(&loose).unwrap();
+        let outside = config.mods_path().join("../outside/gated-1.0.0.sangomod");
+        storage.write(&outside, &a).unwrap();
+        let (package, _) = titled("gated", "a");
+        let mut index = Index::default();
+        index.insert(
+            "gated".into(),
+            v.clone(),
+            Entry::describe(&package.manifest, "../outside/gated-1.0.0.sangomod".into(), &a),
+        );
+        storage
+            .write(&config.mods_path().join(sango_mods::index::FILE_NAME), index.to_json().as_bytes())
+            .unwrap();
+        let listing = timed_listing(&storage, &config, |_| 3);
+        assert!(listing.entries().iter().all(|e| e.path != outside));
+        assert!(scan(&storage, &config, &listing).is_empty());
+        assert_eq!(title(), "a");
+        // Swapped by hand: Sango's own list takes it as it is now.
+        storage.write(&outside, &b).unwrap();
+        assert!(scan(&storage, &config, &listing).is_empty());
+        assert_eq!(title(), "b", "a file outside the listing is read every time");
+    }
+
+    /// [`crate::test_support::Memory`] with a time per file (each write
+    /// is the next tick) and a count of the reads of each file.
+    #[derive(Default)]
+    struct Timed {
+        files: crate::test_support::Memory,
+        times: std::sync::Mutex<std::collections::HashMap<PathBuf, u64>>,
+        clock: std::sync::atomic::AtomicU64,
+        reads: std::sync::Mutex<std::collections::HashMap<PathBuf, usize>>,
+    }
+
+    impl Storage for Timed {
+        fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+            let raw = self.files.read(path)?;
+            *self.reads.lock().unwrap().entry(path.to_path_buf()).or_default() += 1;
+            Ok(raw)
+        }
+        fn open(&self, path: &Path) -> std::io::Result<Box<dyn crate::storage::ReadSeek>> {
+            Ok(Box::new(std::io::Cursor::new(self.read(path)?)))
+        }
+        fn write(&self, path: &Path, data: &[u8]) -> std::io::Result<()> {
+            let tick = self.clock.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            self.times.lock().unwrap().insert(path.to_path_buf(), tick);
+            self.files.write(path, data)
+        }
+        fn remove_file(&self, path: &Path) -> std::io::Result<()> {
+            self.times.lock().unwrap().remove(path);
+            self.files.remove_file(path)
+        }
+        fn create_dir_all(&self, path: &Path) -> std::io::Result<()> {
+            self.files.create_dir_all(path)
+        }
+        fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+            let mut times = self.times.lock().unwrap();
+            if let Some(time) = times.remove(from) {
+                times.insert(to.to_path_buf(), time);
+            }
+            self.files.rename(from, to)
+        }
+        fn is_file(&self, path: &Path) -> bool {
+            self.files.is_file(path)
+        }
+        fn list<'a>(&'a self, roots: &'a [PathBuf]) -> crate::storage::ListFuture<'a> {
+            Box::pin(async move {
+                let times = self.times.lock().unwrap();
+                Listing::new(
+                    self.files
+                        .0
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .filter(|(p, _)| roots.iter().any(|root| p.starts_with(root)))
+                        .map(|(path, data)| crate::storage::Entry {
+                            path: path.clone(),
+                            len: data.len() as u64,
+                            modified: times.get(path).copied(),
+                        })
+                        .collect(),
+                )
+            })
+        }
+    }
+
+    /// Serves fixed bodies by URL.
+    struct Served(std::collections::HashMap<String, Vec<u8>>);
+
+    impl crate::http::Http for Served {
+        fn get<'a>(&'a self, request: crate::http::Request<'a>) -> crate::http::GetFuture<'a> {
+            let body = self.0.get(request.url).cloned();
+            Box::pin(async move {
+                let body = body.ok_or(crate::http::Error::Status(404))?;
+                Ok(crate::http::Fetch::Body { etag: None, body })
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_downloaded_package_is_hashed_again_only_when_its_file_changed() {
+        const LIST: &str = "https://memo.example.invalid/mods/index.json";
+        let storage = Timed::default();
+        let mut config = Config::default();
+        config.data_path = PathBuf::from("/memo");
+        config.main_mod_list = "off".into();
+        config.mod_list = LIST.into();
+        let (package, raw) = titled("memo", "a");
+        let (_, other) = titled("memo", "b");
+        let mut index = Index::default();
+        index.insert(
+            "memo".into(),
+            semver::Version::new(1, 0, 0),
+            Entry::describe(&package.manifest, "memo-1.0.0.sangomod".into(), &raw),
+        );
+        let http = Served(
+            [
+                (LIST.to_owned(), index.to_json().into_bytes()),
+                ("https://memo.example.invalid/mods/memo-1.0.0.sangomod".to_owned(), raw.clone()),
+            ]
+            .into(),
+        );
+        let file = remote_dir(&config).join("memo-1.0.0.sangomod");
+        let reads = || storage.reads.lock().unwrap().get(&file).copied().unwrap_or(0);
+
+        fetch_remote(&http, &storage, &config).await.unwrap();
+        assert_eq!(storage.read(&file).unwrap(), raw, "fetched");
+        let after_fetch = reads();
+        fetch_remote(&http, &storage, &config).await.unwrap();
+        assert_eq!(reads(), after_fetch + 1, "checked once");
+        fetch_remote(&http, &storage, &config).await.unwrap();
+        assert_eq!(reads(), after_fetch + 1, "then known good");
+
+        // Changed on disk (a new time): checked, found wrong, fetched again.
+        storage.write(&file, &other).unwrap();
+        fetch_remote(&http, &storage, &config).await.unwrap();
+        assert_eq!(reads(), after_fetch + 2);
+        assert_eq!(storage.files.read(&file).unwrap(), raw, "fetched again");
+        // Deleted: fetched again.
+        storage.remove_file(&file).unwrap();
+        fetch_remote(&http, &storage, &config).await.unwrap();
+        assert_eq!(storage.files.read(&file).unwrap(), raw);
     }
 }
