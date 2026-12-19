@@ -232,22 +232,16 @@ fn ability_art(
         (u32, u32, iced::widget::image::Handle),
         sango_gamesupport_common_ui::editor::loaded::ArtIcons,
     )>;
-    static HANDLES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<usize, Art>>> =
-        std::sync::LazyLock::new(Default::default);
-    HANDLES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry(cart.load_id())
-        .or_insert_with(|| {
-            let picture = cart.ability_picture()?.clone();
-            let icons = sango_gamesupport_common_ui::editor::loaded::art_icons(&picture);
-            let (w, h) = picture.dimensions();
-            Some((
-                (w, h, iced::widget::image::Handle::from_rgba(w, h, picture.into_raw())),
-                icons,
-            ))
-        })
-        .clone()
+    static HANDLES: crate::memo::Memo<(), Art> = crate::memo::Memo::new();
+    HANDLES.get(cart.load_id(), (), || {
+        let picture = cart.ability_picture()?.clone();
+        let icons = sango_gamesupport_common_ui::editor::loaded::art_icons(&picture);
+        let (w, h) = picture.dimensions();
+        Some((
+            (w, h, iced::widget::image::Handle::from_rgba(w, h, picture.into_raw())),
+            icons,
+        ))
+    })
 }
 
 /// The ABILITY card (`small`: as the battle cards' list icons draw their

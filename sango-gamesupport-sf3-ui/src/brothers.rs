@@ -6,8 +6,7 @@
 //! the pen (or in its place outside edit mode) is the DS menu icon of the
 //! profile's game version.
 
-use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 
 use iced::widget::{button, column, container, image, row, stack, text, tooltip, Space};
 use iced::{Alignment, Element, Fill, Length};
@@ -220,10 +219,10 @@ fn symbol_bounds(symbol: &rom::Picture) -> (u32, u32, u32, u32) {
 /// of screen pixels per picture pixel so it stays sharp at any display
 /// and UI scale. A symbol is cut to [`symbol_bounds`]. iced uploads an
 /// image once per handle, so each picture's handle is made once and kept
-/// (by cart, picture and form). Without the picture, an empty space.
+/// (by cart, picture and form; [`crate::memo`]). Without the picture, an
+/// empty space.
 pub(crate) fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f32) -> Element<'a, Action> {
-    static HANDLES: LazyLock<Mutex<HashMap<(usize, Art, u8), (u32, u32, image::Handle)>>> =
-        LazyLock::new(Default::default);
+    static HANDLES: crate::memo::Memo<(Art, u8), (u32, u32, image::Handle)> = crate::memo::Memo::new();
     let sized = |w: u32, h: u32| {
         let width = widgets::whole_pixel_size(w, w as f32 * times);
         (width, width * h as f32 / w as f32)
@@ -232,21 +231,16 @@ pub(crate) fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f3
         let (width, height) = if kind == Art::Symbol { sized(48, 40) } else { sized(40, 48) };
         return Space::new().width(Length::Fixed(width)).height(Length::Fixed(height)).into();
     };
-    let (w, h, handle) = HANDLES
-        .lock()
-        .unwrap()
-        .entry((cart.load_id(), kind, form))
-        .or_insert_with(|| {
-            let (picture, (x0, y0, w, h)) = match kind {
-                Art::Portrait => (&noise.portrait, (0, 0, noise.portrait.width(), noise.portrait.height())),
-                Art::Symbol => (&noise.symbol, symbol_bounds(&noise.symbol)),
-            };
-            let pixels = (y0..y0 + h)
-                .flat_map(|y| (x0..x0 + w).flat_map(move |x| picture.get_pixel(x, y).0))
-                .collect::<Vec<u8>>();
-            (w, h, image::Handle::from_rgba(w, h, pixels))
-        })
-        .clone();
+    let (w, h, handle) = HANDLES.get(cart.load_id(), (kind, form), || {
+        let (picture, (x0, y0, w, h)) = match kind {
+            Art::Portrait => (&noise.portrait, (0, 0, noise.portrait.width(), noise.portrait.height())),
+            Art::Symbol => (&noise.symbol, symbol_bounds(&noise.symbol)),
+        };
+        let pixels = (y0..y0 + h)
+            .flat_map(|y| (x0..x0 + w).flat_map(move |x| picture.get_pixel(x, y).0))
+            .collect::<Vec<u8>>();
+        (w, h, image::Handle::from_rgba(w, h, pixels))
+    });
     let (width, height) = sized(w, h);
     widgets::pixel_snap(
         image(handle)
@@ -261,25 +255,21 @@ pub(crate) fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f3
 /// UI scale. Read from the carts, nothing built in: the loaded `cart`'s
 /// for its own version, else that of a cart of `version` the ROM scan
 /// found (a Brother can play the version that isn't loaded). With
-/// neither, the icon's space stays empty.
+/// neither, the icon's space stays empty. Kept per cart, or by the
+/// scan's icon's pixels ([`crate::memo`]).
 pub(crate) fn version_icon<'a>(cart: Option<&rom::Assets>, version: Version, times: f32) -> Element<'a, Action> {
-    static HANDLES: LazyLock<Mutex<HashMap<Vec<u8>, image::Handle>>> = LazyLock::new(Default::default);
+    static OWN: crate::memo::Memo<(), image::Handle> = crate::memo::Memo::new();
+    static SCANNED: crate::memo::Memo<Vec<u8>, image::Handle> = crate::memo::Memo::new();
     let size = 32.0 * times / widgets::pixel_scale();
-    let icon = cart
-        .and_then(|c| c.version_icon())
-        .filter(|(v, _)| *v == version)
-        .map(|(_, icon)| icon.clone())
-        .or_else(|| version_icons::icon(version));
-    let Some(icon) = icon else {
+    let made = |icon: &::image::RgbaImage| image::Handle::from_rgba(icon.width(), icon.height(), icon.as_raw().clone());
+    let handle = match cart.and_then(|c| Some((c, c.version_icon().filter(|(v, _)| *v == version)?.1))) {
+        Some((cart, icon)) => Some(OWN.get(cart.load_id(), (), || made(icon))),
+        None => version_icons::icon(version)
+            .map(|icon| SCANNED.get(crate::memo::NO_OWNER, icon.as_raw().clone(), || made(&icon))),
+    };
+    let Some(handle) = handle else {
         return Space::new().width(Length::Fixed(size)).height(Length::Fixed(size)).into();
     };
-    let (w, h) = icon.dimensions();
-    let handle = HANDLES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry(icon.into_raw())
-        .or_insert_with_key(|raw| image::Handle::from_rgba(w, h, raw.clone()))
-        .clone();
     // Pixel-snapped like the folder's card art: at fractional display
     // scales the GPU can sample the quad from exactly half a pixel off,
     // which loses the picture's last row of pixels.
@@ -298,34 +288,28 @@ pub(crate) fn version_icon<'a>(cart: Option<&rom::Assets>, version: Version, tim
 /// (logo number 1-10) take the same space and sit where the game draws
 /// them. A team's logo without its cart, or a number the game doesn't
 /// know, leaves the space empty. Made once per logo and kept (iced
-/// uploads an image once per handle).
+/// uploads an image once per handle; [`crate::memo`]): a team's per cart,
+/// the save's own by its saved bytes.
 pub(crate) fn team_logo<'a>(save: &Save, cart: Option<&rom::Assets>, profile: usize, times: f32) -> Element<'a, Action> {
-    static HANDLES: LazyLock<Mutex<HashMap<(usize, u8, Vec<u8>), image::Handle>>> = LazyLock::new(Default::default);
+    static TEAMS: crate::memo::Memo<u8, Option<image::Handle>> = crate::memo::Memo::new();
+    static OWN: crate::memo::Memo<Vec<u8>, Option<image::Handle>> = crate::memo::Memo::new();
     let (w, h) = rom::TEAM_LOGO_CANVAS;
     let scale = times / widgets::pixel_scale();
     let (width, height) = (Length::Fixed(w as f32 * scale), Length::Fixed(h as f32 * scale));
     let logo = save.profile_logo(profile);
-    let picture = if logo == 0 {
-        let (ew, eh) = EMBLEM_SIZE;
-        ::image::RgbaImage::from_raw(ew, eh, save.profile_emblem_rgba(profile)).map(|p| rom::hand_drawn_logo_canvas(&p))
+    let made = |picture: ::image::RgbaImage| image::Handle::from_rgba(w, h, picture.into_raw());
+    let handle = if logo == 0 {
+        OWN.get(crate::memo::NO_OWNER, save.profile_emblem_bytes(profile).to_vec(), || {
+            let (ew, eh) = EMBLEM_SIZE;
+            ::image::RgbaImage::from_raw(ew, eh, save.profile_emblem_rgba(profile))
+                .map(|p| made(rom::hand_drawn_logo_canvas(&p)))
+        })
     } else {
-        cart.and_then(|c| c.team_logo(logo)).cloned()
+        cart.and_then(|c| TEAMS.get(c.load_id(), logo, || c.team_logo(logo).cloned().map(made)))
     };
-    let Some(picture) = picture else {
+    let Some(handle) = handle else {
         return Space::new().width(width).height(height).into();
     };
-    // Keyed by the cart for its logos, by the saved bytes for its own.
-    let key = if logo == 0 {
-        (0, 0, save.profile_emblem_bytes(profile).to_vec())
-    } else {
-        (cart.map_or(0, |c| c.load_id()), logo, Vec::new())
-    };
-    let handle = HANDLES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry(key)
-        .or_insert_with(|| image::Handle::from_rgba(w, h, picture.into_raw()))
-        .clone();
     widgets::pixel_snap(image(handle).width(width).height(height).filter_method(image::FilterMethod::Nearest))
 }
 
@@ -611,34 +595,23 @@ fn cart_icons(
     key: (u8, usize),
     picture: impl FnOnce(&rom::Assets) -> Option<rom::Picture>,
 ) -> Option<ArtIcons> {
-    static ICONS: LazyLock<Mutex<HashMap<(usize, (u8, usize)), Option<ArtIcons>>>> = LazyLock::new(Default::default);
-    ICONS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry((cart.load_id(), key))
-        .or_insert_with(|| picture(cart).map(|p| art_icons(&p)))
-        .clone()
+    static ICONS: crate::memo::Memo<(u8, usize), Option<ArtIcons>> = crate::memo::Memo::new();
+    ICONS.get(cart.load_id(), key, || picture(cart).map(|p| art_icons(&p)))
 }
 
 /// A cart picture's image handle with its size, made once per `key` and
-/// cart and kept (iced uploads an image once per handle).
+/// cart and kept (iced uploads an image once per handle; [`crate::memo`]).
 pub(crate) fn cart_handle(
     cart: &rom::Assets,
     key: (u8, usize),
     picture: impl FnOnce(&rom::Assets) -> Option<rom::Picture>,
 ) -> Option<(u32, u32, image::Handle)> {
-    static HANDLES: LazyLock<Mutex<HashMap<(usize, (u8, usize)), Option<(u32, u32, image::Handle)>>>> =
-        LazyLock::new(Default::default);
-    HANDLES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry((cart.load_id(), key))
-        .or_insert_with(|| {
-            let p = picture(cart)?;
-            let (w, h) = p.dimensions();
-            Some((w, h, image::Handle::from_rgba(w, h, p.into_raw())))
-        })
-        .clone()
+    static HANDLES: crate::memo::Memo<(u8, usize), Option<(u32, u32, image::Handle)>> = crate::memo::Memo::new();
+    HANDLES.get(cart.load_id(), key, || {
+        let p = picture(cart)?;
+        let (w, h) = p.dimensions();
+        Some((w, h, image::Handle::from_rgba(w, h, p.into_raw())))
+    })
 }
 
 /// [`cart_handle`]'s picture at `times` screen pixels per picture pixel;

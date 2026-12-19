@@ -608,19 +608,13 @@ fn version_banner<'a>(cart: &rom::Assets, version: Version) -> Option<Element<'a
 /// the part that is drawn (the banners have empty space around them), so
 /// spacing and alignment go by what shows.
 fn version_art<'a>(cart: &rom::Assets, key: u8, picture: impl FnOnce(&rom::Assets) -> Option<rom::Picture>) -> Option<Element<'a, Action>> {
-    static HANDLES: std::sync::LazyLock<
-        std::sync::Mutex<std::collections::HashMap<(usize, u8), Option<(u32, u32, iced::widget::image::Handle)>>>,
-    > = std::sync::LazyLock::new(Default::default);
-    let (w, h, handle) = HANDLES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry((cart.load_id(), key))
-        .or_insert_with(|| {
-            let picture = drawn(&picture(cart)?);
-            let (w, h) = picture.dimensions();
-            Some((w, h, iced::widget::image::Handle::from_rgba(w, h, picture.into_raw())))
-        })
-        .clone()?;
+    static HANDLES: crate::memo::Memo<u8, Option<(u32, u32, iced::widget::image::Handle)>> =
+        crate::memo::Memo::new();
+    let (w, h, handle) = HANDLES.get(cart.load_id(), key, || {
+        let picture = drawn(&picture(cart)?);
+        let (w, h) = picture.dimensions();
+        Some((w, h, iced::widget::image::Handle::from_rgba(w, h, picture.into_raw())))
+    })?;
     let scale = version_art_times(key >= 2) / widgets::pixel_scale();
     Some(widgets::pixel_snap(
         iced::widget::image(handle)

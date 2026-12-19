@@ -11,6 +11,7 @@ mod brothers;
 mod flow;
 mod folders;
 mod link_power;
+mod memo;
 mod miscellaneous;
 mod noise_cards;
 mod overview;

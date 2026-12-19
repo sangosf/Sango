@@ -90,22 +90,16 @@ fn zenny_art(
         (u32, u32, iced::widget::image::Handle),
         sango_gamesupport_common_ui::editor::loaded::ArtIcons,
     )>;
-    static HANDLES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<usize, Art>>> =
-        std::sync::LazyLock::new(Default::default);
-    HANDLES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry(cart.load_id())
-        .or_insert_with(|| {
-            let picture = cart.zenny_picture()?.clone();
-            let icons = sango_gamesupport_common_ui::editor::loaded::art_icons(&picture);
-            let (w, h) = picture.dimensions();
-            Some((
-                (w, h, iced::widget::image::Handle::from_rgba(w, h, picture.into_raw())),
-                icons,
-            ))
-        })
-        .clone()
+    static HANDLES: crate::memo::Memo<(), Art> = crate::memo::Memo::new();
+    HANDLES.get(cart.load_id(), (), || {
+        let picture = cart.zenny_picture()?.clone();
+        let icons = sango_gamesupport_common_ui::editor::loaded::art_icons(&picture);
+        let (w, h) = picture.dimensions();
+        Some((
+            (w, h, iced::widget::image::Handle::from_rgba(w, h, picture.into_raw())),
+            icons,
+        ))
+    })
 }
 
 /// Rows keep a card row's height, which its 28 px picture sets.
@@ -1864,26 +1858,19 @@ const MARK_DIMMED: f32 = 0.3;
 /// A title screen mark as the cart draws it (the stars 32x32, the version
 /// emblem cropped to its pixels), one screen pixel per sprite pixel,
 /// dimmed when not obtained; a plain star when the cart's files don't
-/// decode. Made once per picture and kept.
+/// decode. Made once per cart and mark and kept ([`crate::memo`]).
 pub(crate) fn title_mark<'a>(cart: Option<&rom::Assets>, star: MainMenuStar, lit: bool) -> Element<'a, Action> {
     use iced::widget::image;
-    use std::collections::HashMap;
-    use std::sync::{LazyLock, Mutex};
-    static HANDLES: LazyLock<Mutex<HashMap<Vec<u8>, (u32, u32, image::Handle)>>> = LazyLock::new(Default::default);
-    let Some(picture) = cart.and_then(|c| c.title_mark(star)) else {
+    static HANDLES: crate::memo::Memo<MainMenuStar, (u32, u32, image::Handle)> = crate::memo::Memo::new();
+    let Some((cart, picture)) = cart.and_then(|c| Some((c, c.title_mark(star)?))) else {
         let icon = lucide_icons::Icon::Star.widget().size(TEXT_BODY + 2.0);
         let icon = if lit { icon.color(STAR_LIT) } else { icon.style(muted_text_style) };
         return container(icon).padding(2).into();
     };
-    let (w, h, handle) = HANDLES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry(picture.as_raw().clone())
-        .or_insert_with(|| {
-            let crop = opaque_crop(picture);
-            (crop.width(), crop.height(), image::Handle::from_rgba(crop.width(), crop.height(), crop.into_raw()))
-        })
-        .clone();
+    let (w, h, handle) = HANDLES.get(cart.load_id(), star, || {
+        let crop = opaque_crop(picture);
+        (crop.width(), crop.height(), image::Handle::from_rgba(crop.width(), crop.height(), crop.into_raw()))
+    });
     let scale = 1.0 / widgets::pixel_scale();
     widgets::pixel_snap(
         image(handle)

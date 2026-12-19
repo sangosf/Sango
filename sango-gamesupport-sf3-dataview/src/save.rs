@@ -77,7 +77,7 @@ pub const MAX_NULL_MATCHES: u16 = 99;
 /// sprite each one shows (`title_local.bin` entry 3, animations 0-5 and
 /// 7: S, M, G, SS, AJ, Σ, Rogue; the version emblem is `title.bin` entry
 /// 17), and The Rockman EXE Zone's list.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum MainMenuStar {
     /// The Black Ace / Red Joker emblem: the story's final boss beaten.
     Emblem,

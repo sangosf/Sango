@@ -107,14 +107,11 @@ fn art_gap_px() -> u32 {
 }
 
 /// The four pictures and their gaps composed into one image at screen
-/// resolution, keyed by the open save's art (its bake), the cards,
+/// resolution, by the open save's art (its bake, the owner), the cards,
 /// the cell size and the gap.
-type GridKey = (usize, [u16; 4], u32, u32, u32);
+type GridKey = ([u16; 4], u32, u32, u32);
 
-thread_local! {
-    static GRIDS: std::cell::RefCell<std::collections::HashMap<GridKey, image::Handle>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
-}
+static GRIDS: crate::memo::Memo<GridKey, image::Handle> = crate::memo::Memo::new();
 
 /// `src` (RGBA, `sw` x `sh`) drawn nearest-neighbour into the `cw` x `ch`
 /// cell at (`x0`, `y0`) of `out` (`ow` wide), fitted and centred.
@@ -162,25 +159,19 @@ pub(crate) fn art_grid_spaced<'a>(loaded: &'a OpenSave, cards: [u16; 4], gap: u3
         (height * scale).round().max(1.0) as u32,
     );
     let (ow, oh) = (cw * 2 + gap, ch * 2 + gap);
-    let handle = GRIDS.with(|grids| {
-        grids
-            .borrow_mut()
-            .entry((loaded.art_id, cards, cw, ch, gap))
-            .or_insert_with(|| {
-                let mut out = vec![0u8; (ow * oh * 4) as usize];
-                for (i, &card) in cards.iter().enumerate() {
-                    let Some(image::Handle::Rgba { width: sw, height: sh, pixels, .. }) = (card != 0)
-                        .then(|| folder::chip_icon_handle(loaded, card as usize))
-                        .flatten()
-                    else {
-                        continue;
-                    };
-                    let (x0, y0) = ((i as u32 % 2) * (cw + gap), (i as u32 / 2) * (ch + gap));
-                    blit(&mut out, ow, x0, y0, cw, ch, &pixels, sw, sh);
-                }
-                image::Handle::from_rgba(ow, oh, out)
-            })
-            .clone()
+    let handle = GRIDS.get(loaded.art_id, (cards, cw, ch, gap), || {
+        let mut out = vec![0u8; (ow * oh * 4) as usize];
+        for (i, &card) in cards.iter().enumerate() {
+            let Some(image::Handle::Rgba { width: sw, height: sh, pixels, .. }) = (card != 0)
+                .then(|| folder::chip_icon_handle(loaded, card as usize))
+                .flatten()
+            else {
+                continue;
+            };
+            let (x0, y0) = ((i as u32 % 2) * (cw + gap), (i as u32 / 2) * (ch + gap));
+            blit(&mut out, ow, x0, y0, cw, ch, &pixels, sw, sh);
+        }
+        image::Handle::from_rgba(ow, oh, out)
     });
     let (cell_w, cell_h, gap_l) = (cw as f32 / scale, ch as f32 / scale, gap as f32 / scale);
     let picture = image(handle)
