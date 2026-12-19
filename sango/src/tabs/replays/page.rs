@@ -295,9 +295,10 @@ pub(super) fn export_page<'a>(
         .spacing(8)
         .into()
     };
-    let advanced_toggle = iced::widget::toggler(settings.advanced)
+    let advanced_toggle = iced::widget::checkbox(settings.advanced)
         .label(t!(lang, "replays-export-advanced"))
         .text_size(TEXT_CAPTION)
+        .style(widgets::chunky_checkbox)
         .on_toggle(|b| Message::Export(ExportMessage::SetAdvanced(b)));
     // Without Advanced mode: the few settings most changed, in one list,
     // the rest kept as they are.
