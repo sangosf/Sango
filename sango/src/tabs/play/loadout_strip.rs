@@ -480,7 +480,7 @@ pub fn save_picker<'a>(
             let save = &saves.get(&o.game)?.iter().find(|s| s.path == o.path)?.save;
             save.picker_icon_id(picked_file(config, &o.path, save.as_ref()))?
         };
-        save_icon(picture_source(loadout, scanners, o.game), id, factor)
+        save_icon(scanners, picture_source(loadout, scanners, o.game), id, factor)
     };
     let selected = loadout
         .save()
@@ -515,7 +515,7 @@ pub(super) fn save_file_icon(
         let save = &saves.get(&game)?.iter().find(|s| s.path == path)?.save;
         save.picker_icon_id(file)?
     };
-    save_icon(picture_source(loadout, scanners, game), id, factor)
+    save_icon(scanners, picture_source(loadout, scanners, game), id, factor)
 }
 
 /// The picture a save that isn't a file (a new-save template of `game`)
@@ -527,7 +527,7 @@ pub(super) fn save_data_icon(
     save: &dyn sango_gamesupport::SaveData,
 ) -> Option<iced::widget::image::Handle> {
     let (_, factor) = save_icon_size();
-    save_icon(picture_source(loadout, scanners, game), save.picker_icon_id(save.selected_file())?, factor)
+    save_icon(scanners, picture_source(loadout, scanners, game), save.picker_icon_id(save.selected_file())?, factor)
 }
 
 /// Where a save of `game`'s row picture comes from (see
@@ -588,14 +588,21 @@ fn save_icon_size() -> (iced::Size, u32) {
 /// (Lanczos) by `factor` thousandths, never enlarged; the field draws it
 /// at the whole multiple [`save_icon_size`] gives, pixel for pixel. Made
 /// once per picture and size and kept (iced uploads an image once per
-/// handle).
-fn save_icon(source: u64, id: u32, factor: u32) -> Option<iced::widget::image::Handle> {
-    // The clean cart's pictures, and one Mod's at a time.
-    static CLEAN: std::sync::LazyLock<std::sync::Mutex<IconHandles>> = std::sync::LazyLock::new(Default::default);
+/// handle) until the next ROM scan, which may have removed or replaced
+/// the cart they came from.
+fn save_icon(scanners: &Catalog, source: u64, id: u32, factor: u32) -> Option<iced::widget::image::Handle> {
+    // The clean cart's pictures, by ROM scan, and one Mod's at a time.
+    static CLEAN: std::sync::LazyLock<std::sync::Mutex<(u64, IconHandles)>> =
+        std::sync::LazyLock::new(Default::default);
     static MODDED: std::sync::LazyLock<std::sync::Mutex<(u64, IconHandles)>> =
         std::sync::LazyLock::new(Default::default);
     if source == 0 {
-        return cached_icon(&mut CLEAN.lock().unwrap_or_else(|e| e.into_inner()), 0, id, factor);
+        let scan = scanners.roms.generation();
+        let mut clean = CLEAN.lock().unwrap_or_else(|e| e.into_inner());
+        if clean.0 != scan {
+            *clean = (scan, IconHandles::default());
+        }
+        return cached_icon(&mut clean.1, 0, id, factor);
     }
     let mut modded = MODDED.lock().unwrap_or_else(|e| e.into_inner());
     if modded.0 != source {
@@ -632,12 +639,17 @@ fn cached_icon(
 
 /// A game's DS cartridge banner icon, from its scanned ROM; `None` for a
 /// cart with none (every GBA game) or a ROM that isn't owned. Made once
-/// per game and kept (iced uploads an image once per handle).
+/// per game and kept (iced uploads an image once per handle) until the
+/// next ROM scan, which may have removed or replaced the ROM.
 fn banner(game: rom::GameRef, scanners: &Catalog) -> Option<iced::widget::image::Handle> {
-    static HANDLES: std::sync::LazyLock<
-        std::sync::Mutex<std::collections::HashMap<rom::GameRef, iced::widget::image::Handle>>,
-    > = std::sync::LazyLock::new(Default::default);
-    let mut handles = HANDLES.lock().unwrap_or_else(|e| e.into_inner());
+    type Handles = std::collections::HashMap<rom::GameRef, iced::widget::image::Handle>;
+    static HANDLES: std::sync::LazyLock<std::sync::Mutex<(u64, Handles)>> = std::sync::LazyLock::new(Default::default);
+    let scan = scanners.roms.generation();
+    let mut guard = HANDLES.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.0 != scan {
+        *guard = (scan, Handles::default());
+    }
+    let handles = &mut guard.1;
     if let Some(handle) = handles.get(&game) {
         return Some(handle.clone());
     }
