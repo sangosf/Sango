@@ -49,6 +49,13 @@ pub fn cards() -> Option<Arc<PickerCards>> {
     FOUND.read().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(_, cards)| cards.clone())
 }
 
+/// Make `cards` the ones [`cards`] gives, as a scan finding a cart with
+/// them would.
+#[cfg(test)]
+pub(crate) fn keep_for_test(cards: PickerCards) {
+    *FOUND.write().unwrap_or_else(|e| e.into_inner()) = Some((vec![], Arc::new(cards)));
+}
+
 /// Card `id`'s picture (72x54).
 pub fn icon(id: u16) -> Option<image::RgbaImage> {
     Some(cards()?.cards.get(id as usize)?.as_ref()?.1.clone())

@@ -110,9 +110,12 @@ pub trait SaveData: std::any::Any + Send + Sync {
 
     /// Which picture the save picker draws before `file` of this dump
     /// (Star Force 3: the Battle Card with the most copies in the
-    /// equipped folder, whose picture the ROM scan keeps). None for a
-    /// game with no such picture, or a file that doesn't read.
-    fn picker_icon_id(&self, _file: usize) -> Option<u32> {
+    /// equipped folder, whose picture the ROM scan keeps). `cards`: the
+    /// card data the picture is drawn from when that is the picked Mod
+    /// and Patches' (as the game's crate built it), so the card picked
+    /// is one of theirs; None for the clean cart's. None for a game with
+    /// no such picture, or a file that doesn't read.
+    fn picker_icon_id(&self, _file: usize, _cards: Option<&(dyn std::any::Any + Send + Sync)>) -> Option<u32> {
         None
     }
 

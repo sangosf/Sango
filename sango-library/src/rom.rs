@@ -399,6 +399,27 @@ fn keep_save_picker_cards(
     });
 }
 
+/// The card data `source`'s pictures ([`save_picker_icon`]) come from,
+/// for a save's `SaveData::picker_icon_id` to pick its card from the same
+/// cards: the picked Mod's while they are still the ones kept; None for
+/// the clean cart's (`source` 0, or replaced since).
+pub fn save_picker_cards(source: u64) -> Option<std::sync::Arc<dyn std::any::Any + Send + Sync>> {
+    #[cfg(feature = "gamesupport-sf3")]
+    {
+        if source == 0 {
+            return None;
+        }
+        let kept = MOD_CARDS.lock().unwrap_or_else(|e| e.into_inner());
+        let cards = kept.as_ref().filter(|k| k.source == source)?.cards.clone()?;
+        Some(cards)
+    }
+    #[cfg(not(feature = "gamesupport-sf3"))]
+    {
+        let _ = source;
+        None
+    }
+}
+
 /// The picture a save's `SaveData::picker_icon_id` names, as (width,
 /// height, RGBA pixels): Star Force 3's Battle Card pictures (72x54),
 /// from `source` ([`save_picker_source`]): the picked Mod's when they

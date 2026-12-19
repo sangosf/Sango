@@ -475,12 +475,14 @@ pub fn save_picker<'a>(
     // plays.
     let (size, factor) = save_icon_size();
     let icon = |o: &SaveOption| {
+        let source = picture_source(loadout, scanners, o.game);
+        let cards = rom::save_picker_cards(source);
         let id = {
             let saves = scanners.saves.read();
             let save = &saves.get(&o.game)?.iter().find(|s| s.path == o.path)?.save;
-            save.picker_icon_id(picked_file(config, &o.path, save.as_ref()))?
+            save.picker_icon_id(picked_file(config, &o.path, save.as_ref()), cards.as_deref())?
         };
-        save_icon(scanners, picture_source(loadout, scanners, o.game), id, factor)
+        save_icon(scanners, source, id, factor)
     };
     let selected = loadout
         .save()
@@ -510,12 +512,14 @@ pub(super) fn save_file_icon(
     file: usize,
 ) -> Option<iced::widget::image::Handle> {
     let (_, factor) = save_icon_size();
+    let source = picture_source(loadout, scanners, game);
+    let cards = rom::save_picker_cards(source);
     let id = {
         let saves = scanners.saves.read();
         let save = &saves.get(&game)?.iter().find(|s| s.path == path)?.save;
-        save.picker_icon_id(file)?
+        save.picker_icon_id(file, cards.as_deref())?
     };
-    save_icon(scanners, picture_source(loadout, scanners, game), id, factor)
+    save_icon(scanners, source, id, factor)
 }
 
 /// The picture a save that isn't a file (a new-save template of `game`)
@@ -527,7 +531,9 @@ pub(super) fn save_data_icon(
     save: &dyn sango_gamesupport::SaveData,
 ) -> Option<iced::widget::image::Handle> {
     let (_, factor) = save_icon_size();
-    save_icon(scanners, picture_source(loadout, scanners, game), save.picker_icon_id(save.selected_file())?, factor)
+    let source = picture_source(loadout, scanners, game);
+    let id = save.picker_icon_id(save.selected_file(), rom::save_picker_cards(source).as_deref())?;
+    save_icon(scanners, source, id, factor)
 }
 
 /// Where a save of `game`'s row picture comes from (see

@@ -76,13 +76,22 @@ impl save::Save for Save {
     }
 
     /// The card `file` leads with in the save picker
-    /// ([`Save::lead_card`]).
-    fn picker_icon_id(&self, file: usize) -> Option<u32> {
-        let cards = crate::picker_cards::cards()?;
+    /// ([`Save::lead_card`]), as `cards` (the picked Mod's
+    /// [`rom::PickerCards`], whose pictures the picker draws) have it, or
+    /// the clean cart's ([`crate::picker_cards::cards`]) without them.
+    fn picker_icon_id(&self, file: usize, cards: Option<&(dyn std::any::Any + Send + Sync)>) -> Option<u32> {
+        let clean;
+        let cards = match cards.and_then(|c| c.downcast_ref::<rom::PickerCards>()) {
+            Some(cards) => cards,
+            None => {
+                clean = crate::picker_cards::cards()?;
+                &*clean
+            }
+        };
         let card = if file == self.file {
-            Save::lead_card(&self.data, &cards)
+            Save::lead_card(&self.data, cards)
         } else {
-            Save::lead_card(&read_file(&self.flash, file)?.0, &cards)
+            Save::lead_card(&read_file(&self.flash, file)?.0, cards)
         };
         card.map(u32::from)
     }

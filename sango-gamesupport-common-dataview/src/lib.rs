@@ -72,8 +72,8 @@ impl sango_gamesupport::SaveData for SaveHandle {
         self.0.can_convert()
     }
 
-    fn picker_icon_id(&self, file: usize) -> Option<u32> {
-        self.0.picker_icon_id(file)
+    fn picker_icon_id(&self, file: usize, cards: Option<&(dyn std::any::Any + Send + Sync)>) -> Option<u32> {
+        self.0.picker_icon_id(file, cards)
     }
 
     fn converted(&self, keep_version_cards: bool) -> Option<Vec<u8>> {

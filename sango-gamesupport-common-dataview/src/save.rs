@@ -133,9 +133,9 @@ where
         false
     }
 
-    /// Which picture the save picker draws before `file` (see
-    /// `sango_gamesupport::SaveData::picker_icon_id`).
-    fn picker_icon_id(&self, _file: usize) -> Option<u32> {
+    /// Which picture the save picker draws before `file`, from `cards`
+    /// when given (see `sango_gamesupport::SaveData::picker_icon_id`).
+    fn picker_icon_id(&self, _file: usize, _cards: Option<&(dyn std::any::Any + Send + Sync)>) -> Option<u32> {
         None
     }
 

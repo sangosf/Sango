@@ -75,6 +75,38 @@ fn archives_come_from_the_table_passed() {
     assert_eq!(ChipsView { save: &save, archives: &[] }.chip(1, 0).map(|c| c.id), Some(0x033));
 }
 
+/// The save picker's card comes from the cards its picture is drawn
+/// from: the picked Mod's when they are passed, the clean cart's from
+/// the last ROM scan (as before they could be passed) otherwise.
+#[test]
+fn picker_card_comes_from_the_cards_passed() {
+    let archive = |cards: [u16; 30]| rom::Archive {
+        id: rom::FIRST_ARCHIVE_ID,
+        name: String::new(),
+        cards,
+        noise: 0,
+    };
+    let cards = |archives| rom::PickerCards { cards: vec![], white_cards: vec![], archives };
+    let mut data = vec![0u8; DATA_SIZE];
+    put_u16(&mut data, CARD_LIST, 0xffff);
+    let mut save = Save::new(&flash_with(&data)).unwrap();
+    for slot in 0..FOLDER_SIZE {
+        save.set_folder_card(1, slot, 0x033);
+    }
+    save.set_equipped_folder(1);
+    save.set_folder_archive(1, rom::FIRST_ARCHIVE_ID);
+    let file = save.file;
+
+    crate::picker_cards::keep_for_test(cards(vec![archive([0x011; 30])]));
+    let clean = Save::lead_card(save.data(), &crate::picker_cards::cards().unwrap()).map(u32::from);
+    assert_eq!(clean, Some(0x011));
+    assert_eq!(save.picker_icon_id(file, None), clean, "no cards passed: the clean cart's, as before");
+    let modded = cards(vec![archive([0x022; 30])]);
+    assert_eq!(save.picker_icon_id(file, Some(&modded)), Some(0x022));
+    assert_eq!(save.picker_icon_id(file, Some(&cards(vec![]))), Some(0x033), "the Mod's cart has no archive");
+    assert_eq!(save.picker_icon_id(file, Some(&5u8)), clean, "another game's data: the clean cart's");
+}
+
 #[test]
 fn text_chars_round_trip() {
     for ch in "Az09!~ ¥éÿŒœ".chars() {
