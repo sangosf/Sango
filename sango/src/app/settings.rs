@@ -93,7 +93,7 @@ impl App {
                 }
                 self.config.data_path = path;
                 self.library_scan = LibraryScan::Pending;
-                self.loaded = None;
+                self.drop_loaded();
                 // Make sure the standard subfolders exist in the new location
                 // so scanners and writers have somewhere to go.
                 for dir in [

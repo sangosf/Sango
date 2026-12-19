@@ -125,8 +125,15 @@ impl App {
         if family_before != self.loadout.family() {
             self.play.animate_family_switch(now);
         }
+        // A play link that waited for the pick's save to be built
+        // searches once it's in, however the build ended.
+        let play_link = if self.play_link_waits_on_preview && !self.preview_loads.is_pending() {
+            self.start_pending_play_link()
+        } else {
+            iced::Task::none()
+        };
         // The game's own windows follow the session and the setting.
-        iced::Task::batch([task, self.sync_game_windows(), self.sync_save_pictures()])
+        iced::Task::batch([task, play_link, self.sync_game_windows(), self.sync_save_pictures()])
     }
 
     pub(super) fn update_inner(&mut self, message: Message) -> iced::Task<Message> {
@@ -137,6 +144,7 @@ impl App {
             Message::NoOp => iced::Task::none(),
             Message::AnimTick => iced::Task::none(),
             Message::SavePicturesBuilt { game, mods, finished } => self.save_pictures_built(game, mods, finished),
+            Message::SavePreviewBuilt(token, built) => self.finish_save_preview(token, built),
             Message::Quit => self.quit(),
             Message::Exit => iced::exit(),
             Message::GameWindowFullscreen(id) => self.toggle_game_window_fullscreen(id),
@@ -501,7 +509,7 @@ impl App {
 fn allowed_in_setup(message: &Message) -> bool {
     matches!(
         message,
-        Message::NoOp | Message::AnimTick | Message::SavePicturesBuilt { .. } | Message::Welcome(_) | Message::Rescanned(..)
+        Message::NoOp | Message::AnimTick | Message::SavePicturesBuilt { .. } | Message::SavePreviewBuilt(..) | Message::Welcome(_) | Message::Rescanned(..)
             | Message::AutoScan | Message::AutoScanned(..) | Message::RefreshModList | Message::ModListRefreshed | Message::RomCheckFinished(..) | Message::Quit | Message::Exit
             | Message::Window(..) | Message::WindowMaximizedQueried { .. } | Message::WindowScaleQueried { .. }
     )

@@ -499,6 +499,9 @@ impl State {
         scanners: &'a Catalog,
         loadout: &'a Selection,
         loaded: Option<&'a selection::LoadedSave>,
+        // The pick's save is still being built: `loaded` is an earlier
+        // pick's (or none), so nothing plays it.
+        save_loading: bool,
         streamer_mode: bool,
         config: &'a config::Config,
         downloads: &'a crate::library::download::Downloads,
@@ -513,6 +516,7 @@ impl State {
             scanners,
             loadout,
             loaded,
+            save_loading,
             streamer_mode,
             config,
             scanning,
@@ -589,7 +593,7 @@ impl State {
                 phase: band_phase,
                 local_game: loadout.game(),
                 scanners,
-                has_save: loadout.is_playable(),
+                has_save: loadout.is_playable() && !save_loading,
                 local_fallback,
                 streamer_mode,
                 handoff_pending: band.handoff_pending,
@@ -613,7 +617,7 @@ impl State {
                     folder = config.roms_path().display().to_string()
                 )
             });
-            self.bottom_strip(lang, streamer_mode, blocking, pair_missing)
+            self.bottom_strip(lang, streamer_mode, blocking, pair_missing, save_loading)
         };
         let mut group: Element<'a, Message> = column![widgets::hud_scanline_bottom(), bottom].width(Fill).into();
         if let Some(phase) = swap {
@@ -635,6 +639,7 @@ impl State {
         scanners: &'a Catalog,
         loadout: &'a Selection,
         loaded: Option<&'a selection::LoadedSave>,
+        save_loading: bool,
         streamer_mode: bool,
         config: &'a config::Config,
         scanning: bool,
@@ -692,7 +697,7 @@ impl State {
                 );
             }
         }
-        self.save_editor(lang, loaded, streamer_mode, netplay_phase)
+        self.save_editor(lang, loaded, save_loading, streamer_mode, netplay_phase)
     }
 
     fn selector_strip<'a>(
@@ -757,19 +762,25 @@ impl State {
         &'a self,
         lang: &'a LanguageIdentifier,
         loaded: Option<&'a selection::LoadedSave>,
+        save_loading: bool,
         streamer_mode: bool,
         netplay_phase: &'a crate::netplay::Phase,
     ) -> Element<'a, Message> {
         let playable = matches!(netplay_phase, crate::netplay::Phase::Idle);
         let Some(loaded) = loaded else {
+            // The first save comes in a moment: nothing in its place.
+            if save_loading {
+                return container(text("")).center(Fill).into();
+            }
             return container(text(t!(lang, "play-no-selection")).size(TEXT_BODY))
                 .center(Fill)
                 .into();
         };
         // Play button is the singleplayer entry point — disabled
         // whenever a netplay attempt is anywhere in flight so it
-        // can't fight with the lobby for the same save/emulator slot.
-        let play_button = Some(playable);
+        // can't fight with the lobby for the same save/emulator slot,
+        // and while the editor shown is an earlier pick's.
+        let play_button = Some(playable && !save_loading);
         loaded
             .editor
             .view(
@@ -791,19 +802,22 @@ impl State {
     ///
     /// `blocking` is what keeps the loaded save from being saved (see
     /// `SaveEditor::blocking_errors`): while there is any, Search is
-    /// greyed out and hovering it lists why.
+    /// greyed out and hovering it lists why. It's greyed out too while
+    /// the pick's save is still being built (`save_loading`), as what
+    /// keeps it from a match isn't known yet.
     fn bottom_strip<'a>(
         &'a self,
         lang: &'a LanguageIdentifier,
         streamer_mode: bool,
         blocking: Vec<String>,
         pair_missing: Option<String>,
+        save_loading: bool,
     ) -> Element<'a, Message> {
         const BOTTOM_SIZE: f32 = 15.0;
         const BOTTOM_PAD: [f32; 2] = [10.0, 16.0];
         const BOTTOM_CTA_PAD: [f32; 2] = [10.0, 22.0];
         let can_submit = self.debug_search()
-            || (blocking.is_empty() && pair_missing.is_none() && self.search_link_ident().is_some());
+            || (blocking.is_empty() && pair_missing.is_none() && !save_loading && self.search_link_ident().is_some());
         let search_button: Element<'a, Message> = {
             let label = row![
                 Icon::UserSearch.widget().size(BOTTOM_SIZE),
@@ -943,7 +957,7 @@ mod tests {
                 swap: &swap,
                 exit_snapshot: leaving.then_some(&snapshot),
             };
-            let view = state.view(&lang, &catalog, &loadout, None, false, &config, &downloads, true, band);
+            let view = state.view(&lang, &catalog, &loadout, None, false, false, &config, &downloads, true, band);
             count_tooltips(&Tree::new(view.as_widget()), tooltip_tag)
         };
         let baseline = count(true, false, false);

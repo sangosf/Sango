@@ -28,6 +28,13 @@ impl App {
     /// Otherwise it stays filled in for the user.
     pub(super) fn start_pending_play_link(&mut self) -> iced::Task<Message> {
         if !self.pending_play_link || !self.main_ready() {
+            // Until the library is in again, the link waits for that.
+            self.play_link_waits_on_preview = false;
+            return iced::Task::none();
+        }
+        // A save still being built is searched with once it's in.
+        self.play_link_waits_on_preview = self.preview_loads.is_pending();
+        if self.play_link_waits_on_preview {
             return iced::Task::none();
         }
         self.pending_play_link = false;
@@ -58,6 +65,15 @@ impl App {
             return iced::Task::none();
         };
         if self.save_pictures_building.as_ref().is_some_and(|(g, m)| *g == game && m == mods) {
+            return iced::Task::none();
+        }
+        // The editor's preview being built for this stack brings the
+        // pictures with it: they're made from its assets once it lands.
+        if self
+            .preview_loads
+            .pending_key()
+            .is_some_and(|key| key.game == game && key.mods == mods)
+        {
             return iced::Task::none();
         }
         self.save_pictures_building = Some((game, mods.to_vec()));
@@ -143,20 +159,18 @@ impl App {
                 };
                 self.config.save_file_per_save.insert(rel, file);
                 self.persist_config();
-                // Same game and save, so the cache would be kept.
-                self.loaded = None;
-                self.refresh_loaded();
-                iced::Task::none()
+                // Same game and save, so the open one would be kept.
+                self.refresh_loaded(super::library::Reload::Fresh)
             }
             loadout_strip::Effect::SelectionChanged => {
-                self.refresh_loaded();
+                let refresh = self.refresh_loaded(super::library::Reload::IfChanged);
                 self.persist_selection();
                 // Game might have just changed — if so, the lobby
                 // picker should show this game's default match
                 // type (Triple where supported) instead of the
                 // last game's pick.
                 self.apply_default_match_type();
-                iced::Task::none()
+                refresh
             }
         }
     }
@@ -249,9 +263,11 @@ impl App {
             E::ReadyWithSave => {
                 // The editor's copy, so a staged edit is what gets
                 // committed rather than the file it was staged against.
-                // View-time gating disables Ready with no save selected,
-                // so the None arm is defense in depth.
-                let Some(loaded) = self.loaded.as_ref() else {
+                // View-time gating disables Ready with no save selected
+                // or the pick's still being built, so these arms are
+                // defense in depth: the editor on screen is then an
+                // earlier pick's.
+                let Some(loaded) = self.loaded.as_ref().filter(|_| !self.preview_loads.is_pending()) else {
                     return iced::Task::none();
                 };
                 let save_sram = loaded.snapshot_sram();
@@ -341,7 +357,7 @@ impl App {
                     self.config.save_file_per_save.insert(rel, file);
                     self.persist_config();
                 }
-                self.loaded = None;
+                self.drop_loaded();
                 self.rescan_off_thread(RescanFollowup::Refresh)
             }
             E::SaveCopyFile { file, dst, dst_file } => {
@@ -353,7 +369,7 @@ impl App {
                     return iced::Task::none();
                 }
                 if dst == src {
-                    self.loaded = None;
+                    self.drop_loaded();
                 }
                 self.rescan_off_thread(RescanFollowup::Refresh)
             }
@@ -409,10 +425,12 @@ impl App {
                     .loaded
                     .as_ref()
                     .and_then(|l| crate::library::storage().read(&l.save_path).ok());
-                let saved_sram = match self.loaded.as_ref().map(|l| l.save_path.as_path()) {
-                    Some(path) if !path.as_os_str().is_empty() => match crate::library::storage().write(path, &sram) {
+                let mut rebuild = iced::Task::none();
+                let saved_sram = match self.loaded.as_ref().map(|l| l.save_path.to_path_buf()) {
+                    Some(path) if !path.as_os_str().is_empty() => match crate::library::storage().write(&path, &sram) {
                         Ok(()) => {
-                            log_save_write(path, before.as_deref(), &sram);
+                            log_save_write(&path, before.as_deref(), &sram);
+                            rebuild = self.rebuild_preview_after_write(&path, &sram);
                             Some(sram)
                         }
                         Err(e) => {
@@ -442,7 +460,7 @@ impl App {
                 // in-memory loaded is already current, so refresh_loaded will
                 // early-return and keep it).
                 let rescan = self.rescan_off_thread(RescanFollowup::Refresh);
-                iced::Task::batch([rescan, recommit])
+                iced::Task::batch([rescan, recommit, rebuild])
             }
             E::SaveEditCancel => {
                 // Staged edits live only in the in-memory loaded save;
@@ -452,17 +470,10 @@ impl App {
                 if self.revert_loaded_save() {
                     return iced::Task::none();
                 }
-                // Otherwise drop and rebuild loaded to revert every tab
-                // — then put the view back where it was, since a commit
-                // leaves it there and a cancel should read the same.
-                let previous = self.loaded.take();
-                self.refresh_loaded();
-                if let (Some(previous), Some(loaded)) = (previous, self.loaded.as_mut()) {
-                    loaded
-                        .editor
-                        .carry_view_position(previous.state.as_ref(), loaded.state.as_mut());
-                }
-                iced::Task::none()
+                // Otherwise rebuild loaded to revert every tab — then put
+                // the view back where it was, since a commit leaves it
+                // there and a cancel should read the same.
+                self.refresh_loaded(super::library::Reload::KeepView)
             }
             E::SaveEditorTask(t) => t.map(Message::Play),
         }
@@ -473,7 +484,12 @@ impl App {
     /// without a scan (see [`App::new`]); the game, its save and that
     /// save's patch overlay each have to still exist to come back.
     pub(super) fn launch_verified_solo(&mut self, training: bool) -> iced::Task<Message> {
-        let Some(loaded) = self.loaded.as_ref().filter(|_| !self.session.is_active()) else {
+        // Not with an earlier pick's save while the pick's is built.
+        let Some(loaded) = self
+            .loaded
+            .as_ref()
+            .filter(|_| !self.session.is_active() && !self.preview_loads.is_pending())
+        else {
             return iced::Task::none();
         };
         let launcher = if training {

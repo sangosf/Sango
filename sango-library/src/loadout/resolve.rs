@@ -53,8 +53,19 @@ pub(crate) fn preview_assets(
     game: rom::GameRef,
     mods: &[crate::mods::ModKey],
 ) -> Option<sango_gamesupport_common_dataview::SharedAssets> {
-    let generation = roms.generation();
-    let packages = crate::mods::all();
+    cached_preview_assets(roms, roms.generation(), &crate::mods::all(), game, mods)
+}
+
+/// [`preview_assets`] for a scan `generation` and installed `packages`
+/// read beforehand. The lock is held only to look: a build runs without
+/// it, so a pick that hits isn't kept waiting by another pick's build.
+fn cached_preview_assets(
+    roms: &rom::Scanner,
+    generation: u64,
+    packages: &std::sync::Arc<Vec<std::sync::Arc<crate::mods::Package>>>,
+    game: rom::GameRef,
+    mods: &[crate::mods::ModKey],
+) -> Option<sango_gamesupport_common_dataview::SharedAssets> {
     let cached = PREVIEW_ASSETS.lock().unwrap_or_else(|e| e.into_inner());
     cached
         .as_ref()
@@ -63,7 +74,7 @@ pub(crate) fn preview_assets(
                 && c.mods == mods
                 && c.generation == generation
                 && c.roms.same_as(roms)
-                && std::sync::Arc::ptr_eq(&c.packages, &packages)
+                && std::sync::Arc::ptr_eq(&c.packages, packages)
         })
         .map(|c| c.assets.clone())
 }
@@ -117,19 +128,12 @@ impl Resolver<'_> {
         // ROMs and the installed packages are all the ones they came from.
         let generation = self.roms.generation();
         let packages = crate::mods::all();
-        let mut cached = PREVIEW_ASSETS.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(hit) = cached.as_ref().filter(|c| {
-            c.game == game
-                && c.mods == mods
-                && c.generation == generation
-                && c.roms.same_as(self.roms)
-                && std::sync::Arc::ptr_eq(&c.packages, &packages)
-        }) {
+        if let Some(assets) = cached_preview_assets(self.roms, generation, &packages, game, mods) {
             return Ok(sango_gamesupport_common_dataview::model::prepare_with_assets(
                 game,
                 save_path,
                 save,
-                hit.assets.clone(),
+                assets,
             ));
         }
         // The editor reads the ROM the match would run, Sango Mod and
@@ -143,7 +147,7 @@ impl Resolver<'_> {
             Err(e) => return Err(e),
         };
         let prepared = sango_gamesupport_common_dataview::model::prepare(game, rom, save_path, save, display);
-        *cached = Some(PreviewAssets {
+        *PREVIEW_ASSETS.lock().unwrap_or_else(|e| e.into_inner()) = Some(PreviewAssets {
             roms: self.roms.clone(),
             generation,
             packages,
@@ -152,6 +156,27 @@ impl Resolver<'_> {
             assets: sango_gamesupport_common_dataview::shared_assets(prepared.assets.as_ref()),
         });
         Ok(prepared)
+    }
+
+    /// [`preview`](Self::preview) when the last pick's ROM assets serve
+    /// this one, which costs no ROM load or asset parse. `Err` hands the
+    /// save back when they don't, for a full [`preview`](Self::preview).
+    pub fn preview_cached(
+        &self,
+        game: rom::GameRef,
+        save_path: PathBuf,
+        save: sango_gamesupport::BoxedSave,
+        mods: &[crate::mods::ModKey],
+    ) -> Result<sango_gamesupport::PreparedSave, sango_gamesupport::BoxedSave> {
+        match preview_assets(self.roms, game, mods) {
+            Some(assets) => Ok(sango_gamesupport_common_dataview::model::prepare_with_assets(
+                game,
+                save_path,
+                save,
+                assets,
+            )),
+            None => Err(save),
+        }
     }
 
     /// [`preview`](Self::preview) one absolute player seat of a

@@ -320,6 +320,7 @@ impl App {
                         &self.scanners,
                         &self.loadout,
                         self.loaded.as_ref(),
+                        self.preview_loads.is_pending(),
                         self.config.streamer_mode,
                         &self.config,
                         self.downloads.entries(),

@@ -58,6 +58,9 @@ pub enum Message {
         mods: Vec<crate::library::mods::ModKey>,
         finished: bool,
     },
+    /// The save editor's preview of a pick, built off the window thread,
+    /// landed; [`super::App`] shows it only if it's still the one waited on.
+    SavePreviewBuilt(super::preview_load::PreviewToken, super::preview_load::BuiltPreview),
     TabSelected(Tab),
     /// The top bar's logo was clicked (7 in a row arm the Debug tab
     /// switch).

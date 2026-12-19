@@ -23,6 +23,7 @@ mod message;
 mod package_notes;
 mod patches;
 mod play;
+mod preview_load;
 mod replay;
 mod replay_controller;
 mod sessions;
@@ -56,6 +57,9 @@ pub struct App {
     loaded: Option<selection::LoadedSave>,
     /// The Sango Mod and Patches `loaded` was built with.
     loaded_mods: Vec<crate::library::mods::ModKey>,
+    /// The preview of the current pick being built off the window
+    /// thread, while `loaded` still holds the earlier one.
+    preview_loads: preview_load::PreviewLoads,
 
     /// The local loadout (family / game / save + patch overlay) —
     /// App-level so the lobby settings-resend sees every change the
@@ -83,6 +87,9 @@ pub struct App {
     /// A sango://play/<link code> link's search, waiting for the library
     /// scan (the code is already in the Play tab's field).
     pending_play_link: bool,
+    /// That search waits for the pick's save, still being built
+    /// ([`App::update`] tries it again once the build is done with).
+    play_link_waits_on_preview: bool,
     /// The game and Mod and Patches whose save-row pictures are being
     /// built off the UI thread, so each is started once
     /// ([`App::sync_save_pictures`]).
@@ -336,6 +343,7 @@ impl App {
             live_follow: None,
             spectate_portraits_loading: false,
             pending_play_link: init_play_link.is_some(),
+            play_link_waits_on_preview: false,
             save_pictures_building: None,
             startup_watch_link: init_spectate_code,
             rom_actions: Vec::new(),
@@ -344,6 +352,7 @@ impl App {
             _audio_backend: audio_backend,
             loaded: None,
             loaded_mods: Vec::new(),
+            preview_loads: preview_load::PreviewLoads::default(),
             loadout: restored,
             play,
             replays,
