@@ -262,16 +262,6 @@ impl Link {
         })
     }
 
-    /// Run `step` after every tick, once both consoles have finished
-    /// it: a game that has to carry something from one console to the
-    /// other does it here, where nothing runs.
-    ///
-    /// **Simulation state lives in the consoles.** The step may read
-    /// and write both consoles' memory, but anything it keeps on the
-    /// host side survives a [`restore`](sango_match::Link::restore)
-    /// unrewound, so it must be a pure function of the pair's state
-    /// after the tick. The step runs before the tick's telemetry poll
-    /// and before any capture of the tick is taken.
     /// Make this pair a live match viewer's, hiding what `hiding` says of
     /// each player's screens. Set before the game's support arms and walks
     /// the pair, which is when it installs what does the hiding.
@@ -302,6 +292,16 @@ impl Link {
         self.display_filter = filter;
     }
 
+    /// Run `step` after every tick, once both consoles have finished
+    /// it: a game that has to carry something from one console to the
+    /// other does it here, where nothing runs.
+    ///
+    /// **Simulation state lives in the consoles.** The step may read
+    /// and write both consoles' memory, but anything it keeps on the
+    /// host side survives a [`restore`](sango_match::Link::restore)
+    /// unrewound, so it must be a pure function of the pair's state
+    /// after the tick. The step runs before the tick's telemetry poll
+    /// and before any capture of the tick is taken.
     pub fn set_post_tick(&mut self, step: Option<PostTick>) {
         self.post_tick = step;
     }

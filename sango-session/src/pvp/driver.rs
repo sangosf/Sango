@@ -565,8 +565,6 @@ impl TimingLog {
 }
 
 impl PvpDriver {
-    /// The pacer runs untrimmed while the match holds (paused, stalled,
-    /// at the gate).
     /// Whether the clock sync's phase says we run a tick ahead of the peer
     /// ([`PHASE_HOLD_US`]), and the last such hold is long enough ago for
     /// the phase to show its effect ([`PHASE_HOLD_EVERY`]).
@@ -581,6 +579,8 @@ impl PvpDriver {
             .is_some_and(|p| p.is_finite() && p < -PHASE_HOLD_US)
     }
 
+    /// The pacer runs untrimmed while the match holds (paused, stalled,
+    /// at the gate).
     fn hold_governor(&mut self) {
         self.period_scale = 1.0;
         self.ctx.metrics.period_scale.store(1.0f64.to_bits(), Ordering::Relaxed);
@@ -823,10 +823,6 @@ impl PvpDriver {
             self.phase_held_at = Some(t_start);
         }
         if matches!(rule, Hold::Offset | Hold::Phase) || (rule != Hold::No && self.match_.matchable() == 0) {
-            // Block on the event queue rather than poll it: the only
-            // thing that clears a stall is the peer's next input, and
-            // it arrives exactly here. Ingest it and loop — the drain
-            // + stall re-check above decide whether we're unstuck.
             // The only thing that clears a stall is the peer's
             // next input. Take whatever has landed and give the
             // tick back; the drain + stall re-check above decide
