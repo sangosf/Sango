@@ -1031,31 +1031,6 @@ impl ReplayExportLayout {
     }
 }
 
-/// How a two-screen console's screens were arranged before
-/// [`DsDisplay`]. Only read, to carry an old config over.
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default, Debug)]
-pub enum DsScreenStacking {
-    /// The console's own arrangement, one screen above the other. The
-    /// default: it's the shape players know the games by.
-    #[default]
-    Vertical,
-    /// Side by side.
-    Horizontal,
-    /// Only the primary screen (see [`DsPrimaryScreen`]), full pane.
-    PrimaryOnly,
-}
-
-/// Which DS screen led the arrangement before [`DsDisplay`]. Only read,
-/// to carry an old config over.
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default, Debug)]
-pub enum DsPrimaryScreen {
-    /// The console's upper screen — where these games put the battle.
-    #[default]
-    Upper,
-    /// The touch screen.
-    Touch,
-}
-
 /// Whether matchmaking connections may/must go through the TURN
 /// relay. `Auto` lets ICE pick the best route (direct when possible,
 /// relay as fallback); `Always` forces every candidate through the
@@ -1246,12 +1221,6 @@ pub struct Config {
     /// window waiting on a busy GPU. Taken with `vsync`, at the start.
     #[serde(default)]
     pub fast_vsync: bool,
-    /// The arrangement settings before [`ds_display`](Self::ds_display):
-    /// read from an old config once, carried over, never written.
-    #[serde(default, skip_serializing)]
-    pub ds_screen_stacking: Option<DsScreenStacking>,
-    #[serde(default, skip_serializing)]
-    pub ds_primary_screen: Option<DsPrimaryScreen>,
     /// When true, the PvP telemetry bar (the netgraph) takes its height
     /// off the bottom of the game region only, moving the game screen up.
     /// Default (false) keeps the same space free at the top so the screen
@@ -1534,8 +1503,6 @@ impl Default for Config {
             replay_input_pads: [None; 2],
             replay_input_players: [true; 2],
             vsync: false,
-            ds_screen_stacking: None,
-            ds_primary_screen: None,
             netgraph_moves_screen: false,
             hide_netgraph: false,
             show_debug_tab: false,
@@ -1704,33 +1671,7 @@ impl Config {
         config.library.bundled_mods_dir = std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(|dir| dir.join("mods")));
-        config.carry_over_ds_arrangement();
         config
-    }
-
-    /// An old config's DS arrangement as a [`DsDisplay`]: side by side
-    /// stays side by side, "primary screen only" becomes that screen
-    /// only, and the touch screen leading becomes a swap.
-    fn carry_over_ds_arrangement(&mut self) {
-        let (stacking, primary) = (self.ds_screen_stacking.take(), self.ds_primary_screen.take());
-        if stacking.is_none() && primary.is_none() {
-            return;
-        }
-        let touch_first = primary == Some(DsPrimaryScreen::Touch);
-        let mut display = DsDisplay::default();
-        match stacking.unwrap_or_default() {
-            DsScreenStacking::Vertical => {}
-            DsScreenStacking::Horizontal => display.layout = ds_layout::LayoutType::Horizontal,
-            DsScreenStacking::PrimaryOnly => {
-                display.sizing = if touch_first {
-                    ds_layout::Sizing::BottomOnly
-                } else {
-                    ds_layout::Sizing::TopOnly
-                };
-            }
-        }
-        display.swap = touch_first && stacking != Some(DsScreenStacking::PrimaryOnly);
-        self.ds_display = display;
     }
 
     /// Defaults with this platform's directories filled in.
@@ -2404,26 +2345,6 @@ mod tests {
         let json = serde_json::to_value(config).unwrap();
         assert_eq!(json.get("opponent_view"), Some(&serde_json::json!("PictureInPicture")));
         assert!(json.get("show_opponent_pip").is_none());
-    }
-
-    /// The old two DS settings carry over into the melonDS-style ones.
-    #[test]
-    fn an_old_ds_arrangement_carries_over() {
-        let carried = |raw: serde_json::Value| {
-            let mut config: Config = serde_json::from_value(raw).unwrap();
-            config.carry_over_ds_arrangement();
-            let json = serde_json::to_value(&config).unwrap();
-            assert!(json.get("ds_screen_stacking").is_none());
-            config.ds_display
-        };
-        let d = carried(serde_json::json!({ "ds_screen_stacking": "Horizontal", "ds_primary_screen": "Touch" }));
-        assert_eq!(d.layout, ds_layout::LayoutType::Horizontal);
-        assert!(d.swap);
-        let d = carried(serde_json::json!({ "ds_screen_stacking": "PrimaryOnly", "ds_primary_screen": "Touch" }));
-        assert_eq!(d.sizing, ds_layout::Sizing::BottomOnly);
-        assert!(!d.swap);
-        let d = carried(serde_json::json!({}));
-        assert_eq!(d, DsDisplay::default());
     }
 
     #[test]
