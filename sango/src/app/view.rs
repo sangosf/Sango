@@ -526,8 +526,7 @@ fn top_bar(
     // smooth filter on premultiplied colours (no dark fringe).
     const LOGO_SIZE: f32 = 28.0;
     static ICON: LazyLock<Option<image::RgbaImage>> = LazyLock::new(|| {
-        let raw: &'static [u8] = include_bytes!("../icon.png");
-        let mut img = image::load_from_memory(raw).ok()?.into_rgba8();
+        let mut img = image::load_from_memory(crate::ICON_PNG).ok()?.into_rgba8();
         for p in img.pixels_mut() {
             let a = p[3] as u32;
             for c in 0..3 {
@@ -556,7 +555,7 @@ fn top_bar(
                         }
                         Handle::from_rgba(px, px, small.into_raw())
                     }
-                    None => Handle::from_bytes(include_bytes!("../icon.png").as_slice()),
+                    None => Handle::from_bytes(crate::ICON_PNG),
                 };
                 *cached = Some((px, handle.clone()));
                 handle

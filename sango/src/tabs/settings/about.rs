@@ -34,10 +34,7 @@ pub(super) fn settings_about<'a>(
     use iced::widget::markdown;
     use std::sync::LazyLock;
 
-    static LOGO: LazyLock<Handle> = LazyLock::new(|| {
-        let raw: &'static [u8] = include_bytes!("../../icon.png");
-        Handle::from_bytes(raw)
-    });
+    static LOGO: LazyLock<Handle> = LazyLock::new(|| Handle::from_bytes(crate::ICON_PNG));
     static EMBLEM: LazyLock<Handle> = LazyLock::new(|| {
         let raw: &'static [u8] = include_bytes!("../../emblem.png");
         Handle::from_bytes(raw)
