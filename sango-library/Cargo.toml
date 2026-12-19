@@ -5,13 +5,11 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false
 
-# The user's game library and its persistence, extracted from the tango
-# bin crate so a second frontend (a browser build over IndexedDB) reuses the
-# registry, the scanners, the patch catalog, and the config model
-# verbatim. Editors are optional (`ui`). No direct filesystem or HTTP access: all
-# I/O goes through the `storage::Storage` / `http::Http` traits, whose
-# std implementations are behind the default `native` feature. Builds
-# for native AND wasm32.
+# The user's game library and its persistence: the registry, the
+# scanners, the patch catalog and the config model. Editors are optional
+# (`ui`). Library code reaches files and HTTP only through the
+# `storage::Storage` / `http::Http` traits; their std and reqwest
+# implementations live in `storage::std_impl` / `http::reqwest_impl`.
 [dependencies]
 sango-match = { path = "../sango-match" }
 sango-net-protocol = { path = "../sango-net-protocol" }
@@ -35,15 +33,13 @@ fluent-templates.workspace = true
 
 sango-gamesupport-sf3 = { path = "../sango-gamesupport-sf3", optional = true }
 
-# The `native` feature's std implementations only. Nothing outside
-# `storage::std_impl` / `http::reqwest_impl` may reference these,
-# or the wasm32 build breaks.
-futures = { workspace = true, optional = true }
-reqwest = { workspace = true, features = ["stream"], optional = true }
-tokio = { workspace = true, features = ["time"], optional = true }
-walkdir = { workspace = true, optional = true }
+# The std implementations of the two traits.
+futures.workspace = true
+reqwest = { workspace = true, features = ["stream", "native-tls"] }
+tokio = { workspace = true, features = ["time"] }
+walkdir.workspace = true
 # Preserve the archive formats supported by the desktop library.
-zip = { workspace = true, features = ["aes-crypto", "bzip2", "deflate64", "deflate", "lzma", "time", "zstd", "xz"], optional = true }
+zip = { workspace = true, features = ["aes-crypto", "bzip2", "deflate64", "deflate", "lzma", "time", "zstd", "xz"] }
 
 [dev-dependencies]
 num-rational.workspace = true
@@ -53,16 +49,12 @@ tango-patch = { workspace = true, features = ["package", "index", "bundle"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
 
 [features]
-default = ["native"]
 # Attach editors only for games selected by gamesupport-*; enabling UI alone
 # does not pull in any games. The registry owns both feature paths.
 ui = [
     "sango-gamesupport/ui",
     "sango-gamesupport-sf3?/ui",
 ]
-# std filesystem + reqwest HTTP. A wasm build
-# turns this off and supplies its own IndexedDB / fetch implementations.
-native = ["dep:futures", "dep:reqwest", "dep:tokio", "dep:walkdir", "dep:zip", "reqwest/native-tls"]
 gamesupport-sf3 = ["dep:sango-gamesupport-sf3"]
 gamesupport-all = [
     "gamesupport-sf3",

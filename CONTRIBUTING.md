@@ -12,7 +12,7 @@ cargo fmt --all -- --check
 cargo check --locked --bin sango --all-features
 ```
 
-The portable core can be tested without native library adapters or a ROM:
+The core crates can be tested without default features or a ROM:
 
 ```sh
 cargo test --locked --no-default-features \
@@ -50,7 +50,7 @@ directories. Only tests that require SF3's registry entries are gated by
 `gamesupport-sf3`; native adapter tests are gated by `native`.
 
 The `checks` workflow runs formatting, workspace conventions, an unused
-dependency audit (`cargo machete`), and the portable/native test suites for pull requests and pushes to `main`.
+dependency audit (`cargo machete`), and the core and desktop test suites for pull requests and pushes to `main`.
 The `ci` workflow builds platform checks on `main` to warm release caches.
 `release` packages native tags.
 
@@ -65,9 +65,9 @@ connects families to editors through its optional `ui` feature. Its weak
 feature forwarding enables editors only for games already selected.
 
 `sango-match` defines backend-independent simulation contracts.
-`sango-session` exposes drivers advanced by the host; desktop threads
-and browser event loops supply the pacing. Session code uses
-`sango-platform` for waits that must also work in a browser. Transport lives in `sango-net`; the lobby
+`sango-session` exposes drivers advanced by the host; the desktop's
+threads supply the pacing. Session code uses `sango-platform` for its
+waits. Transport lives in `sango-net`; the lobby
 must not depend on library catalogs, sessions, or game backends. Offline
 sessions must build with `--no-default-features` without transport code.
 Hosts supply recording and stats sinks; session code must not write files.
@@ -77,8 +77,7 @@ The engine interfaces report tick and audio sample rates as
 use `num_traits::ToPrimitive` when pacing or resampling needs a float.
 
 `sango-library` accesses storage and HTTP through its `Storage` and
-`Http` traits. Their native adapters are behind `native`; the browser
-supplies an IndexedDB-backed memory image and fetch. Shared code must
+`Http` traits (adapters `StdStorage` and `ReqwestHttp`). Shared code must
 not bypass these adapters with direct filesystem or networking calls.
 
 Within the larger modules:
@@ -132,7 +131,7 @@ Declare external dependencies used by multiple crates in the root
 with `dependency.workspace = true`, adding their own features and
 `optional = true` where needed. Preserve `default-features` settings:
 Cargo adds workspace features to member features, and changing defaults
-can accidentally pull native code into a browser build.
+can pull heavy code into the headless test builds.
 
 When adding a game, register its families in
 `sango-library/src/game.rs` and add the corresponding `gamesupport-*`

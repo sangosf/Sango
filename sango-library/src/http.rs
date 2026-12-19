@@ -2,7 +2,7 @@
 //!
 //! Only the mod list is fetched from here — the list (small, polled on
 //! an ETag) and its packages (larger, hash-verified). The app's
-//! implementation is over reqwest, behind the `native` feature.
+//! implementation is [`ReqwestHttp`], over reqwest.
 
 use crate::marker::BoxFuture;
 
@@ -81,7 +81,6 @@ pub trait Http: Send + Sync + 'static {
 /// How long a single transfer, and each chunk within it, may stall.
 pub const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-#[cfg(feature = "native")]
 mod reqwest_impl {
     use super::{Error, Fetch, GetFuture, Http, Request, TIMEOUT};
     use futures::StreamExt;
@@ -170,5 +169,4 @@ mod reqwest_impl {
     }
 }
 
-#[cfg(feature = "native")]
 pub use reqwest_impl::ReqwestHttp;

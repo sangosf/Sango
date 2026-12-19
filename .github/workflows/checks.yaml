@@ -50,7 +50,7 @@ jobs:
         run: |
           sudo apt-get update -y
           sudo apt-get install -y clang cmake ninja-build pkg-config libssl-dev
-      - name: Test portable core without native library adapters
+      - name: Test the core crates without default features or a ROM
         run: cargo test --locked --no-default-features -p sango-library -p sango-match -p sango-net-protocol -p sango-replay -p sango-gamesupport-common-dataview
       # Headless game registrations must coexist with editor consumers.
       - name: Test native library, sessions, and save editor together

@@ -226,5 +226,5 @@ pub fn format_rel_path(replays_path: &std::path::Path, path: &std::path::Path) -
     }
 }
 
-#[cfg(all(test, feature = "native", feature = "gamesupport-sf3"))]
+#[cfg(all(test, feature = "gamesupport-sf3"))]
 mod tests;

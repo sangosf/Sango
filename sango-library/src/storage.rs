@@ -118,7 +118,6 @@ pub fn write_atomic(storage: &dyn Storage, path: &Path, data: &[u8]) -> std::io:
 }
 
 /// `std::fs`-backed [`Storage`]: the native frontend's implementation.
-#[cfg(feature = "native")]
 mod std_impl {
     use super::{ListFuture, Listing, ReadSeek, Storage};
     use std::path::{Path, PathBuf};
@@ -168,10 +167,8 @@ mod std_impl {
     }
 }
 
-#[cfg(feature = "native")]
 pub use std_impl::StdStorage;
 
-#[cfg(feature = "native")]
 fn walk(roots: &[std::path::PathBuf]) -> Vec<Entry> {
     let mut out = vec![];
     for root in roots {
@@ -196,7 +193,6 @@ fn walk(roots: &[std::path::PathBuf]) -> Vec<Entry> {
     out
 }
 
-#[cfg(feature = "native")]
 fn epoch_millis(t: std::time::SystemTime) -> Option<u64> {
     t.duration_since(std::time::UNIX_EPOCH)
         .ok()

@@ -2,9 +2,8 @@
 
 Sango has one host, the desktop app, over the library, lobby, session
 drivers, and match engine; it owns threads and native devices. Upstream
-Tango also had a browser host (`tango-lite-web`), which Sango removed. The
-shared crates keep their wasm32-portable seams (storage, HTTP, timers), so
-the browser notes below describe that design rather than a shipped host.
+Tango also had a browser host (`tango-lite-web`); Sango removed it and,
+later, the wasm32 branches the shared crates kept for it.
 
 ## Dependencies
 
@@ -12,10 +11,9 @@ Arrows point from a consumer to the layer it uses. The frontends also use
 the replay renderer, which takes an engine replay configuration and emits
 video through `encoder-facade`. The library depends on
 `sango-net-protocol` only for the wire game info and settings it reads and
-builds, and the `compat::Facts` it returns to hosts. Both hosts build the
-lobby's `Settings` from `sango-net-protocol` directly, and the browser uses
-`sango-platform` for its timers. Neither host touches `sango-net`: the
-lobby and the session drive the transport.
+builds, and the `compat::Facts` it returns to hosts. The host builds the
+lobby's `Settings` from `sango-net-protocol` directly. It does not touch
+`sango-net`: the lobby and the session drive the transport.
 
 ```mermaid
 flowchart TD
@@ -45,7 +43,7 @@ flowchart TD
 | Frontends | Screens, input mapping, host preferences (appearance, window, audio, netplay knobs), devices, scheduling, application effects | Rollback or game-specific binary layouts |
 | Library | Game registry, catalogs, shared settings (paths, endpoints, selection memory), selection policy, save-file operations, loadout preparation, stats cache | Emulation and session lifetime |
 | Lobby | Connection negotiation, readiness, committed settings/save exchange | Game registry, catalogs, emulation |
-| Net / platform | Transport, reconnect, portable spawning and timers | Library, game backends, UI |
+| Net / platform | Transport, reconnect, shared spawning and timers | Library, game backends, UI |
 | Session | Portable drivers, audio streams, netplay supervision, session controls, priming status, frame-delay rules, multi-screen arrangement geometry | Filesystem, UI toolkit, output devices, desktop worker threads |
 | Match | Backend contracts, rollback coordination, telemetry, replay seeking and analysis | Network connections, frontend pacing, storage paths |
 | Backend | Console emulation and linked-console operations | Application UI and library scans |
@@ -54,8 +52,8 @@ flowchart TD
 `sango-gamesupport-common-dataview::model` owns save preparation, staged edits,
 ROM overrides, and checksum-correct session snapshots. Per-game `-dataview`
 crates own layouts, assets, custom edits, and structured validation findings.
-`-ui` crates render these models and format findings as warnings. These remain separate because the browser
-and headless consumers need parsing and emulation without the desktop UI.
+`-ui` crates render these models and format findings as warnings. These remain separate because headless
+consumers (tests, examples, tools) need parsing and emulation without the desktop UI.
 
 ## Game registration and features
 
@@ -65,9 +63,9 @@ and optional editor lookup derive from that list.
 
 `Game` and `Family` are independent of UI features. The library's `ui`
 feature enables each selected game's editor through Cargo's weak dependency
-forwarding (`dependency?/ui`). Enabling UI alone adds no games. Desktop and
-browser `gamesupport-*` flags both forward to the library; the desktop also
-enables its `ui` feature.
+forwarding (`dependency?/ui`). Enabling UI alone adds no games. The
+desktop's `gamesupport-*` flags forward to the library, and it also enables
+the library's `ui` feature.
 
 ## Desktop message flow
 
@@ -149,8 +147,8 @@ the install counter, the frame revisions, and the results card survive.
 
 `sango-match::screens::Arrangement` is the one geometry for presenting a
 multi-screen composition: the desktop maps its DS stacking and primary
-screen settings onto it, the browser always stacks vertically, and both
-re-pack frames and place the stylus area through it. The video exporter
+screen settings onto it, then re-packs frames and places the stylus area
+through it. The video exporter
 stacks each seat through the same `Arrangement::STACKED`, in place.
 
 A playback session that should double as its replay's analysis is built with
@@ -171,17 +169,6 @@ some replay workers started, replacement, explicit close, and application
 state destruction. A pending launch never binds the output device.
 Post-match results survive session close so watching their replay can return
 to the results screen.
-
-The browser's `host.rs` composes explicit library, engine, and link handles
-and supplies them to Dioxus through context. Each operation receives its
-handle; the core state has no thread-local singleton. The library handle
-holds the same `sango-library::Catalog` and library config as the desktop,
-without the desktop's preferences, and the shell records every selection
-change in that config. The engine owns its
-audio sink and scheduling callbacks. Weak callback captures and listener,
-worker, and audio guards release resources when the host goes away. Pending
-match builds carry the lobby's handoff ticket, so a disconnect cannot
-install an abandoned match. The browser uses the same portable session drivers.
 
 ## Netplay
 
@@ -236,7 +223,7 @@ session stands on its priming walk, for both hosts' notices.
 `pvp::clamp_frame_delay` and `pvp::initial_frame_delay` are the frame-delay rules.
 
 The host must call `Drive::finish` when a driver ends, so recordings receive
-their final marker. The desktop's runtime loop and browser pump do this.
+their final marker. The desktop's runtime loop does this.
 Completed match stats go to an optional host-supplied `StatsSink`. Replay
 analysis returns stats to its host too. `sango-library::stats` handles cache
 paths, encoding, and atomic writes through `Storage`; sessions never open
@@ -257,8 +244,8 @@ assembling them by hand.
 family, game, save, and patch overlay, and changes only through its pick
 methods, which keep them consistent with each other and the catalog. It
 restores from and persists to the config's per-family save memory and
-per-save patch memory. The desktop's pickers and the browser's library screen
-both drive it; the browser additionally calls `reconcile` after rescans.
+per-save patch memory. The desktop's pickers drive it; `reconcile` drops
+picks a rescan retired.
 
 `sango-library::save` owns save-file operations over `Storage`: template
 lookup (patch templates override bundled ones), creation, duplication,
@@ -301,14 +288,13 @@ Missing patches and incompatible simulations fail before emulation starts.
 `rom::load` is also used for ordinary session launches. It releases the
 scanner lock before patch I/O and leaves the clean cached ROM unchanged.
 
-Storage and HTTP go through the library traits. Native adapters use the
-filesystem and reqwest; the browser supplies an IndexedDB-backed memory
-image and fetch. Save-editor previews (`Resolver::preview`) can intentionally
+Storage and HTTP go through the library traits, whose adapters use the
+filesystem and reqwest. Save-editor previews (`Resolver::preview`) can intentionally
 recover from a missing patch; simulation input preparation cannot.
 
 ## Boundary checks
 
 `tools/check_workspace.py --resolved` checks the allowed direct crate edges
 of every shared layer and the resolved headless Cargo graphs. It also rejects direct filesystem persistence in
-session code and thread-local core state in the browser. CI exercises offline
+session code. CI exercises offline
 sessions, the standalone lobby/transport, and headless save preparation.

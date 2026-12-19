@@ -48,7 +48,7 @@ optimized `release-dist` profile.
 | Match engine | `sango-match` | Backend interfaces, rollback coordination, audio, telemetry |
 | Emulator | `sango-backend-melonds` | The DS implementation (melonDS) |
 | Matchmaking | `sango-lobby`, `sango-net-protocol` | Lobby state and wire messages |
-| Transport / platform | `sango-net`, `sango-platform` | Connections, reconnect, portable tasks and timers |
+| Transport / platform | `sango-net`, `sango-platform` | Connections, reconnect, shared tasks and timers |
 | Replays | `sango-replay`, `sango-replay-renderer` | Recording format and video export |
 | Game interface | `sango-gamesupport` | ROM identity, save/editor contracts, engine hooks |
 | Per-game support | `sango-gamesupport-<game>` | Registration and game-specific engine integration |

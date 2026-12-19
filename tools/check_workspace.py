@@ -66,7 +66,7 @@ def check(root: Path) -> list[str]:
     for dependency in sorted(shared.keys() - external.keys()):
         errors.append(f"workspace.dependencies: {dependency} is unused")
     if game_sets and any(games != next(iter(game_sets.values())) for games in game_sets.values()):
-        errors.append("desktop, browser, and library game features must agree")
+        errors.append("desktop and library game features must agree")
     return errors
 
 

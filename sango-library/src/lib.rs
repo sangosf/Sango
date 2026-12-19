@@ -14,10 +14,8 @@
 //! The optional `ui` feature attaches save editors to registered games.
 //! Core library operations use no UI toolkit and never access the
 //! filesystem or the network directly: [`storage::Storage`] and
-//! [`http::Http`] are the two seams, and a frontend supplies both. The
-//! `native` feature (on by default) provides `std::fs` and reqwest
-//! implementations; a browser build turns it off and hands in IndexedDB and
-//! `fetch` instead.
+//! [`http::Http`] are the two seams, and a frontend supplies both;
+//! `std::fs` and reqwest implementations come with the crate.
 
 pub mod catalog;
 pub mod config;
