@@ -11,7 +11,7 @@ use crate::cut::OkSeen;
 use crate::encoder::{encoder_settings, AUDIO_CHANNELS, LOSSY_SAMPLE_RATE};
 use crate::pump::Phase;
 use crate::speedup::Fast;
-use crate::{Canceller, Canvas, Chapter, Cut, Error, ExportAudio, Overlay, Request, Result, SeatPlacement};
+use crate::{Canceller, Canvas, Chapter, Clip, Cut, Error, ExportAudio, Overlay, Request, Result, SeatPlacement};
 
 /// What a render can write its container to: anything seekable, since
 /// a finished container has fields that can only be filled in once the
@@ -161,11 +161,7 @@ impl<W: Writer> Render<W> {
         cuts.sort_unstable();
         let cuts = cuts.into_iter().map(|c| (c, OkSeen::default())).collect();
         canceller.check()?;
-        let local_player = config.local_player;
-        if local_player >= 2 {
-            return Err(Error::BadLocalPlayer(local_player));
-        }
-        let first_seat = if swap_sides { 1 - local_player } else { local_player };
+        let first_seat = first_seat(config.local_player, swap_sides)?;
 
         // One seat's canvas is its screens stacked vertically — for a
         // single-screen console that's the screen itself — so each side
@@ -197,86 +193,30 @@ impl<W: Writer> Render<W> {
         // Observed when the custom screens are sped up: that's what says
         // when one is open.
         let set = backend.open_replay(config)?;
-        canceller.check()?;
         // "Wait for "OK" sound" reads each player's OK the same way.
-        let booted = boot_cancellable(&set, land_on, custom_screen_speedup || ok_hold.is_some(), canceller);
-        // A cancel during the walk fails the boot; say it as a cancel.
-        canceller.check()?;
-        let mut playback = booted?;
-        // Drop the audio the boot piled up (nothing drained during it).
-        playback.discard_audio();
+        let mut playback = boot_playback(&set, land_on, custom_screen_speedup || ok_hold.is_some(), canceller)?;
 
-        // A console the video doesn't show is still emulated (both
-        // consoles run the match), but nothing it draws is ever read:
-        // it skips drawing its picture, as a live match's remote seat
-        // does. Its sound is made only where the video has it.
         let other = 1 - first_seat;
-        if !twosided {
-            playback.set_seat_render(other, false);
-        }
-        if !twosided || audio == ExportAudio::ShownPlayer {
-            playback.set_seat_host_audio(other, false);
-        }
+        silence_unshown_seat(&mut playback, other, twosided, audio);
 
-        // What the frame is composed at, times native, for the internal
-        // resolution `internal`: that resolution, letting the encoder's
-        // nearest-neighbor upscale reach the output when it divides
-        // evenly; otherwise the output resolution itself.
-        let compose = |internal: u32| match scale {
-            None => (internal, 1),
-            Some(n) => {
-                let n = n.max(1) as u32;
-                if n % internal == 0 {
-                    (internal, n / internal)
-                } else {
-                    (n, 1)
-                }
-            }
-        };
-
-        // The display renderer, on every seat the video shows. A seat
-        // the engine can't give it to stays native, and so does the
-        // composition if none took it. Each is read back no bigger than
-        // the video shows its screens (see `readback_scale`).
-        let mut display = [false; 2];
-        let mut software_fallback = false;
-        if renderer.kind != sango_match::DisplayRendererKind::Native {
-            let internal = renderer.scale.clamp(1, 16) as u32;
-            for (slot, seat) in [first_seat, other].into_iter().enumerate() {
-                if slot == 0 || twosided {
-                    let shown = match &canvas {
-                        Some(c) => c.seats.get(slot).map_or(0.0, SeatPlacement::largest_scale),
-                        None => compose(internal).0 as f32,
-                    };
-                    let seat_renderer = sango_match::DisplayRenderer {
-                        output_scale: readback_scale(internal, shown),
-                        ..renderer
-                    };
-                    display[seat] = playback.set_display_renderer(seat, seat_renderer, layout.composite_size());
-                    // OpenGL couldn't start: this seat is drawn by the
-                    // console's own (software) renderer instead.
-                    software_fallback |= !display[seat];
-                    canceller.check()?;
-                }
-            }
-        }
+        let (display, software_fallback) = start_display_renderers(
+            &mut playback,
+            renderer,
+            [first_seat, other],
+            twosided,
+            canvas.as_ref(),
+            &layout,
+            scale,
+            canceller,
+        )?;
         let internal = if display.iter().any(|&d| d) {
             renderer.scale.clamp(1, 16) as u32
         } else {
             1
         };
-        let (compose_scale, encoder_scale) = compose(internal);
+        let (compose_scale, encoder_scale) = compose_scale(scale, internal);
         let side_size = (native_side.0 * compose_scale, native_side.1 * compose_scale);
-        let (width, height) = if twosided {
-            (side_size.0 * 2, side_size.1)
-        } else {
-            side_size
-        };
-        // A canvas is the frame, whatever the screens were drawn at.
-        let (width, height, encoder_scale) = match &canvas {
-            Some(c) => (c.width, c.height, 1),
-            None => (width, height, encoder_scale),
-        };
+        let (width, height, encoder_scale) = frame_size(side_size, twosided, canvas.as_ref(), encoder_scale);
 
         // A raw render copies the emulator's PCM into Matroska and
         // describes its hardware clock exactly. Encoded AAC stays at
@@ -299,27 +239,10 @@ impl<W: Writer> Render<W> {
         if audio == ExportAudio::SeparateTracks {
             settings.audio_track_names = vec![seat_names[first_seat].clone(), seat_names[1 - first_seat].clone()];
         }
-        canceller.check()?;
-        let session = encoder_facade::Session::new(settings, canceller)?;
-        canceller.check()?;
-        let output = encoder_facade::Output::new(open_output()?);
+        let (session, output) = open_encoder(settings, open_output, canceller)?;
 
         let progress_base = playback.cursor() as usize;
-        // The re-sim stops at the last selected section's end (see
-        // `render_slice`), so that end is the bar's 100% — an export of
-        // only early sections (say, a random-battle recording's setup)
-        // would otherwise finish with the bar barely started. The last
-        // section has no closing mark; its selection means the re-sim
-        // runs the clip out.
-        let progress_stop = rounds_mask
-            .iter()
-            .rposition(|&s| s)
-            .and_then(|last| clip.round_marks.get(last))
-            .map_or(usize::MAX, |&t| t as usize);
-        let progress_total = (clip.end as usize)
-            .min(playback.total() as usize)
-            .min(progress_stop)
-            .saturating_sub(progress_base);
+        let progress_total = progress_total(rounds_mask, clip, &playback, progress_base);
         Ok(Self {
             session,
             output: Some(output),
@@ -354,19 +277,7 @@ impl<W: Writer> Render<W> {
             ok_hold,
             in_cut: false,
             faded_out: false,
-            fast: Fast {
-                active: false,
-                skip: false,
-                frames: 0,
-                audio: [0; 2],
-                per_frame: audio_sample_rate.to_f64().unwrap_or(48_000.0) / backend.tps().to_f64().unwrap_or(60.0),
-                keep_pitch,
-                stretch: std::array::from_fn(|_| {
-                    sango_match::stretch::Stretcher::new(audio_sample_rate.to_integer().max(1))
-                }),
-                plain: Default::default(),
-                out: Vec::new(),
-            },
+            fast: Fast::new(audio_sample_rate, backend.tps(), keep_pitch),
             frame_size: (width, height),
             auto_drawn: [0; 2],
             // Opaque black: a canvas only ever draws its screens.
@@ -398,6 +309,158 @@ impl<W: Writer> Render<W> {
     pub fn tps(&self) -> f64 {
         self.tps
     }
+}
+
+/// The seat whose screen and audio lead the output: the recording's
+/// local side, or the other one under [`Request::swap_sides`].
+fn first_seat(local_player: usize, swap_sides: bool) -> Result<usize> {
+    if local_player >= 2 {
+        return Err(Error::BadLocalPlayer(local_player));
+    }
+    Ok(if swap_sides { 1 - local_player } else { local_player })
+}
+
+/// The seats, shown perspective first: the order of the video's
+/// screens and sound tracks.
+pub(super) fn seat_order(first_seat: usize) -> [usize; 2] {
+    [first_seat, 1 - first_seat]
+}
+
+/// Boot `set`'s pair ([`boot_cancellable`]) and drop the audio the boot
+/// piled up.
+fn boot_playback(
+    set: &sango_match::ReplaySet,
+    land_on: Option<&sango_match::Capture>,
+    observe: bool,
+    canceller: &Canceller,
+) -> Result<sango_match::Playback> {
+    canceller.check()?;
+    let booted = boot_cancellable(set, land_on, observe, canceller);
+    // A cancel during the walk fails the boot; say it as a cancel.
+    canceller.check()?;
+    let mut playback = booted?;
+    // Drop the audio the boot piled up (nothing drained during it).
+    playback.discard_audio();
+    Ok(playback)
+}
+
+/// A console the video doesn't show is still emulated (both consoles
+/// run the match), but nothing it draws is ever read: it skips drawing
+/// its picture, as a live match's remote seat does. Its sound is made
+/// only where the video has it.
+fn silence_unshown_seat(playback: &mut sango_match::Playback, other: usize, twosided: bool, audio: ExportAudio) {
+    if !twosided {
+        playback.set_seat_render(other, false);
+    }
+    if !twosided || audio == ExportAudio::ShownPlayer {
+        playback.set_seat_host_audio(other, false);
+    }
+}
+
+/// What the frame is composed at, times native, for the internal
+/// resolution `internal`: that resolution, letting the encoder's
+/// nearest-neighbor upscale reach the output when it divides evenly;
+/// otherwise the output resolution itself. With the encoder's upscale
+/// from it.
+fn compose_scale(scale: Option<usize>, internal: u32) -> (u32, u32) {
+    match scale {
+        None => (internal, 1),
+        Some(n) => {
+            let n = n.max(1) as u32;
+            if n % internal == 0 {
+                (internal, n / internal)
+            } else {
+                (n, 1)
+            }
+        }
+    }
+}
+
+/// The display renderer, on every seat the video shows, `seats` shown
+/// perspective first. A seat the engine can't give it to stays native,
+/// and so does the composition if none took it. Each is read back no
+/// bigger than the video shows its screens (see `readback_scale`).
+/// Which seats took it, by seat number, and whether one couldn't.
+fn start_display_renderers(
+    playback: &mut sango_match::Playback,
+    renderer: sango_match::DisplayRenderer,
+    seats: [usize; 2],
+    twosided: bool,
+    canvas: Option<&Canvas>,
+    layout: &sango_match::ScreenLayout,
+    scale: Option<usize>,
+    canceller: &Canceller,
+) -> Result<([bool; 2], bool)> {
+    let mut display = [false; 2];
+    let mut software_fallback = false;
+    if renderer.kind != sango_match::DisplayRendererKind::Native {
+        let internal = renderer.scale.clamp(1, 16) as u32;
+        for (slot, seat) in seats.into_iter().enumerate() {
+            if slot == 0 || twosided {
+                let shown = match canvas {
+                    Some(c) => c.seats.get(slot).map_or(0.0, SeatPlacement::largest_scale),
+                    None => compose_scale(scale, internal).0 as f32,
+                };
+                let seat_renderer = sango_match::DisplayRenderer {
+                    output_scale: readback_scale(internal, shown),
+                    ..renderer
+                };
+                display[seat] = playback.set_display_renderer(seat, seat_renderer, layout.composite_size());
+                // OpenGL couldn't start: this seat is drawn by the
+                // console's own (software) renderer instead.
+                software_fallback |= !display[seat];
+                canceller.check()?;
+            }
+        }
+    }
+    Ok((display, software_fallback))
+}
+
+/// The video's size and the encoder's upscale: one seat's canvas, or
+/// the two side by side.
+fn frame_size(side_size: (u32, u32), twosided: bool, canvas: Option<&Canvas>, encoder_scale: u32) -> (u32, u32, u32) {
+    let (width, height) = if twosided {
+        (side_size.0 * 2, side_size.1)
+    } else {
+        side_size
+    };
+    // A canvas is the frame, whatever the screens were drawn at.
+    match canvas {
+        Some(c) => (c.width, c.height, 1),
+        None => (width, height, encoder_scale),
+    }
+}
+
+/// Start the encoders, then open the destination: after the backend, so
+/// neither kind of failure can truncate a file it will never fill.
+fn open_encoder<W: Writer>(
+    settings: encoder_facade::Settings,
+    open_output: impl FnOnce() -> encoder_facade::Result<W>,
+    canceller: &Canceller,
+) -> Result<(encoder_facade::Session, encoder_facade::Output<W>)> {
+    canceller.check()?;
+    let session = encoder_facade::Session::new(settings, canceller)?;
+    canceller.check()?;
+    let output = encoder_facade::Output::new(open_output()?);
+    Ok((session, output))
+}
+
+/// The progress bar's 100%, in ticks from `base`. The re-sim stops at
+/// the last selected section's end (see `render_slice`), so that end is
+/// the bar's 100% — an export of only early sections (say, a
+/// random-battle recording's setup) would otherwise finish with the bar
+/// barely started. The last section has no closing mark; its selection
+/// means the re-sim runs the clip out.
+fn progress_total(rounds_mask: &[bool], clip: &Clip, playback: &sango_match::Playback, base: usize) -> usize {
+    let progress_stop = rounds_mask
+        .iter()
+        .rposition(|&s| s)
+        .and_then(|last| clip.round_marks.get(last))
+        .map_or(usize::MAX, |&t| t as usize);
+    (clip.end as usize)
+        .min(playback.total() as usize)
+        .min(progress_stop)
+        .saturating_sub(base)
 }
 
 /// Boot `set`'s pair for a render ([`sango_match::ReplaySet::linear_observed`]),

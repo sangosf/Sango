@@ -96,4 +96,19 @@ impl<W: Writer> Render<W> {
         let (c, seen) = self.cuts[i];
         c.cuts(tick, seen, self.ok_hold)
     }
+
+    /// A cut ("Skip Custom Screen"): the round goes on, nothing of it
+    /// is written. Whether the tick is still written, and whether its
+    /// sound fades in.
+    pub(super) fn gate_cut(&mut self, tick: u32, should_write: bool) -> (bool, bool) {
+        if self.ok_hold.is_some() {
+            self.note_ok(tick);
+        }
+        let cut = should_write && self.cut_at(tick);
+        // In after a cut, or after a tick faded out for a cut that turned
+        // out not to come (the OK seen on the tick it would have begun).
+        let fade_in = (std::mem::replace(&mut self.in_cut, cut) || self.faded_out) && !cut;
+        let should_write = should_write && !cut;
+        (should_write, fade_in)
+    }
 }

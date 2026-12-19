@@ -4,6 +4,8 @@
 
 use sango_match::screens::Arrangement;
 
+use crate::{Render, Writer};
+
 /// One screen's place on a [`Canvas`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placement {
@@ -107,6 +109,120 @@ pub(super) fn readback_scale(internal: u32, shown: f32) -> u8 {
         0
     } else {
         out as u8
+    }
+}
+
+impl<W: Writer> Render<W> {
+    /// An auto placement follows the console's 3D screen; when one
+    /// moves, what it drew before has to go. `order` is the seats, shown
+    /// perspective first.
+    pub(super) fn follow_auto_placements(&mut self, order: [usize; 2]) {
+        if let Some(canvas) = &self.canvas {
+            let mut moved = false;
+            for (slot, &seat) in order.iter().enumerate() {
+                let Some(placement) = canvas.seats.get(slot) else {
+                    continue;
+                };
+                if let Some(upper) = self.playback.side(seat).main_engine_upper() {
+                    let h = &mut self.main_engine[seat];
+                    *h = [upper, h[0], h[1]];
+                }
+                let (variant, _) = placement.pick(self.main_engine[seat]);
+                moved |= std::mem::replace(&mut self.auto_drawn[slot], variant) != variant;
+            }
+            if moved {
+                for px in self.frame.chunks_exact_mut(4) {
+                    px.copy_from_slice(&[0, 0, 0, 0xff]);
+                }
+            }
+        }
+    }
+}
+
+/// One seat's frame as `side` drew it, and the scale it is at: the
+/// display renderer's when `display` has it drawing the seat, else
+/// native.
+pub(super) fn read_seat_frame(side: &mut dyn sango_match::Side, display: bool) -> Option<(u32, Vec<u8>)> {
+    if display {
+        side.frame_scaled()
+    } else {
+        side.frame().map(|f| (1, f))
+    }
+}
+
+/// Draw the seat in `slot`'s frame `fb`, at `scale` times native, on
+/// the host's `canvas`: the placement `history` (the last three frames'
+/// main-engine screen) picks.
+pub(super) fn draw_on_canvas(
+    frame: &mut [u8],
+    canvas: &Canvas,
+    layout: &sango_match::ScreenLayout,
+    slot: usize,
+    history: [bool; 3],
+    scale: u32,
+    fb: &[u8],
+) {
+    // The seam's frame is the screens left to right;
+    // each goes where the host's canvas puts it.
+    let s = scale as usize;
+    let stride = layout.composite_size().0 as usize * s;
+    let (cw, ch) = (canvas.width as usize, canvas.height as usize);
+    let placements = canvas.seats.get(slot).map(|p| p.pick(history).1).unwrap_or(&[]);
+    for placement in placements {
+        let Some(screen) = layout.screens.get(placement.screen) else {
+            continue;
+        };
+        let x0: u32 = layout.screens[..placement.screen].iter().map(|s| s.width).sum();
+        let rect = sango_match::screens::SrcRect {
+            stride,
+            x: x0 as usize * s,
+            y: 0,
+            w: screen.width as usize * s,
+            h: screen.height as usize * s,
+        };
+        // The transform is from native pixels.
+        let mut m = placement.transform;
+        for v in &mut m[..4] {
+            *v /= s as f32;
+        }
+        sango_match::screens::draw_affine(fb, rect, frame, cw, ch, &m, canvas.smooth);
+    }
+}
+
+/// Put the seat in `slot`'s frame `fb`, at `scale` times native, in its
+/// column of the stacked frame: blitted at `compose_scale`, else
+/// restacked and resampled to the seat's `side_size` through
+/// `seat_scratch`.
+pub(super) fn place_in_column(
+    frame: &mut [u8],
+    seat_scratch: &mut Vec<u8>,
+    layout: &sango_match::ScreenLayout,
+    side_size: (u32, u32),
+    compose_scale: u32,
+    twosided: bool,
+    slot: usize,
+    scale: u32,
+    fb: &[u8],
+) {
+    let width = if twosided {
+        side_size.0 as usize * 2
+    } else {
+        side_size.0 as usize
+    };
+    let x = slot * side_size.0 as usize;
+    if scale == compose_scale {
+        blit_seat(frame, width, x, &layout.scaled(scale), fb);
+    } else {
+        // Restack at the frame's own scale, then resample
+        // into the seat's column.
+        let (sw, sh, stacked) = Arrangement::STACKED.rearrange(fb, &layout.scaled(scale));
+        let (dw, dh) = (side_size.0 as usize, side_size.1 as usize);
+        seat_scratch.resize(dw * dh * 4, 0);
+        sango_match::screens::resample(&stacked, sw as usize, sh as usize, seat_scratch, dw, dh);
+        for row in 0..dh {
+            let at = (row * width + x) * 4;
+            frame[at..at + dw * 4].copy_from_slice(&seat_scratch[row * dw * 4..(row + 1) * dw * 4]);
+        }
     }
 }
 

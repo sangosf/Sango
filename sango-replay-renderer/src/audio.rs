@@ -1,6 +1,8 @@
 //! A seat's sound on its way to the encoder: rate conversion, the fades
 //! at a cut, and the tracks the audio setting writes.
 
+use num_traits::ToPrimitive;
+
 use crate::encoder::{AUDIO_CHANNELS, LOSSY_SAMPLE_RATE};
 use crate::{ExportAudio, Render, Result, Writer};
 
@@ -96,11 +98,28 @@ pub(super) fn audio_converter(raw_output: bool) -> Box<dyn AudioConverter> {
 }
 
 impl<W: Writer> Render<W> {
+    /// The tick's sound, as the render's audio setting has it: faded in
+    /// after a cut, and out into the next.
+    pub(super) fn write_tick_audio(
+        &mut self,
+        fade_in: bool,
+        fade_out: bool,
+        fast: bool,
+        write_frame: bool,
+    ) -> Result<()> {
+        if fade_in || fade_out {
+            for pending in &mut self.pending {
+                fade(pending, fade_in);
+            }
+        }
+        self.write_pending_audio(fast, write_frame)
+    }
+
     /// Write the seats' converted sound for this tick to the tracks the
     /// audio setting says: the shown seat's alone (the other's dropped),
     /// a track each, or the two mixed into one. A sped-up stretch takes
     /// it through [`Fast`](crate::speedup::Fast) like any other track's.
-    pub(super) fn write_pending_audio(&mut self, fast: bool, write_frame: bool) -> Result<()> {
+    fn write_pending_audio(&mut self, fast: bool, write_frame: bool) -> Result<()> {
         let mixed = self.audio == ExportAudio::BothMixed;
         match self.audio {
             ExportAudio::ShownPlayer => self.pending[1].clear(),
@@ -124,6 +143,32 @@ impl<W: Writer> Render<W> {
             }
         }
         Ok(())
+    }
+}
+
+/// Drain one seat's tick of audio from `side` through `scratch`, and
+/// when the tick is written, convert it into `pending`.
+pub(super) fn drain_seat_audio(
+    side: &mut dyn sango_match::Side,
+    should_write: bool,
+    scratch: &mut [i16],
+    converter: &mut dyn AudioConverter,
+    samples: &mut Vec<i16>,
+    pending: &mut Vec<i16>,
+) {
+    let rate = side.audio_sample_rate().to_f64().unwrap();
+    loop {
+        // What landed is whatever fit: a drain fills as far as
+        // it goes and reports the console's whole total.
+        let written = side.drain_audio(scratch).min(scratch.len() / AUDIO_CHANNELS);
+        if written == 0 {
+            break;
+        }
+        if should_write {
+            let drained = &scratch[..written * AUDIO_CHANNELS];
+            let samples = converter.convert(rate, drained, samples);
+            pending.extend_from_slice(samples);
+        }
     }
 }
 

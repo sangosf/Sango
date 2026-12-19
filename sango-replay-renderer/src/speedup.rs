@@ -1,5 +1,8 @@
 //! The custom screens played at twice the speed.
 
+use num_rational::Ratio;
+use num_traits::ToPrimitive;
+
 use crate::encoder::AUDIO_CHANNELS;
 
 /// A sped-up stretch's state (see
@@ -12,18 +15,36 @@ pub(super) struct Fast {
     /// Frames written and audio frames written per track, since the
     /// stretch began: the audio is held to exactly the frames' length.
     pub(super) frames: u64,
-    pub(super) audio: [u64; 2],
+    audio: [u64; 2],
     /// Audio frames per video frame.
-    pub(super) per_frame: f64,
-    pub(super) keep_pitch: bool,
+    per_frame: f64,
+    keep_pitch: bool,
     /// Per track: the stretcher (pitch kept), or the plain buffer whose
     /// frame pairs are averaged (pitch up).
-    pub(super) stretch: [sango_match::stretch::Stretcher; 2],
-    pub(super) plain: [Vec<i16>; 2],
-    pub(super) out: Vec<i16>,
+    stretch: [sango_match::stretch::Stretcher; 2],
+    plain: [Vec<i16>; 2],
+    out: Vec<i16>,
 }
 
 impl Fast {
+    /// Not in a stretch, for sound at `audio_sample_rate` and frames at
+    /// `tps`, keeping its pitch or not.
+    pub(super) fn new(audio_sample_rate: Ratio<u32>, tps: Ratio<u32>, keep_pitch: bool) -> Self {
+        Fast {
+            active: false,
+            skip: false,
+            frames: 0,
+            audio: [0; 2],
+            per_frame: audio_sample_rate.to_f64().unwrap_or(48_000.0) / tps.to_f64().unwrap_or(60.0),
+            keep_pitch,
+            stretch: std::array::from_fn(|_| {
+                sango_match::stretch::Stretcher::new(audio_sample_rate.to_integer().max(1))
+            }),
+            plain: Default::default(),
+            out: Vec::new(),
+        }
+    }
+
     pub(super) fn reset(&mut self) {
         self.skip = false;
         self.frames = 0;
