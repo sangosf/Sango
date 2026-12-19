@@ -1309,23 +1309,60 @@ where
                 );
             });
 
+            // Sango: the rail's plate (its glow) runs over the page arrows
+            // too, and shows while one of them is under the pointer.
+            let lit_rails = theme.style(
+                &self.class,
+                Status::Hovered {
+                    is_horizontal_scrollbar_hovered: true,
+                    is_vertical_scrollbar_hovered: true,
+                    is_horizontal_scrollbar_disabled: false,
+                    is_vertical_scrollbar_disabled: false,
+                },
+            );
             let draw_scrollbar =
                 |renderer: &mut Renderer,
                  style: Rail,
                  scrollbar: &internals::Scrollbar| {
-                    if scrollbar.bounds.width > 0.0
-                        && scrollbar.bounds.height > 0.0
-                        && (style.background.is_some()
-                            || (style.border.color != Color::TRANSPARENT
-                                && style.border.width > 0.0))
+                    let (plate, plate_style) = match scrollbar.arrows {
+                        Some([first, last]) => {
+                            let over_arrow = cursor_over_arrow(cursor_raw, &first)
+                                || cursor_over_arrow(cursor_raw, &last);
+                            let lit = if scrollbar.bounds.height > scrollbar.bounds.width {
+                                lit_rails.vertical_rail
+                            } else {
+                                lit_rails.horizontal_rail
+                            };
+                            let plate_style = if over_arrow && style.background.is_none() {
+                                Rail { background: lit.background, ..style }
+                            } else {
+                                style
+                            };
+                            let mut plate = first.union(&last);
+                            if scrollbar.bounds.height > scrollbar.bounds.width {
+                                plate.x = scrollbar.bounds.x;
+                                plate.width = scrollbar.bounds.width;
+                            } else {
+                                plate.y = scrollbar.bounds.y;
+                                plate.height = scrollbar.bounds.height;
+                            }
+                            (plate, plate_style)
+                        }
+                        None => (scrollbar.bounds, style),
+                    };
+                    if plate.width > 0.0
+                        && plate.height > 0.0
+                        && (plate_style.background.is_some()
+                            || (plate_style.border.color != Color::TRANSPARENT
+                                && plate_style.border.width > 0.0))
                     {
                         renderer.fill_quad(
                             renderer::Quad {
-                                bounds: scrollbar.bounds,
-                                border: style.border,
+                                bounds: plate,
+                                border: plate_style.border,
                                 ..renderer::Quad::default()
                             },
-                            style.background.unwrap_or(Background::Color(
+                            plate_style.background.unwrap_or(Background::Color(
                                 Color::TRANSPARENT,
                             )),
                         );
