@@ -279,6 +279,10 @@ pub(super) struct OverlayDrag<M> {
     /// The draggable boxes, drawn last on top: slot, size factor, box
     /// (video pixels), colour.
     pub items: Vec<(usize, f32, Rectangle, Color)>,
+    /// The screens a moved box snaps to (video pixels: left, top, right,
+    /// bottom), and the margin it keeps beside them and from the edges.
+    pub screens: Vec<(f32, f32, f32, f32)>,
+    pub margin: f32,
     pub on_place: Box<dyn Fn(usize, crate::config::PadPlace) -> M>,
     /// A box double-clicked: back to its default place and size.
     pub on_reset: Box<dyn Fn(usize) -> M>,
@@ -328,8 +332,17 @@ impl<M> OverlayDrag<M> {
                 scale: g.factor * grow,
             }
         } else {
-            let x = (r.x + dx).clamp(0.0, (vw - r.width).max(0.0));
-            let y = (r.y + dy).clamp(0.0, (vh - r.height).max(0.0));
+            // Snapped within 8 preview pixels, then kept inside.
+            let (x, y) = super::canvas::snapped(
+                (r.x + dx, r.y + dy),
+                (r.width, r.height),
+                &self.screens,
+                (vw, vh),
+                self.margin,
+                8.0 / k,
+            );
+            let x = x.clamp(0.0, (vw - r.width).max(0.0));
+            let y = y.clamp(0.0, (vh - r.height).max(0.0));
             crate::config::PadPlace {
                 x: x / vw,
                 y: y / vh,

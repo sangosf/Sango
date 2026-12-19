@@ -199,6 +199,42 @@ fn scene_seats(scene: &layout_editor::Scene) -> Vec<Vec<Placement>> {
     seats
 }
 
+/// Each seat's screens in a video of `area` drawn with `sizing`, the
+/// shown player's first, the other console's picture-in-picture (its
+/// top screen alone) last.
+fn seats_in(layout: &config::ReplayExportLayout, area: (f32, f32), sizing: ds_layout::Sizing) -> Vec<Vec<Placement>> {
+    let scene = scene(layout, area, sizing);
+    let mut seats = scene_seats(&scene);
+    if let Some(((x0, y0, x1, y1), _)) = scene.pip_rect(1.0) {
+        let main = scene.panes()[0].params;
+        seats.push(place(ds_layout::pip_params(main), (x0, y0, x1 - x0, y1 - y0)));
+    }
+    seats
+}
+
+/// Every screen of a `width` × `height` video with `layout`, each of
+/// Auto's turns among them (video pixels: left, top, right, bottom),
+/// by seat, the shown player's first.
+pub fn screen_bounds(layout: &config::ReplayExportLayout, width: u32, height: u32) -> Vec<Vec<(f32, f32, f32, f32)>> {
+    let layout = &fit_shape(layout);
+    let area = (width as f32, height as f32);
+    let sizings = if layout.display.sizing == ds_layout::Sizing::Auto {
+        vec![ds_layout::Sizing::Even, ds_layout::Sizing::EmphasizeTop, ds_layout::Sizing::EmphasizeBottom]
+    } else {
+        vec![layout.display.sizing]
+    };
+    let mut out: Vec<Vec<(f32, f32, f32, f32)>> = Vec::new();
+    for sizing in sizings {
+        for (i, seat) in seats_in(layout, area, sizing).into_iter().enumerate() {
+            if out.len() <= i {
+                out.push(Vec::new());
+            }
+            out[i].extend(seat.iter().map(|p| ds_layout::screen_bounds(&p.transform)));
+        }
+    }
+    out
+}
+
 /// The canvas for an export with `layout`, at `scale` times native for
 /// a video that fits its screens (`0`, raw output, is `1`).
 pub fn canvas(layout: &config::ReplayExportLayout, scale: u8) -> Canvas {
@@ -222,16 +258,7 @@ pub fn canvas(layout: &config::ReplayExportLayout, scale: u8) -> Canvas {
         },
     };
     let area = (width as f32, height as f32);
-    let seats_at = |sizing| {
-        let scene = scene(layout, area, sizing);
-        let mut seats = scene_seats(&scene);
-        // The other console's picture-in-picture: its top screen alone.
-        if let Some(((x0, y0, x1, y1), _)) = scene.pip_rect(1.0) {
-            let main = scene.panes()[0].params;
-            seats.push(place(ds_layout::pip_params(main), (x0, y0, x1 - x0, y1 - y0)));
-        }
-        seats
-    };
+    let seats_at = |sizing| seats_in(layout, area, sizing);
     let seats = if layout.display.sizing == ds_layout::Sizing::Auto {
         let [even, upper, lower] =
             [ds_layout::Sizing::Even, ds_layout::Sizing::EmphasizeTop, ds_layout::Sizing::EmphasizeBottom].map(seats_at);
@@ -501,7 +528,11 @@ pub fn pov_spot(
     ((x.clamp(0.0, (w - cw).max(0.0)), y.clamp(0.0, (h - ch).max(0.0))), k)
 }
 
-/// [`input_spots`] for pads that weren't moved.
+/// [`input_spots`] for pads that weren't moved: beside their player's
+/// screens, the margin away from them, in the middle of their side,
+/// on the side toward the video's nearer edge where it fits (else the
+/// other side, below, above); where none fits, a corner (the player's
+/// screens' bottom left, the other player's the video's bottom right).
 fn default_spots(
     layout: &config::ReplayExportLayout,
     width: u32,
@@ -512,16 +543,82 @@ fn default_spots(
     let (w, h) = (width as f32, height as f32);
     // The player's 12 px margin, at the chips' scale.
     let m = 12.0 * scale;
+    let (cw, ch) = chip;
+    let seats = screen_bounds(layout, width, height);
+    let screens: Vec<Bounds> = seats.iter().flatten().copied().collect();
+    let shared = |seat: usize| -> Option<Bounds> {
+        let mut b = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for &(x0, y0, x1, y1) in seats.get(seat)? {
+            b = (b.0.min(x0), b.1.min(y0), b.2.max(x1), b.3.max(y1));
+        }
+        (b.2 > b.0).then_some(b)
+    };
+    let clear = |(x, y): (f32, f32), taken: &[(f32, f32)]| {
+        let inside = x >= -0.5 && y >= -0.5 && x + cw <= w + 0.5 && y + ch <= h + 0.5;
+        let hits = |(a0, b0, a1, b1): Bounds| x < a1 && x + cw > a0 && y < b1 && y + ch > b0;
+        inside && !screens.iter().any(|&s| hits(s)) && !taken.iter().any(|&(px, py)| hits((px, py, px + cw, py + ch)))
+    };
     let corner = |(x, y, _pw, ph): (f32, f32, f32, f32)| (x + m, y + ph - m - chip.1);
-    // The other player's, when shown: the video's bottom-right corner,
-    // where the player puts the opponent's pad.
-    let other = (w - m - chip.0, h - m - chip.1);
-    match layout.opponent {
-        OpponentView::Off => vec![corner((0.0, 0.0, w, h))],
-        OpponentView::StackHorizontally => vec![corner((0.0, 0.0, w / 2.0, h)), other],
-        OpponentView::StackVertically => vec![corner((0.0, 0.0, w, h / 2.0)), other],
-        OpponentView::PictureInPicture => vec![corner((0.0, 0.0, w, h)), other],
+    let fallback = |seat: usize| {
+        if seat == 0 {
+            match layout.opponent {
+                OpponentView::StackHorizontally => corner((0.0, 0.0, w / 2.0, h)),
+                OpponentView::StackVertically => corner((0.0, 0.0, w, h / 2.0)),
+                _ => corner((0.0, 0.0, w, h)),
+            }
+        } else {
+            (w - m - cw, h - m - ch)
+        }
+    };
+    let count = if layout.opponent == OpponentView::Off { 1 } else { 2 };
+    let mut taken = Vec::new();
+    for seat in 0..count {
+        let spot = shared(seat)
+            .and_then(|(x0, y0, x1, y1)| {
+                let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+                let mid_y = (cy - ch / 2.0).clamp(0.0, (h - ch).max(0.0));
+                let mid_x = (cx - cw / 2.0).clamp(0.0, (w - cw).max(0.0));
+                let left = (x0 - m - cw, mid_y);
+                let right = (x1 + m, mid_y);
+                let (near, far) = if cx > w / 2.0 { (right, left) } else { (left, right) };
+                [near, far, (mid_x, y1 + m), (mid_x, y0 - m - ch)]
+                    .into_iter()
+                    .find(|&p| clear(p, &taken))
+            })
+            .unwrap_or_else(|| fallback(seat));
+        taken.push(spot);
     }
+    taken
+}
+
+/// Where a box `size` big dragged to `at` (video pixels) snaps: an edge
+/// lined up with a screen's edge, beside a screen the margin `m` away,
+/// centred on a screen, or the margin in from the video's edge, when
+/// within `reach` of one, each way on its own.
+pub fn snapped(
+    at: (f32, f32),
+    size: (f32, f32),
+    screens: &[(f32, f32, f32, f32)],
+    video: (f32, f32),
+    m: f32,
+    reach: f32,
+) -> (f32, f32) {
+    let (w, h) = size;
+    let best = |v: f32, targets: Vec<f32>| {
+        targets
+            .into_iter()
+            .map(|t| (t, (t - v).abs()))
+            .filter(|&(_, d)| d <= reach)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(v, |(t, _)| t)
+    };
+    let mut xs = vec![m, video.0 - m - w];
+    let mut ys = vec![m, video.1 - m - h];
+    for &(x0, y0, x1, y1) in screens {
+        xs.extend([x0 - m - w, x1 + m, x0, x1 - w, (x0 + x1 - w) / 2.0]);
+        ys.extend([y0 - m - h, y1 + m, y0, y1 - h, (y0 + y1 - h) / 2.0]);
+    }
+    (best(at.0, xs), best(at.1, ys))
 }
 
 #[cfg(test)]
@@ -894,5 +991,47 @@ mod tests {
         for i in 0..2 {
             assert!((before[i].0 - shift[i].0 - after[i].0).abs() < 1.5, "{i}: {before:?} {after:?} {shift:?}");
         }
+    }
+
+    /// Unmoved pads sit beside their player's screens, the margin away
+    /// and centred on them, clear of every screen and inside the video.
+    #[test]
+    fn unmoved_pads_sit_beside_their_players_screens() {
+        use crate::platform::video::ds_layout::{LayoutType, Sizing};
+        let chip = (200.0, 180.0);
+        for opponent in [OpponentView::StackVertically, OpponentView::StackHorizontally, OpponentView::Off] {
+            // Horizontal alone fills the width: the pad goes under.
+            let mut l = layout();
+            l.display.layout = LayoutType::Horizontal;
+            l.display.sizing = Sizing::Even;
+            l.opponent = opponent;
+            l.size = Some((1920, 1080));
+            let seats = screen_bounds(&l, 1920, 1080);
+            let spots = default_spots(&l, 1920, 1080, chip, 1.0);
+            for (seat, &(x, y)) in spots.iter().enumerate() {
+                assert!(x >= 0.0 && y >= 0.0 && x + chip.0 <= 1920.0 && y + chip.1 <= 1080.0, "{opponent:?} {seat}: inside");
+                for &(a0, b0, a1, b1) in seats.iter().flatten() {
+                    assert!(!(x < a1 && x + chip.0 > a0 && y < b1 && y + chip.1 > b0), "{opponent:?} {seat}: clear");
+                }
+                let (x0, y0, x1, y1) = seats[seat]
+                    .iter()
+                    .fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |b, s| (b.0.min(s.0), b.1.min(s.1), b.2.max(s.2), b.3.max(s.3)));
+                // To a side and centred on it, or (no room there) under
+                // or over them, centred.
+                let side = ((x + chip.0 + 12.0 - x0).abs() < 0.5 || (x - 12.0 - x1).abs() < 0.5)
+                    && (y + chip.1 / 2.0 - (y0 + y1) / 2.0).abs() < 1.0;
+                let end = ((y + chip.1 + 12.0 - y0).abs() < 0.5 || (y - 12.0 - y1).abs() < 0.5)
+                    && (x + chip.0 / 2.0 - (x0 + x1) / 2.0).abs() < 1.0;
+                assert!(side || end, "{opponent:?} {seat}: beside ({x}, {y}) vs ({x0}, {y0})..({x1}, {y1})");
+            }
+        }
+    }
+
+    /// A box near a screen's edge snaps beside it; far away, it stays.
+    #[test]
+    fn dragged_boxes_snap_beside_screens() {
+        let screens = [(500.0, 100.0, 900.0, 400.0)];
+        assert_eq!(snapped((285.0, 203.0), (200.0, 100.0), &screens, (1920.0, 1080.0), 12.0, 8.0), (288.0, 200.0));
+        assert_eq!(snapped((100.0, 600.0), (200.0, 100.0), &screens, (1920.0, 1080.0), 12.0, 8.0), (100.0, 600.0));
     }
 }

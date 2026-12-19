@@ -199,6 +199,11 @@ pub(super) fn export_page<'a>(
                     Some((slot, factor, b.rect, color))
                 })
                 .collect(),
+            screens: super::canvas::screen_bounds(&settings.layout, video_size.0, video_size.1)
+                .into_iter()
+                .flatten()
+                .collect(),
+            margin: 12.0 * (video_size.1 as f32 / 1080.0).max(0.5) * config.ui_scale,
             on_place: Box::new(|slot, place| Message::Export(ExportMessage::SetOverlayPlace(slot, place))),
             on_reset: Box::new(|slot| Message::Export(ExportMessage::ResetOverlayPlace(slot))),
         };
