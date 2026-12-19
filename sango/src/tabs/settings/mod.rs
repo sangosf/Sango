@@ -167,6 +167,9 @@ pub enum Message {
     /// "Star Force 3: direct input" toggled. Persisted to
     /// `config.sf3_direct_input`; applies to matches started afterwards.
     ToggleSf3DirectInput(bool),
+    /// "Sim 15" toggled. Persisted to `config.sf3_sim15`; applies to
+    /// matches started afterwards.
+    ToggleSf3Sim15(bool),
     /// "Remove Game default Input Delay in single player" toggled.
     /// Persisted to `config.sf3_solo_input`; applies to single-player
     /// sessions started afterwards.
@@ -279,6 +282,7 @@ pub enum ConfigChange {
     RelayMode(config::RelayMode),
     ShowOpponentSetup(bool),
     Sf3DirectInput(bool),
+    Sf3Sim15(bool),
     Sf3SoloInput(bool),
     ModList(String),
     /// New root data folder picked. The App points `config.data_path` at it,
@@ -399,6 +403,7 @@ impl State {
             Message::RelayModeChanged(m) => Some(ConfigChange::RelayMode(m)),
             Message::ToggleShowOpponentSetup(b) => Some(ConfigChange::ShowOpponentSetup(b)),
             Message::ToggleSf3DirectInput(b) => Some(ConfigChange::Sf3DirectInput(b)),
+            Message::ToggleSf3Sim15(b) => Some(ConfigChange::Sf3Sim15(b)),
             Message::ToggleSf3SoloInput(b) => Some(ConfigChange::Sf3SoloInput(b)),
             Message::ModListChanged(s) => Some(ConfigChange::ModList(s)),
             // Effects, taken by `update` before this.

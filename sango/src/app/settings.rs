@@ -276,6 +276,12 @@ impl App {
                 self.config.sf3_direct_input = b;
                 sango_library::game::set_sf3_direct_input(b);
             }
+            // The same: sampled when the next match starts, and by the
+            // lobby's sim-version check.
+            C::Sf3Sim15(b) => {
+                self.config.sf3_sim15 = b;
+                sango_library::game::set_sf3_sim15(b);
+            }
             // Sampled when the next single-player session starts.
             C::Sf3SoloInput(b) => self.config.sf3_solo_input = b,
             C::Theme(t) => self.config.theme = t,

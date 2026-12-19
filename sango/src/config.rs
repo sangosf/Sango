@@ -1280,8 +1280,8 @@ pub struct Config {
     /// bad connections on purpose.
     #[serde(default)]
     pub net_sim_tester: bool,
-    /// Debug tab: Star Force 3 matches on sim 15 (longer CPU slices)
-    /// instead of sim 14. Both players must agree.
+    /// Settings > Netplay: Star Force 3 matches on sim 15 (longer CPU
+    /// slices) instead of sim 14. Both players must agree.
     #[serde(default)]
     pub sf3_sim15: bool,
     /// Debug tab: in a match, show the frame before instead of one that

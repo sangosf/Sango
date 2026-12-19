@@ -63,6 +63,10 @@ pub(super) fn settings_netplay<'a>(lang: &'a LanguageIdentifier, config: &'a con
             toggle(config.sf3_direct_input, Message::ToggleSf3DirectInput),
         ))
         .push(option_row(
+            t!(lang, "settings-sf3-sim15"),
+            toggle(config.sf3_sim15, Message::ToggleSf3Sim15),
+        ))
+        .push(option_row(
             t!(lang, "settings-sf3-solo-input"),
             toggle(config.sf3_solo_input, Message::ToggleSf3SoloInput),
         ));

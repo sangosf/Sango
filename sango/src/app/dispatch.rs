@@ -169,8 +169,6 @@ impl App {
                 sango_session::singleplayer::RUN_AHEAD.store(n, std::sync::atomic::Ordering::Relaxed);
                 iced::Task::none()
             }
-            // Sampled when the next match starts (and by the lobby's
-            // sim-version check); replays keep the sim they were made on.
             Message::DebugResetPackageNotes => {
                 self.config.package_notes.clear();
                 self.persist_config();
@@ -178,12 +176,6 @@ impl App {
             }
             Message::DebugPackageNote(changes) => {
                 self.debug_package_note(changes);
-                iced::Task::none()
-            }
-            Message::DebugSim15(on) => {
-                self.config.sf3_sim15 = on;
-                self.persist_config();
-                sango_library::game::set_sf3_sim15(on);
                 iced::Task::none()
             }
             Message::DebugSnapshotTest(on) => {

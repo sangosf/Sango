@@ -360,7 +360,6 @@ impl App {
                     lang,
                     self.debug_gallery,
                     self.config.net_sim_tester,
-                    self.config.sf3_sim15,
                     self.config.hold_guessed_frames,
                     self.config.game_window,
                     self.picked_mod().map(|(_, p)| p.manifest.title.clone()),
@@ -674,7 +673,6 @@ fn debug_view<'a>(
     lang: &'a LanguageIdentifier,
     gallery: bool,
     net_sim: bool,
-    sim15: bool,
     hold_guessed: bool,
     game_window: crate::config::GameWindow,
     picked_mod: Option<String>,
@@ -731,10 +729,6 @@ fn debug_view<'a>(
                 .label(t!(lang, "debug-net-sim"))
                 .on_toggle(Message::DebugNetSim),
             text(t!(lang, "debug-net-sim-tip")).size(13),
-            checkbox(sim15)
-                .label(t!(lang, "debug-sim15"))
-                .on_toggle(Message::DebugSim15),
-            text(t!(lang, "debug-sim15-tip")).size(13),
             checkbox(hold_guessed)
                 .label(t!(lang, "debug-hold-guessed"))
                 .on_toggle(Message::DebugHoldGuessed),

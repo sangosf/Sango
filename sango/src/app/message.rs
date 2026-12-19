@@ -66,7 +66,6 @@ pub enum Message {
     DebugIgnoreLimits(bool),
     /// Debug tab: the netgraph's network conditions flyout.
     DebugNetSim(bool),
-    DebugSim15(bool),
     /// Debug tab: hold back match frames that may show a guessed input.
     DebugHoldGuessed(bool),
     /// Debug tab: log the window's redraws each second.
