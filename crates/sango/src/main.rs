@@ -249,6 +249,29 @@ fn run_app() -> iced::Result {
     // The GPU names, for the netplay log's header.
     #[allow(unused_mut)]
     let mut gpus: Vec<String> = Vec::new();
+    // Under Wine (Linux, macOS) DX12 is out: Wine's shader compiler
+    // can't build iced's MSAA blit shader (FXC "Shader model 5.1+
+    // resource array"), so the window panics before it opens. Vulkan
+    // goes straight to the host's driver; with no Vulkan adapter, GL.
+    #[cfg(windows)]
+    if std::env::var_os("WGPU_BACKEND").is_none() && platform::under_wine() {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::VULKAN,
+            ..Default::default()
+        });
+        let adapters = instance.enumerate_adapters(wgpu::Backends::VULKAN);
+        let backend = if adapters.is_empty() { "gl" } else { "vulkan" };
+        log::info!("running under Wine: using the {backend} backend (set WGPU_BACKEND to override)");
+        gpus = adapters
+            .iter()
+            .map(|a| {
+                let info = a.get_info();
+                format!("{:?} {}", info.backend, info.name)
+            })
+            .collect();
+        // SAFETY: still single-threaded here (see below).
+        std::env::set_var("WGPU_BACKEND", backend);
+    }
     #[cfg(windows)]
     if std::env::var_os("WGPU_BACKEND").is_none() {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {

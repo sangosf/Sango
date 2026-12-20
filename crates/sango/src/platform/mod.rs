@@ -24,6 +24,26 @@ pub mod video;
 #[cfg(target_os = "windows")]
 pub mod win_icon;
 
+/// Whether this Windows build is running under Wine (Linux, macOS):
+/// Wine's ntdll exports `wine_get_version`, which Windows' never has.
+pub fn under_wine() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+        let ntdll: Vec<u16> = "ntdll.dll\0".encode_utf16().collect();
+        // SAFETY: ntdll is loaded in every process; the name strings are
+        // NUL-terminated and outlive the calls; the handle isn't freed.
+        unsafe {
+            let module = GetModuleHandleW(ntdll.as_ptr());
+            !module.is_null() && GetProcAddress(module, c"wine_get_version".as_ptr().cast()).is_some()
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
 /// Run this process at High priority (Windows): on a busy machine the
 /// match, its sound and the window get the CPU before ordinary programs,
 /// so a background task can't make a tick late. Sango sleeps between
