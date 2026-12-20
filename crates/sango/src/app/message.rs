@@ -61,6 +61,9 @@ pub enum Message {
     /// The save editor's preview of a pick, built off the window thread,
     /// landed; [`super::App`] shows it only if it's still the one waited on.
     SavePreviewBuilt(super::preview_load::PreviewToken, super::preview_load::BuiltPreview),
+    /// The other SF3 region's editor assets, built ahead, are kept (or
+    /// the build ended without them).
+    RegionAssetsWarmed,
     TabSelected(Tab),
     /// The top bar's logo was clicked (7 in a row arm the Debug tab
     /// switch).

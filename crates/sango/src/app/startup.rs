@@ -100,6 +100,7 @@ impl App {
             play_link_waits_on_preview: false,
             family_enter_waits_on_preview: false,
             save_pictures_building: None,
+            region_warm: None,
             startup_watch_link: init_spectate_code,
             rom_actions: Vec::new(),
             scanners,

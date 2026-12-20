@@ -71,6 +71,9 @@ pub struct App {
     /// built off the UI thread, so each is started once
     /// ([`App::sync_save_pictures`]).
     pub(super) save_pictures_building: Option<(crate::library::rom::GameRef, Vec<crate::library::mods::ModKey>)>,
+    /// The other SF3 region's version and stack whose editor assets are
+    /// being built ahead ([`App::warm_region_counterpart`]).
+    pub(super) region_warm: Option<(crate::library::rom::GameRef, Vec<crate::library::mods::ModKey>)>,
     pub(super) startup_watch_link: Option<String>,
     pub(super) rom_actions: Vec<RomAction>,
     pub(super) welcome: tabs::welcome::State,

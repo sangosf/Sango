@@ -255,6 +255,22 @@ impl Selection {
         self.restore_mods(config);
     }
 
+    /// What switching to the other SF3 region would pick: the same
+    /// edition's version there, with the stack remembered for it, when
+    /// its ROM is here and the save stays the same. `None` off SF3.
+    pub fn region_counterpart(&self, catalog: &Catalog, config: &Config) -> Option<(rom::GameRef, Vec<mods::ModKey>)> {
+        let game = self.game?;
+        let other = match game.family_and_variant().0 {
+            "sf3" => "rnr3",
+            "rnr3" => "sf3",
+            _ => return None,
+        };
+        let mut next = self.clone();
+        next.pick_family(other, catalog, config);
+        let target = next.game.filter(|target| *target != game && next.save.is_some() && next.save == self.save)?;
+        Some((target, next.mods))
+    }
+
     /// Whether an open editor for `game` and `path` can carry its session
     /// into this selection, including between SF3 regions of the same edition.
     pub fn keeps_editor_session(&self, game: rom::GameRef, path: &Path) -> bool {

@@ -163,6 +163,10 @@ impl App {
             Message::AnimTick => iced::Task::none(),
             Message::SavePicturesBuilt { game, mods, finished } => self.save_pictures_built(game, mods, finished),
             Message::SavePreviewBuilt(token, built) => self.finish_save_preview(token, built),
+            Message::RegionAssetsWarmed => {
+                self.region_warm = None;
+                iced::Task::none()
+            }
             Message::Quit => self.quit(),
             Message::Exit => iced::exit(),
             Message::GameWindowFullscreen(id) => self.toggle_game_window_fullscreen(id),
@@ -533,7 +537,7 @@ impl App {
 fn allowed_in_setup(message: &Message) -> bool {
     matches!(
         message,
-        Message::NoOp | Message::AnimTick | Message::SavePicturesBuilt { .. } | Message::SavePreviewBuilt(..) | Message::Welcome(_) | Message::Rescanned(..)
+        Message::NoOp | Message::AnimTick | Message::SavePicturesBuilt { .. } | Message::SavePreviewBuilt(..) | Message::RegionAssetsWarmed | Message::Welcome(_) | Message::Rescanned(..)
             | Message::AutoScan | Message::AutoScanned(..) | Message::RefreshModList | Message::ModListRefreshed | Message::RomCheckFinished(..) | Message::Quit | Message::Exit
             | Message::Window(..) | Message::WindowMaximizedQueried { .. } | Message::WindowScaleQueried { .. }
     )

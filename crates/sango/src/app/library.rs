@@ -483,7 +483,7 @@ impl App {
             Ok(prepared) => {
                 self.preview_loads.cancel();
                 self.show_preview(Ok(prepared), after);
-                return iced::Task::none();
+                return self.warm_region_counterpart();
             }
             Err(save) => save,
         };
@@ -503,6 +503,37 @@ impl App {
                 let built = built.unwrap_or_else(|e| Err(format!("the build stopped: {e}")));
                 Message::SavePreviewBuilt(token, BuiltPreview::new(built))
             },
+        )
+    }
+
+    /// Build ahead, off the window thread, the editor assets of the open
+    /// save's other SF3 region (its version there and the stack picked
+    /// for it): switching regions then finds them kept and shows the save
+    /// as fast as a save switch, with no build to wait for and no asset
+    /// load holding the window. Not while a match or replay runs.
+    fn warm_region_counterpart(&mut self) -> iced::Task<Message> {
+        if self.session.is_active() || self.region_warm.is_some() || self.loaded.is_none() {
+            return iced::Task::none();
+        }
+        let Some((game, mods)) = self.loadout.region_counterpart(&self.scanners, &self.config) else {
+            return iced::Task::none();
+        };
+        self.region_warm = Some((game, mods.clone()));
+        let scanners = self.scanners.clone();
+        iced::Task::perform(
+            tokio::task::spawn_blocking(move || {
+                let started = std::time::Instant::now();
+                match scanners.resolver(crate::library::storage()).warm_preview_assets(game, &mods) {
+                    Ok(true) => log::info!(
+                        "save preview: built {:?}'s assets ahead in {:.0?}",
+                        game.family_and_variant(),
+                        started.elapsed()
+                    ),
+                    Ok(false) => {}
+                    Err(e) => log::warn!("save preview: building {:?}'s assets ahead: {e}", game.family_and_variant()),
+                }
+            }),
+            |_| Message::RegionAssetsWarmed,
         )
     }
 
@@ -572,7 +603,7 @@ impl App {
                 if let Some(built) = built.take() {
                     self.show_preview(built, after);
                 }
-                iced::Task::none()
+                self.warm_region_counterpart()
             }
             // The pick changed with no rebuild asked for: the editor on
             // screen isn't left standing in for it.
