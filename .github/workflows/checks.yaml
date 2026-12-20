@@ -1,9 +1,7 @@
 name: checks
 
+# Started by hand only (private repo: every run costs Actions minutes).
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

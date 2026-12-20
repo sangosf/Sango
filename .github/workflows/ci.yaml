@@ -19,12 +19,10 @@ name: ci
 # the vendored C and C++ (melonDS, libdatachannel, Mbed TLS) that
 # dominates a cold build. The dependency crates still compile at release
 # time.
+# Started by hand only: on a private repo every run costs Actions
+# minutes (Windows 2x, macOS 10x), and main takes many pushes a day.
+# Run it before a tag to warm the cache the release jobs restore.
 on:
-  push:
-    branches:
-      - main
-  # Caches are evicted after 7 days unused, and the tail end of a quiet
-  # week would otherwise hit a tag build cold. This refills on demand.
   workflow_dispatch:
 
 # melonds-rs (with its melonDS submodule), melonds-rollback and getgud
