@@ -540,6 +540,9 @@ fn allowed_in_setup(message: &Message) -> bool {
         Message::NoOp | Message::AnimTick | Message::SavePicturesBuilt { .. } | Message::SavePreviewBuilt(..) | Message::RegionAssetsWarmed | Message::Welcome(_) | Message::Rescanned(..)
             | Message::AutoScan | Message::AutoScanned(..) | Message::RefreshModList | Message::ModListRefreshed | Message::RomCheckFinished(..) | Message::Quit | Message::Exit
             | Message::Window(..) | Message::WindowMaximizedQueried { .. } | Message::WindowScaleQueried { .. }
+            // The list fetched at start, for the Spectate tab's dot: it
+            // can come back before the library scan is done.
+            | Message::SpectateList(..)
     )
 }
 

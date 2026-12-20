@@ -79,7 +79,7 @@ impl App {
         // new match being played puts it up.
         if main_ready && self.tab != Tab::Spectate && !self.session.is_active() {
             subs.push(
-                iced::time::every(std::time::Duration::from_secs(15))
+                iced::time::every(std::time::Duration::from_secs(10))
                     .map(|_| Message::Spectate(tabs::spectate::Message::Refresh)),
             );
         }
