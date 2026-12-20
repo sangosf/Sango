@@ -150,15 +150,7 @@ impl App {
         }
         match message {
             Message::NoOp => iced::Task::none(),
-            Message::AnimTick => {
-                if self.entrance_restarts_on_tick > 0 {
-                    self.entrance_restarts_on_tick -= 1;
-                    if let Some(loaded) = self.loaded.as_mut() {
-                        loaded.editor.restart_view_entrance(loaded.state.as_mut());
-                    }
-                }
-                iced::Task::none()
-            }
+            Message::AnimTick => iced::Task::none(),
             Message::SavePicturesBuilt { game, mods, finished } => self.save_pictures_built(game, mods, finished),
             Message::SavePreviewBuilt(token, built) => self.finish_save_preview(token, built),
             Message::Quit => self.quit(),

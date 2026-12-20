@@ -67,12 +67,6 @@ pub struct App {
     /// SF3 share saves): its entrance plays when the save lands, with
     /// the save view's own, so the pane doesn't rise twice.
     pub(super) family_enter_waits_on_preview: bool,
-    /// Frame ticks left on which the save view's entrance starts over:
-    /// a save shown in another version (its session kept) draws its
-    /// first frame slowly (new text and pictures for that version), so
-    /// the rise is timed from the frames after it, not from the slow
-    /// one, which would make it skip ahead.
-    pub(super) entrance_restarts_on_tick: u8,
     /// The game and Mod and Patches whose save-row pictures are being
     /// built off the UI thread, so each is started once
     /// ([`App::sync_save_pictures`]).

@@ -518,10 +518,6 @@ impl App {
         if after.keep_session {
             loaded.editor.adopt_session(previous, loaded);
             loaded.editor.restart_view_entrance(loaded.state.as_mut());
-            // Held at the start through the slow first frame (see
-            // `entrance_restarts_on_tick`): the next two ticks start it
-            // again, the second covering a tick that was already queued.
-            self.entrance_restarts_on_tick = 2;
         } else if after.keep_view && previous.game == loaded.game && previous.save_path == loaded.save_path {
             loaded
                 .editor

@@ -10,7 +10,7 @@
 use iced::animation::{Animation, Easing};
 use iced::time::Instant;
 use iced::Element;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::LazyLock;
 
 /// One duration for every show/hide transition in the app, so all
@@ -99,9 +99,28 @@ pub fn any_active() -> bool {
 ///
 /// [`start`]: Enter::start
 /// [`progress`]: Enter::progress
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Enter {
     anim: Animation<f32>,
+    /// When the timeline was started, for [`Enter::start_after_first_frame`].
+    started: Instant,
+    /// [`Enter::start_after_first_frame`]'s hold: 2 until the first
+    /// [`Enter::progress`] read, 1 until the second, 0 after.
+    hold: AtomicU8,
+    /// How far the clock was moved on at the second read, in
+    /// nanoseconds: the entrance runs from there.
+    shift_ns: AtomicU64,
+}
+
+impl Clone for Enter {
+    fn clone(&self) -> Self {
+        Self {
+            anim: self.anim.clone(),
+            started: self.started,
+            hold: AtomicU8::new(self.hold.load(Ordering::Relaxed)),
+            shift_ns: AtomicU64::new(self.shift_ns.load(Ordering::Relaxed)),
+        }
+    }
 }
 
 impl Default for Enter {
@@ -109,6 +128,9 @@ impl Default for Enter {
         // At rest: progress 1.0, not animating.
         Self {
             anim: Animation::new(1.0),
+            started: Instant::now(),
+            hold: AtomicU8::new(0),
+            shift_ns: AtomicU64::new(0),
         }
     }
 }
@@ -134,12 +156,50 @@ impl Enter {
             .delay(delay)
             .easing(Easing::EaseOutCubic)
             .go(1.0, now);
+        self.started = now;
+        *self.hold.get_mut() = 0;
+        *self.shift_ns.get_mut() = 0;
+    }
+
+    /// [`start`], with the clock held at the start until the frame
+    /// after the first one is read. For an entrance whose first
+    /// frame is slow to draw (a save arriving brings new text and
+    /// pictures): timed from that frame, the entrance would skip
+    /// ahead the moment it got through, at the fastest part of the
+    /// curve.
+    ///
+    /// [`start`]: Enter::start
+    pub fn start_after_first_frame(&mut self, now: Instant) {
+        self.start(now);
+        *self.hold.get_mut() = 2;
     }
 
     /// `Some(progress)` while mid-flight, `None` once at rest —
     /// so views can skip the transform wrapper entirely outside
     /// the entrance window.
     pub fn progress(&self, now: Instant) -> Option<f32> {
+        // Not drawn until well after it started (another tab was
+        // showing): no entrance to hold for.
+        if self.hold.load(Ordering::Relaxed) == 2 && now.saturating_duration_since(self.started) > TRANSITION {
+            self.hold.store(0, Ordering::Relaxed);
+        }
+        match self.hold.load(Ordering::Relaxed) {
+            2 => {
+                self.hold.store(1, Ordering::Relaxed);
+                kick(TRANSITION);
+                return Some(0.0);
+            }
+            1 => {
+                self.hold.store(0, Ordering::Relaxed);
+                let shift = now.saturating_duration_since(self.started);
+                self.shift_ns.store(shift.as_nanos() as u64, Ordering::Relaxed);
+                kick(TRANSITION);
+            }
+            _ => {}
+        }
+        let now = now
+            .checked_sub(std::time::Duration::from_nanos(self.shift_ns.load(Ordering::Relaxed)))
+            .unwrap_or(now);
         self.anim
             .is_animating(now)
             .then(|| self.anim.interpolate_with(|v| v, now))

@@ -340,14 +340,14 @@ impl State {
         // `now`, because loading is not part of anyone's animation
         // bookkeeping — it happens mid-update, a frame before the draw
         // this animates.
-        state.enter.start(iced::time::Instant::now());
+        state.enter.start_after_first_frame(iced::time::Instant::now());
         state
     }
 
     /// Replay the vertical save-switch entrance for an already-loaded view.
     pub fn restart_entrance(&mut self) {
         self.enter_from = iced::Vector::new(0.0, 20.0);
-        self.enter.start(iced::time::Instant::now());
+        self.enter.start_after_first_frame(iced::time::Instant::now());
     }
 }
 
