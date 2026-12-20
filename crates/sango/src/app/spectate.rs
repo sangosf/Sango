@@ -2,7 +2,7 @@
 //! joining one (by the list or a link/code), which ends in the replay
 //! player following the match as it is played.
 
-use super::{App, Message, RomAction};
+use super::{App, Message, RomAction, Tab};
 use crate::{session, tabs};
 use std::sync::{Arc, Mutex};
 
@@ -484,6 +484,21 @@ impl App {
         iced::Task::none()
     }
 
+    /// On the Spectate tab, every match being played is seen: its dot
+    /// goes down until another one starts.
+    pub(super) fn mark_live_matches_seen(&mut self) {
+        if self.tab == Tab::Spectate {
+            self.live_matches_seen.extend(self.live_match_ids.iter().cloned());
+        }
+    }
+
+    /// The Spectate tab's dot, the Play tab's lobby one: a match being
+    /// played that wasn't there when the tab was last shown (all of them
+    /// at start).
+    pub(super) fn spectate_badge(&self) -> bool {
+        self.tab != Tab::Spectate && self.live_match_ids.iter().any(|id| !self.live_matches_seen.contains(id))
+    }
+
     /// Fetch the public list of matches.
     pub(super) fn refresh_live_list(&mut self) -> iced::Task<Message> {
         let endpoint = self.config.spectate_endpoint.trim().to_string();
@@ -501,6 +516,13 @@ impl App {
     ) -> iced::Task<Message> {
         let lang = self.config.language.clone();
         let roms_folder = self.config.roms_path().display().to_string();
+        if let Ok(matches) = &result {
+            self.live_match_ids =
+                matches.iter().filter(|m| m.ended_at_ms == 0).map(|m| m.match_id.clone()).collect();
+            // Seen ones kept while listed (an ended one stays a while).
+            self.live_matches_seen.retain(|id| matches.iter().any(|m| &m.match_id == id));
+            self.mark_live_matches_seen();
+        }
         let result = result.map(|matches| {
             matches
                 .into_iter()

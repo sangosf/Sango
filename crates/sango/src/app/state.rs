@@ -52,6 +52,11 @@ pub struct App {
     pub(super) live_follow: Option<spectate::LiveFollow>,
     /// The Spectate list's Noise portraits are being read from a cart.
     pub(super) spectate_portraits_loading: bool,
+    /// The public list's matches still being played, as last fetched,
+    /// and the ones seen on the Spectate tab: one not seen puts the
+    /// tab's dot up (see [`Self::spectate_badge`]).
+    pub(super) live_match_ids: std::collections::HashSet<String>,
+    pub(super) live_matches_seen: std::collections::HashSet<String>,
     /// A sango://play/<link code> link's search, waiting for the library
     /// scan (the code is already in the Play tab's field).
     pub(super) pending_play_link: bool,

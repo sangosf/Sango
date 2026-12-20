@@ -75,6 +75,14 @@ impl App {
         if main_ready && self.live_tick_wanted() {
             subs.push(iced::time::every(std::time::Duration::from_millis(250)).map(|_| Message::LiveTick));
         }
+        // Elsewhere, the list now and then, for the Spectate tab's dot: a
+        // new match being played puts it up.
+        if main_ready && self.tab != Tab::Spectate && !self.session.is_active() {
+            subs.push(
+                iced::time::every(std::time::Duration::from_secs(15))
+                    .map(|_| Message::Spectate(tabs::spectate::Message::Refresh)),
+            );
+        }
         // The Spectate tab's public list keeps itself fresh while shown
         // (its boxes' HP and Noise come about once a second).
         if main_ready && self.tab == Tab::Spectate && !self.session.is_active() {

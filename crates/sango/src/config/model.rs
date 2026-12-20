@@ -154,6 +154,9 @@ pub struct Config {
     /// Debug tab: the netgraph's network conditions flyout, for testing
     /// bad connections on purpose.
     pub net_sim_tester: bool,
+    /// Debug tab: the Spectate tab named "????????" in the top bar, so
+    /// trailer footage doesn't give the feature away.
+    pub hide_spectate_name: bool,
     /// Settings > Netplay: Star Force 3 matches on sim 15 (longer CPU
     /// slices) instead of sim 14. Both players must agree.
     pub sf3_sim15: bool,
@@ -382,6 +385,7 @@ impl Default for Config {
             hide_netgraph: false,
             show_debug_tab: false,
             net_sim_tester: false,
+            hide_spectate_name: false,
             sf3_sim15: false,
             hold_guessed_frames: false,
             show_fps: false,

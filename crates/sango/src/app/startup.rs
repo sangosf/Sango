@@ -94,6 +94,8 @@ impl App {
             pending_watch: None,
             live_follow: None,
             spectate_portraits_loading: false,
+            live_match_ids: Default::default(),
+            live_matches_seen: Default::default(),
             pending_play_link: init_play_link.is_some(),
             play_link_waits_on_preview: false,
             save_pictures_building: None,
@@ -136,7 +138,10 @@ impl App {
             app.persist_config();
         }
         let scan = app.boot_scan();
-        (app, iced::Task::batch([open_main.discard(), scan]))
+        // The public list once at start, for the Spectate tab's dot: a
+        // match being played can be watched.
+        let live = app.refresh_live_list();
+        (app, iced::Task::batch([open_main.discard(), scan, live]))
     }
 
     /// Queue `self.config` for persistence on the background writer —

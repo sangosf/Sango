@@ -112,6 +112,7 @@ fn every_key() -> serde_json::Value {
         "game_window": "TwoWindows",
         "game_window_places": [{ "position": [-1900.0, 40.0], "size": [800.0, 600.0], "fullscreen": true }, { "position": null, "size": null, "fullscreen": false }],
         "net_sim_tester": true,
+        "hide_spectate_name": true,
         "sf3_sim15": true,
         "hold_guessed_frames": true,
         "fast_vsync": true,

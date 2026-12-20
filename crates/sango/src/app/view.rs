@@ -361,6 +361,7 @@ impl App {
                     lang,
                     self.debug_gallery,
                     self.config.net_sim_tester,
+                    self.config.hide_spectate_name,
                     self.config.hold_guessed_frames,
                     self.config.game_window,
                     self.picked_mod().map(|(_, p)| p.manifest.title.clone()),
@@ -403,7 +404,15 @@ impl App {
         // open lobby isn't forgotten behind a tab switch.
         let lobby_badge = self.lobby_on_screen() && self.tab != Tab::Play;
         let root: Element<'_, Message> = column![
-            top_bar(lang, self.tab, lobby_badge, self.config.fullscreen, self.config.show_debug_tab),
+            top_bar(
+                lang,
+                self.tab,
+                lobby_badge,
+                self.spectate_badge(),
+                self.config.hide_spectate_name,
+                self.config.fullscreen,
+                self.config.show_debug_tab,
+            ),
             widgets::hud_scanline_top(),
             body_surface,
         ]
@@ -512,6 +521,8 @@ fn top_bar(
     lang: &LanguageIdentifier,
     active: Tab,
     lobby_badge: bool,
+    spectate_badge: bool,
+    hide_spectate_name: bool,
     fullscreen: bool,
     show_debug: bool,
 ) -> Element<'_, Message> {
@@ -585,7 +596,16 @@ fn top_bar(
             Tab::Play == active,
             lobby_badge,
         ),
-        tab(Icon::MonitorPlay, t!(lang, "tab-spectate"), Tab::Spectate),
+        // A match being played that wasn't there when the tab was last
+        // shown, the same dot.
+        widgets::nav_tab_button_badged(
+            Icon::MonitorPlay,
+            // Kept a secret for trailer footage (Debug tab).
+            if hide_spectate_name { "????????".to_string() } else { t!(lang, "tab-spectate") },
+            Message::TabSelected(Tab::Spectate),
+            Tab::Spectate == active,
+            spectate_badge,
+        ),
         tab(Icon::Film, t!(lang, "tab-replays"), Tab::Replays),
     ]
     .spacing(8)
@@ -673,6 +693,7 @@ fn debug_view<'a>(
     lang: &'a LanguageIdentifier,
     gallery: bool,
     net_sim: bool,
+    hide_spectate_name: bool,
     hold_guessed: bool,
     game_window: crate::config::GameWindow,
     picked_mod: Option<String>,
@@ -698,6 +719,10 @@ fn debug_view<'a>(
             ]
             .spacing(16)
             .align_y(Alignment::Center),
+            checkbox(hide_spectate_name)
+                .label(t!(lang, "debug-hide-spectate-name"))
+                .on_toggle(Message::DebugHideSpectateName),
+            text(t!(lang, "debug-hide-spectate-name-tip")).size(13),
         ]
         .spacing(8),
     )

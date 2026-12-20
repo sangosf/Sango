@@ -206,6 +206,11 @@ impl App {
                 sango_session::pvp::HOLD_GUESSED.store(on, std::sync::atomic::Ordering::Relaxed);
                 iced::Task::none()
             }
+            Message::DebugHideSpectateName(on) => {
+                self.config.hide_spectate_name = on;
+                self.persist_config();
+                iced::Task::none()
+            }
             Message::DebugNetSim(on) => {
                 self.config.net_sim_tester = on;
                 self.persist_config();
@@ -311,6 +316,7 @@ impl App {
                 // Settings doesn't read the scanners, so skip it there.
                 // The Spectate tab fetches its list on the way in.
                 if t == Tab::Spectate {
+                    self.mark_live_matches_seen();
                     return self.refresh_live_list();
                 }
                 if !self.is_rescanning() {
