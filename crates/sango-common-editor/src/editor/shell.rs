@@ -68,6 +68,10 @@ impl<G: GameSaveEditor + 'static> sango_gamesupport::SaveEditor for SaveEditorSh
             .then(|| std::sync::Arc::new(Warnings(warnings)) as sango_gamesupport::OpaqueBuildWarnings)
     }
 
+    fn load_ahead(&'static self, prepared: sango_gamesupport::PreparedSave) {
+        crate::editor::loaded::bake_ahead(&crate::model::from_prepared(prepared));
+    }
+
     fn load(&'static self, prepared: sango_gamesupport::PreparedSave) -> LoadedSave {
         let model = crate::model::from_prepared(prepared);
         let game = model.game;

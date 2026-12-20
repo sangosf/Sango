@@ -129,6 +129,11 @@ pub trait SaveEditor: Send + Sync {
     /// Decorate an already-prepared save model with renderable state and art.
     fn load(&'static self, prepared: PreparedSave) -> LoadedSave;
 
+    /// Make, off the window thread, what a later [`load`](Self::load) of
+    /// `prepared`'s game and assets can reuse (its pictures), so that
+    /// load is quick. Nothing by default.
+    fn load_ahead(&'static self, _prepared: PreparedSave) {}
+
     /// Render the save view. `play_button`: `None` hides the Play
     /// button, `Some(enabled)` renders it. `editable` gates the whole
     /// edit affordance (only the play tab passes true).

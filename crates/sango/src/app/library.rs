@@ -506,33 +506,57 @@ impl App {
         )
     }
 
-    /// Build ahead, off the window thread, the editor assets of the open
-    /// save's other SF3 region (its version there and the stack picked
-    /// for it): switching regions then finds them kept and shows the save
-    /// as fast as a save switch, with no build to wait for and no asset
-    /// load holding the window. Not while a match or replay runs.
+    /// Build ahead, off the window thread, what showing the open save in
+    /// its other SF3 region takes (that version's assets with the stack
+    /// picked for it, and the editor's pictures of them): switching
+    /// regions then finds them kept and shows the save as fast as a save
+    /// switch, with no build to wait for and no asset or picture load
+    /// holding the window. It starts once the save's entrance is over,
+    /// so its work on every core doesn't share the CPU with it. Not while
+    /// a match or replay runs.
     fn warm_region_counterpart(&mut self) -> iced::Task<Message> {
+        /// After the entrance (160 ms) and its last frames.
+        const AFTER_ENTRANCE: std::time::Duration = std::time::Duration::from_millis(400);
         if self.session.is_active() || self.region_warm.is_some() || self.loaded.is_none() {
             return iced::Task::none();
         }
         let Some((game, mods)) = self.loadout.region_counterpart(&self.scanners, &self.config) else {
             return iced::Task::none();
         };
+        let Some(path) = self.loadout.save().map(std::path::Path::to_path_buf) else {
+            return iced::Task::none();
+        };
+        let save = {
+            let saves = self.scanners.saves.read();
+            saves
+                .get(&game)
+                .and_then(|v| v.iter().find(|s| s.path == path))
+                .map(|s| s.save.clone_box())
+        };
+        let Some(save) = save else {
+            return iced::Task::none();
+        };
         self.region_warm = Some((game, mods.clone()));
         let scanners = self.scanners.clone();
         iced::Task::perform(
-            tokio::task::spawn_blocking(move || {
-                let started = std::time::Instant::now();
-                match scanners.resolver(crate::library::storage()).warm_preview_assets(game, &mods) {
-                    Ok(true) => log::info!(
-                        "save preview: built {:?}'s assets ahead in {:.0?}",
-                        game.family_and_variant(),
-                        started.elapsed()
-                    ),
-                    Ok(false) => {}
-                    Err(e) => log::warn!("save preview: building {:?}'s assets ahead: {e}", game.family_and_variant()),
-                }
-            }),
+            async move {
+                tokio::time::sleep(AFTER_ENTRANCE).await;
+                tokio::task::spawn_blocking(move || {
+                    let started = std::time::Instant::now();
+                    match scanners.resolver(crate::library::storage()).preview(game, path, save, &mods) {
+                        Ok(prepared) => {
+                            selection::editor(game).load_ahead(prepared);
+                            log::info!(
+                                "save preview: made {:?}'s ahead in {:.0?}",
+                                game.family_and_variant(),
+                                started.elapsed()
+                            );
+                        }
+                        Err(e) => log::warn!("save preview: making {:?}'s ahead: {e}", game.family_and_variant()),
+                    }
+                })
+                .await
+            },
             |_| Message::RegionAssetsWarmed,
         )
     }

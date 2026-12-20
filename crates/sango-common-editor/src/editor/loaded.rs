@@ -56,11 +56,39 @@ struct Baked {
     art_id: usize,
 }
 
-/// The last bake, with the assets and game it came from. One entry: the
-/// next pick of a save of the same game and Mod (whose assets the ROM
-/// side shares) takes its handles instead of scaling every card again.
-static LAST_BAKE: std::sync::Mutex<Option<(crate::dataview::SharedAssets, crate::model::GameRef, Baked)>> =
-    std::sync::Mutex::new(None);
+/// How many bakes are kept: as many as the versions whose assets the
+/// ROM side keeps (one per SF3 version), so a pick of any of them takes
+/// its handles instead of scaling every card again (about 8 ms).
+const BAKES_KEPT: usize = 4;
+
+/// The kept bakes, the one used last first, with the assets and game
+/// each came from.
+static BAKES: std::sync::Mutex<Vec<(crate::dataview::SharedAssets, crate::model::GameRef, Baked)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// The bake for `model`'s assets and game: a kept one, or a new one
+/// (made without the lock held, so a bake made ahead on another thread
+/// doesn't hold up a pick's).
+fn baked_for(model: &crate::model::SaveModel) -> Baked {
+    let same = |(assets, game, _): &(crate::dataview::SharedAssets, crate::model::GameRef, Baked)| {
+        std::ptr::addr_eq(std::sync::Arc::as_ptr(assets), std::sync::Arc::as_ptr(&model.assets)) && *game == model.game
+    };
+    {
+        let mut kept = BAKES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = kept.iter().position(same) {
+            let hit = kept.remove(at);
+            let baked = hit.2.clone();
+            kept.insert(0, hit);
+            return baked;
+        }
+    }
+    let baked = bake(model);
+    let mut kept = BAKES.lock().unwrap_or_else(|e| e.into_inner());
+    kept.retain(|entry| !same(entry));
+    kept.insert(0, (model.assets.clone(), model.game, baked.clone()));
+    kept.truncate(BAKES_KEPT);
+    baked
+}
 
 /// Reopen the private model/art bundle carried by the public loaded-save
 /// envelope. Only the editor consumes it; save validation happens against the
@@ -112,25 +140,16 @@ pub fn chip_display_table(open: &OpenSave) -> Vec<sango_gamesupport::ChipDisplay
         .collect()
 }
 
+/// Make, ahead of a pick of it, the bake [`from_model`] takes for
+/// `model`'s assets and game (off the window thread).
+pub fn bake_ahead(model: &crate::model::SaveModel) {
+    let _ = baked_for(model);
+}
+
 /// Bake every image handle the save view draws from, once per
 /// game+save, so the per-frame `view()` only clones handles.
 pub fn from_model(model: crate::model::SaveModel, save_editor: &'static dyn crate::editor::GameSaveEditor) -> OpenSave {
-    let baked = {
-        let mut last = LAST_BAKE.lock().unwrap_or_else(|e| e.into_inner());
-        match last.as_ref() {
-            Some((assets, game, baked))
-                if std::ptr::addr_eq(std::sync::Arc::as_ptr(assets), std::sync::Arc::as_ptr(&model.assets))
-                    && *game == model.game =>
-            {
-                baked.clone()
-            }
-            _ => {
-                let baked = bake(&model);
-                *last = Some((model.assets.clone(), model.game, baked.clone()));
-                baked
-            }
-        }
-    };
+    let baked = baked_for(&model);
     OpenSave {
         model,
         save_editor,

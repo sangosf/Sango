@@ -45,9 +45,8 @@ struct PreviewAssets {
 
 /// How many versions' [`PreviewAssets`] are kept: one per SF3 version
 /// (about 10 MB each, mostly card pictures), so going back to a version,
-/// or over to the other region's (built ahead by
-/// [`Resolver::warm_preview_assets`]), costs no ROM load or asset parse,
-/// as a save switch doesn't.
+/// or over to the other region's (which the app builds ahead), costs no
+/// ROM load or asset parse, as a save switch doesn't.
 const PREVIEW_ASSETS_KEPT: usize = 4;
 
 /// The kept [`PreviewAssets`], the one used last first.
@@ -60,43 +59,38 @@ pub(crate) fn preview_assets(
     game: rom::GameRef,
     mods: &[crate::mods::ModKey],
 ) -> Option<sango_common_data::SharedAssets> {
-    cached_preview_assets(roms, roms.generation(), &crate::mods::all(), game, mods, true)
+    cached_preview_assets(roms, roms.generation(), &crate::mods::all(), game, mods)
 }
 
 /// [`preview_assets`] for a scan `generation` and installed `packages`
-/// read beforehand; `used` makes a hit the one used last. The lock is
-/// held only to look: a build runs without it, so a pick that hits isn't
-/// kept waiting by another pick's build.
+/// read beforehand; a hit becomes the one used last. The lock is held
+/// only to look: a build runs without it, so a pick that hits isn't kept
+/// waiting by another pick's build.
 fn cached_preview_assets(
     roms: &rom::Scanner,
     generation: u64,
     packages: &std::sync::Arc<Vec<std::sync::Arc<crate::mods::Package>>>,
     game: rom::GameRef,
     mods: &[crate::mods::ModKey],
-    used: bool,
 ) -> Option<sango_common_data::SharedAssets> {
     let mut cached = PREVIEW_ASSETS.lock().unwrap_or_else(|e| e.into_inner());
     let at = cached.iter().position(|c| {
         c.game == game && c.mods == mods && c.built_from(roms, generation, packages)
     })?;
-    let assets = cached[at].assets.clone();
-    if used {
-        let hit = cached.remove(at);
-        cached.insert(0, hit);
-    }
+    let hit = cached.remove(at);
+    let assets = hit.assets.clone();
+    cached.insert(0, hit);
     Some(assets)
 }
 
-/// Keep `entry` as the one used last (or, for one built ahead, `used`
-/// false, the one used next to last). Entries from other scans or
+/// Keep `entry` as the one used last. Entries from other scans or
 /// installed packages go: they can't be hit again.
-fn remember_preview_assets(entry: PreviewAssets, used: bool) {
+fn remember_preview_assets(entry: PreviewAssets) {
     let mut cached = PREVIEW_ASSETS.lock().unwrap_or_else(|e| e.into_inner());
     cached.retain(|c| {
         c.built_from(&entry.roms, entry.generation, &entry.packages) && !(c.game == entry.game && c.mods == entry.mods)
     });
-    let at = if used { 0 } else { cached.len().min(1) };
-    cached.insert(at, entry);
+    cached.insert(0, entry);
     cached.truncate(PREVIEW_ASSETS_KEPT);
 }
 
@@ -162,7 +156,7 @@ impl Resolver<'_> {
         // ROMs and the installed packages are all the ones they came from.
         let generation = self.roms.generation();
         let packages = crate::mods::all();
-        if let Some(assets) = cached_preview_assets(self.roms, generation, &packages, game, mods, true) {
+        if let Some(assets) = cached_preview_assets(self.roms, generation, &packages, game, mods) {
             return Ok(sango_common_data::model::prepare_with_assets(
                 game,
                 save_path,
@@ -172,17 +166,14 @@ impl Resolver<'_> {
         }
         let (rom, display) = self.preview_rom(game, mods)?;
         let prepared = sango_common_data::model::prepare(game, rom, save_path, save, display);
-        remember_preview_assets(
-            PreviewAssets {
-                roms: self.roms.clone(),
-                generation,
-                packages,
-                game,
-                mods: mods.to_vec(),
-                assets: sango_common_data::shared_assets(prepared.assets.as_ref()),
-            },
-            true,
-        );
+        remember_preview_assets(PreviewAssets {
+            roms: self.roms.clone(),
+            generation,
+            packages,
+            game,
+            mods: mods.to_vec(),
+            assets: sango_common_data::shared_assets(prepared.assets.as_ref()),
+        });
         Ok(prepared)
     }
 
@@ -202,36 +193,6 @@ impl Resolver<'_> {
             }
             Err(e) => Err(e),
         }
-    }
-
-    /// Build ahead the assets a [`preview`](Self::preview) of `game` with
-    /// `mods` will use, unless they're kept already: a version the
-    /// player is likely to switch to next (the other SF3 region of the
-    /// open save) then shows as fast as a save switch. Only for games
-    /// whose assets don't read the save (SF3's). Returns whether it
-    /// built them.
-    pub fn warm_preview_assets(&self, game: rom::GameRef, mods: &[crate::mods::ModKey]) -> Result<bool, rom::LoadError> {
-        let generation = self.roms.generation();
-        let packages = crate::mods::all();
-        if cached_preview_assets(self.roms, generation, &packages, game, mods, false).is_some() {
-            return Ok(false);
-        }
-        let (rom, display) = self.preview_rom(game, mods)?;
-        let Some(assets) = game.load_rom_assets(rom, &[], None, display) else {
-            return Ok(false);
-        };
-        remember_preview_assets(
-            PreviewAssets {
-                roms: self.roms.clone(),
-                generation,
-                packages,
-                game,
-                mods: mods.to_vec(),
-                assets: sango_common_data::unwrap_assets(assets),
-            },
-            false,
-        );
-        Ok(true)
     }
 
     /// [`preview`](Self::preview) when the last pick's ROM assets serve
