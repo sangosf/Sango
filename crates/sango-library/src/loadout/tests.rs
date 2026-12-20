@@ -342,3 +342,36 @@ fn broken_selection_fails_before_launch_and_missing_mods_never_fall_back() {
         .unwrap();
     assert_eq!(preview.save.to_sram_dump(), [1, 1]);
 }
+
+/// A package made for several versions is picked or dropped for all of
+/// them; each version keeps its own picks of packages only it can use.
+#[cfg(feature = "gamesupport-sf3")]
+#[test]
+fn shared_packages_follow_every_version() {
+    let us: Vec<rom::GameRef> = game::games_in_family("sf3").collect();
+    let jp: Vec<rom::GameRef> = game::games_in_family("rnr3").collect();
+    let key = |g: rom::GameRef| {
+        let (f, v) = g.family_and_variant();
+        Config::version_key(f, v)
+    };
+    let pick = |name: &str| (name.to_owned(), semver::Version::new(1, 0, 0));
+    let (cards, jp_sound, us_sound) = (pick("sf3_unobtainable_cards"), pick("sf3_jp_sound"), pick("rnr3_us_sound"));
+    let mut config = Config::with_data_path("/".into());
+    config.last_mods_per_version.insert(key(jp[1]), vec![us_sound.clone()]);
+
+    let mut selection = Selection::default();
+    selection.pick_save(us[0], "/saves/a.sav".into(), &config);
+    selection.set_mods(vec![cards.clone(), jp_sound.clone()]);
+    selection.persist(&mut config);
+    let stack = |g| config.last_mods_per_version.get(&key(g)).cloned().unwrap_or_default();
+    assert_eq!(stack(us[1]), mods::normalize(vec![cards.clone(), jp_sound.clone()]), "the other US edition");
+    assert_eq!(stack(jp[0]), vec![cards.clone()], "Japanese sounds is US only");
+    assert_eq!(stack(jp[1]), vec![cards.clone(), us_sound.clone()], "its own US sounds stays");
+
+    selection.set_mods(vec![jp_sound.clone()]);
+    selection.persist(&mut config);
+    let stack = |g| config.last_mods_per_version.get(&key(g)).cloned().unwrap_or_default();
+    assert_eq!(stack(us[1]), vec![jp_sound.clone()]);
+    assert_eq!(stack(jp[0]), Vec::<mods::ModKey>::new(), "dropped everywhere");
+    assert_eq!(stack(jp[1]), vec![us_sound.clone()]);
+}

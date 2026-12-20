@@ -208,6 +208,7 @@ impl Selection {
             config
                 .last_mods_per_version
                 .insert(Config::version_key(family, variant), self.mods.clone());
+            share_mods_with_other_versions(game, &self.mods, config);
         }
         if let (Some(game), Some(path)) = (self.game, self.save.as_ref()) {
             if let Some(rel) = config.data_relative_string(path) {
@@ -337,6 +338,34 @@ impl Selection {
         if !self.save.as_ref().is_some_and(|path| has_save(catalog, game, path)) {
             self.save = remembered_save_for_game(config, catalog, game);
             self.restore_mods(config);
+        }
+    }
+}
+
+/// A package made for more than one version (Red Joker and Black Ace,
+/// or the US and Japanese releases) is picked or dropped for all of them
+/// at once, so switching versions doesn't lose it. Each other version
+/// keeps its own picks of packages `game` can't use; it takes `stack`'s
+/// shared ones, in `stack`'s order, ahead of them. A shared Mod there
+/// replaces that version's own Mod, since a cart holds one.
+fn share_mods_with_other_versions(game: rom::GameRef, stack: &[mods::ModKey], config: &mut Config) {
+    let package = |(name, version): &mods::ModKey| mods::find(name, version);
+    for other in game::GAMES.iter().copied().filter(|g| *g != game) {
+        let (family, variant) = other.family_and_variant();
+        let key = Config::version_key(family, variant);
+        let own = config.last_mods_per_version.get(&key).cloned().unwrap_or_default();
+        let shared: Vec<mods::ModKey> =
+            stack.iter().filter(|k| package(k).is_some_and(|p| mods::supports(&p, other))).cloned().collect();
+        let shared_mod = shared.iter().any(|k| package(k).is_some_and(|p| p.manifest.kind == mods::Kind::Mod));
+        let kept = own.into_iter().filter(|k| {
+            let p = package(k);
+            !p.as_ref().is_some_and(|p| mods::supports(p, game))
+                && !(shared_mod && p.is_some_and(|p| p.manifest.kind == mods::Kind::Mod))
+                && !shared.iter().any(|s| s.0 == k.0)
+        });
+        let next = mods::normalize(shared.iter().cloned().chain(kept).collect());
+        if config.last_mods_per_version.get(&key).map_or(!next.is_empty(), |old| *old != next) {
+            config.last_mods_per_version.insert(key, next);
         }
     }
 }
