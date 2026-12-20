@@ -78,6 +78,7 @@ pub fn view<'a>(
     // vertically).
     let enter = state.enter.progress(now);
     let enter_from = state.enter_from;
+    log_save_entrance(enter, enter_from, now);
     let entered = move |el: Element<'a, Action>| crate::anim::slide_in_opt(el, enter, enter_from);
     // Tab-tail extras animate only when their content actually changed — a
     // sub-tab switch (horizontal enter). A game/save swap rises the body in, but
@@ -420,4 +421,27 @@ pub fn view<'a>(
         col = col.height(Fill);
     }
     col.into()
+}
+
+/// Frame timing of the vertical save entrance, one log line per view
+/// call while it runs: milliseconds since the entrance's first frame,
+/// since the last frame, and the progress drawn. For comparing how the
+/// rise is paced after a save switch and after a region switch.
+fn log_save_entrance(enter: Option<f32>, from: iced::Vector, now: iced::time::Instant) {
+    use std::cell::Cell;
+    thread_local! {
+        static FRAMES: Cell<Option<(iced::time::Instant, iced::time::Instant)>> = const { Cell::new(None) };
+    }
+    FRAMES.with(|frames| match enter.filter(|_| from.x == 0.0) {
+        Some(progress) => {
+            let (first, last) = frames.get().unwrap_or((now, now));
+            log::info!(
+                "save entrance: {:5.1} ms, +{:4.1} ms, progress {progress:.3}",
+                (now - first).as_secs_f64() * 1000.0,
+                (now - last).as_secs_f64() * 1000.0,
+            );
+            frames.set(Some((first, now)));
+        }
+        None => frames.set(None),
+    });
 }

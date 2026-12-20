@@ -511,6 +511,10 @@ impl App {
         let (Some(previous), Some(loaded)) = (previous, self.loaded.as_mut()) else {
             return;
         };
+        log::info!(
+            "save preview shown: {}",
+            if after.keep_session { "same save, other version (session kept)" } else { "new editor" }
+        );
         if after.keep_session {
             loaded.editor.adopt_session(previous, loaded);
             loaded.editor.restart_view_entrance(loaded.state.as_mut());
