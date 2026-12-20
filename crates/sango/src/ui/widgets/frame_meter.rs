@@ -20,30 +20,41 @@ pub static FRAME_METER: AtomicBool = AtomicBool::new(false);
 /// build, with its time since the pick. For finding what a pick stalls
 /// on. Window thread only.
 pub mod switch_trace {
-    use std::cell::Cell;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
-    thread_local! {
-        static SINCE: Cell<Option<Instant>> = const { Cell::new(None) };
-    }
+    static SINCE: Mutex<Option<Instant>> = Mutex::new(None);
+    /// The latency diagnostics' own present timing is on.
+    static DIAG_PRESENTS: AtomicBool = AtomicBool::new(false);
+    /// The current present's stage times: begin, acquired, submitted.
+    static STAGES: Mutex<[Option<Instant>; 3]> = Mutex::new([None; 3]);
 
     const SPAN: Duration = Duration::from_millis(1500);
 
+    fn since() -> Option<Instant> {
+        SINCE.lock().unwrap_or_else(|e| e.into_inner()).filter(|since| since.elapsed() < SPAN)
+    }
+
     /// Start (or restart) the trace window.
     pub fn start(why: &str) {
-        let now = Instant::now();
-        SINCE.with(|s| s.set(Some(now)));
+        *SINCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        iced_wgpu::present_hook::GPU_DONE_WANTED.store(true, Ordering::Relaxed);
         log::info!("switch trace: start ({why})");
     }
 
     /// Whether the trace window is open.
     pub fn on() -> bool {
-        SINCE.with(|s| s.get()).is_some_and(|since| since.elapsed() < SPAN)
+        let on = since().is_some();
+        if !on {
+            iced_wgpu::present_hook::GPU_DONE_WANTED.store(false, Ordering::Relaxed);
+        }
+        on
     }
 
     /// Log `what` that took `took` and ended now, if the trace is on.
     pub fn note(what: &str, took: Duration) {
-        let Some(since) = SINCE.with(|s| s.get()).filter(|since| since.elapsed() < SPAN) else {
+        let Some(since) = since() else {
             return;
         };
         let end = since.elapsed();
@@ -51,6 +62,57 @@ pub mod switch_trace {
             "switch trace: {:7.1} ms {what} took {:.2} ms",
             (end.saturating_sub(took)).as_secs_f64() * 1000.0,
             took.as_secs_f64() * 1000.0,
+        );
+    }
+
+    /// Set the window's present hooks: the latency diagnostics' (when
+    /// `diag` is on) and this trace's.
+    pub fn install_present_hooks(diag: bool) {
+        DIAG_PRESENTS.store(diag, Ordering::Relaxed);
+        let _ = iced_wgpu::present_hook::HOOK.set(on_present);
+        let _ = iced_wgpu::present_hook::GPU_DONE_HOOK.set(on_gpu_done);
+    }
+
+    fn on_present(stage: u8) {
+        use iced_wgpu::present_hook::{ACQUIRED, BEGIN, PRESENTED, SUBMITTED};
+        if DIAG_PRESENTS.load(Ordering::Relaxed) {
+            sango_session::diag::note_present(stage);
+        }
+        let Some(since) = since() else {
+            return;
+        };
+        let now = Instant::now();
+        let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
+        match stage {
+            BEGIN => *stages = [Some(now), None, None],
+            ACQUIRED => stages[1] = Some(now),
+            SUBMITTED => stages[2] = Some(now),
+            PRESENTED => {
+                let ms = |a: Option<Instant>, b: Option<Instant>| match (a, b) {
+                    (Some(a), Some(b)) => b.saturating_duration_since(a).as_secs_f64() * 1000.0,
+                    _ => f64::NAN,
+                };
+                let [begin, acquired, submitted] = *stages;
+                log::info!(
+                    "switch trace: {:7.1} ms present: waited {:.2} ms for the surface, {:.2} ms to render and submit, {:.2} ms to present",
+                    begin.map_or(f64::NAN, |b| b.saturating_duration_since(since).as_secs_f64() * 1000.0),
+                    ms(begin, acquired),
+                    ms(acquired, submitted),
+                    ms(submitted, Some(now)),
+                );
+            }
+            _ => {}
+        }
+    }
+
+    fn on_gpu_done(after: Duration) {
+        let Some(since) = since() else {
+            return;
+        };
+        log::info!(
+            "switch trace: {:7.1} ms gpu done, {:.2} ms after submit",
+            since.elapsed().as_secs_f64() * 1000.0,
+            after.as_secs_f64() * 1000.0,
         );
     }
 }

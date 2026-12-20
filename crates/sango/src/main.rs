@@ -321,9 +321,8 @@ fn run_app() -> iced::Result {
     );
     // Latency diagnostics (only with `sango-log.on` / SANGO_DIAG_DIR):
     // timestamp each window present for the timing log.
-    if sango_session::diag::log_dir().is_some() {
-        let _ = iced_wgpu::present_hook::HOOK.set(sango_session::diag::note_present);
-    }
+    // Also the save-switch trace's present timing.
+    ui::widgets::switch_trace::install_present_hooks(sango_session::diag::log_dir().is_some());
     let settings = iced::Settings {
         // Same constant the typographic scale + every markdown
         // Settings::with_text_size call uses, so the body text

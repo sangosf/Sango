@@ -44,6 +44,14 @@ pub mod present_hook {
     /// Called with one of the stages above.
     pub static HOOK: OnceLock<fn(u8)> = OnceLock::new();
 
+    /// Sango: while on, each frame's GPU work reports when it was seen
+    /// done to [`GPU_DONE_HOOK`], with the time since it was submitted
+    /// (at most a frame late: it's seen at the next submit).
+    pub static GPU_DONE_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// See [`GPU_DONE_WANTED`].
+    pub static GPU_DONE_HOOK: OnceLock<fn(std::time::Duration)> = OnceLock::new();
+
     /// Sango: the surface's `desired_maximum_frame_latency`, read when it
     /// is configured: 2 lets the next frame be drawn while the GPU still
     /// works on the last one (a busy GPU then doesn't hold the window
@@ -205,6 +213,12 @@ impl Renderer {
         self.staging_belt.finish();
         let submission = self.engine.queue.submit([encoder.finish()]);
         self.staging_belt.recall();
+        if present_hook::GPU_DONE_WANTED.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Some(hook) = present_hook::GPU_DONE_HOOK.get().copied() {
+                let submitted = std::time::Instant::now();
+                self.engine.queue.on_submitted_work_done(move || hook(submitted.elapsed()));
+            }
+        }
         submission
     }
 
