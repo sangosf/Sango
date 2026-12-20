@@ -15,6 +15,46 @@ use iced::{mouse, Element, Event, Length, Rectangle, Size, Theme, Vector};
 /// On: log the window's redraws each second. Off at every launch.
 pub static FRAME_METER: AtomicBool = AtomicBool::new(false);
 
+/// A short trace of everything the window does after a save or version
+/// pick: each message handled, each widget build, layout and picture
+/// build, with its time since the pick. For finding what a pick stalls
+/// on. Window thread only.
+pub mod switch_trace {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    thread_local! {
+        static SINCE: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
+
+    const SPAN: Duration = Duration::from_millis(1500);
+
+    /// Start (or restart) the trace window.
+    pub fn start(why: &str) {
+        let now = Instant::now();
+        SINCE.with(|s| s.set(Some(now)));
+        log::info!("switch trace: start ({why})");
+    }
+
+    /// Whether the trace window is open.
+    pub fn on() -> bool {
+        SINCE.with(|s| s.get()).is_some_and(|since| since.elapsed() < SPAN)
+    }
+
+    /// Log `what` that took `took` and ended now, if the trace is on.
+    pub fn note(what: &str, took: Duration) {
+        let Some(since) = SINCE.with(|s| s.get()).filter(|since| since.elapsed() < SPAN) else {
+            return;
+        };
+        let end = since.elapsed();
+        log::info!(
+            "switch trace: {:7.1} ms {what} took {:.2} ms",
+            (end.saturating_sub(took)).as_secs_f64() * 1000.0,
+            took.as_secs_f64() * 1000.0,
+        );
+    }
+}
+
 thread_local! {
     /// The second being counted: its start, its redraws, the time spent
     /// building their pictures and the longest one.
@@ -56,7 +96,10 @@ impl<M> Widget<M, Theme, iced::Renderer> for FrameMeter<'_, M> {
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
-        self.content.as_widget_mut().layout(tree, renderer, limits)
+        let start = Instant::now();
+        let node = self.content.as_widget_mut().layout(tree, renderer, limits);
+        switch_trace::note("layout", start.elapsed());
+        node
     }
 
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &iced::Renderer, operation: &mut dyn Operation) {
@@ -101,7 +144,9 @@ impl<M> Widget<M, Theme, iced::Renderer> for FrameMeter<'_, M> {
         viewport: &Rectangle,
     ) {
         if !FRAME_METER.load(Ordering::Relaxed) {
+            let start = Instant::now();
             self.content.as_widget().draw(tree, renderer, theme, style, layout, cursor, viewport);
+            switch_trace::note("draw", start.elapsed());
             return;
         }
         let start = Instant::now();

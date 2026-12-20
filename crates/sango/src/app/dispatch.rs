@@ -74,12 +74,22 @@ impl App {
         });
         // A window that doesn't answer for a while: which message held it.
         let what = SlowWatch::start(&message);
+        let traced_name = {
+            use crate::ui::widgets::switch_trace;
+            if matches!(message, Message::Play(tabs::play::Message::Loadout(_))) {
+                switch_trace::start(&name_of(&message));
+            }
+            switch_trace::on().then(|| (name_of(&message), std::time::Instant::now()))
+        };
         let task = if self.needs_rom_preflight(&message) {
             self.verify_roms_then(RomAction::Dispatch(Box::new(message)))
         } else {
             self.update_inner(message)
         };
         what.check("handling");
+        if let Some((name, started)) = traced_name {
+            crate::ui::widgets::switch_trace::note(&format!("handling {name}"), started.elapsed());
+        }
         let now = iced::time::Instant::now();
         let screen_after = self.screen_key();
         // A session starting or ending closes the screen editor: it was

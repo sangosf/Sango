@@ -473,7 +473,13 @@ impl App {
         after: AfterLoad,
     ) -> iced::Task<Message> {
         let resolver = self.scanners.resolver(crate::library::storage());
-        let save = match resolver.preview_cached(key.game, key.save_path.clone(), save, &key.mods) {
+        let started = std::time::Instant::now();
+        let cached = resolver.preview_cached(key.game, key.save_path.clone(), save, &key.mods);
+        crate::ui::widgets::switch_trace::note(
+            if cached.is_ok() { "preview from the last build's assets" } else { "preview cache miss" },
+            started.elapsed(),
+        );
+        let save = match cached {
             Ok(prepared) => {
                 self.preview_loads.cancel();
                 self.show_preview(Ok(prepared), after);
@@ -485,10 +491,13 @@ impl App {
         let scanners = self.scanners.clone();
         iced::Task::perform(
             tokio::task::spawn_blocking(move || {
-                scanners
+                let started = std::time::Instant::now();
+                let built = scanners
                     .resolver(crate::library::storage())
                     .preview(key.game, key.save_path, save, &key.mods)
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| e.to_string());
+                log::info!("switch trace: the preview build (off the window thread) took {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
+                built
             }),
             move |built| {
                 let built = built.unwrap_or_else(|e| Err(format!("the build stopped: {e}")));
@@ -504,10 +513,12 @@ impl App {
             self.play.animate_family_switch(iced::time::Instant::now());
         }
         let previous = self.loaded.take();
+        let started = std::time::Instant::now();
         self.loaded = built
             .inspect_err(|e| log::warn!("save preview failed: {e}"))
             .ok()
             .map(selection::load);
+        crate::ui::widgets::switch_trace::note("editor load", started.elapsed());
         let (Some(previous), Some(loaded)) = (previous, self.loaded.as_mut()) else {
             return;
         };

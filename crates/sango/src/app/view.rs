@@ -33,7 +33,9 @@ impl App {
         }
         // Building the window's widgets; a slow build freezes it too.
         let watch = super::dispatch::SlowWatch::named("the window");
+        let started = std::time::Instant::now();
         let element = crate::ui::widgets::frame_meter(self.view_inner());
+        crate::ui::widgets::switch_trace::note("view", started.elapsed());
         watch.check("laying out");
         element
     }

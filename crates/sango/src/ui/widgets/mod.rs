@@ -31,7 +31,7 @@ mod menu_button;
 pub use menu_button::{MenuButton, MenuItem};
 
 mod frame_meter;
-pub use frame_meter::{frame_meter, FRAME_METER};
+pub use frame_meter::{frame_meter, switch_trace, FRAME_METER};
 
 // The rest of the app's widgets, split by topic.
 mod buttons;
