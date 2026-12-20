@@ -98,6 +98,7 @@ impl App {
             live_matches_seen: Default::default(),
             pending_play_link: init_play_link.is_some(),
             play_link_waits_on_preview: false,
+            family_enter_waits_on_preview: false,
             save_pictures_building: None,
             startup_watch_link: init_spectate_code,
             rom_actions: Vec::new(),

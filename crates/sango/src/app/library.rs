@@ -500,6 +500,9 @@ impl App {
     /// Put a built preview on screen in place of the editor there,
     /// carrying over what `after` asks for from it.
     fn show_preview(&mut self, built: Result<sango_gamesupport::PreparedSave, String>, after: AfterLoad) {
+        if std::mem::take(&mut self.family_enter_waits_on_preview) {
+            self.play.animate_family_switch(iced::time::Instant::now());
+        }
         let previous = self.loaded.take();
         self.loaded = built
             .inspect_err(|e| log::warn!("save preview failed: {e}"))
@@ -559,6 +562,7 @@ impl App {
             // The pick changed with no rebuild asked for: the editor on
             // screen isn't left standing in for it.
             Landed::Moved => {
+                self.family_enter_waits_on_preview = false;
                 log::info!("save preview: dropped, the pick changed while it was built");
                 self.refresh_loaded(Reload::IfChanged)
             }

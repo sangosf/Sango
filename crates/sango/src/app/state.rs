@@ -63,6 +63,10 @@ pub struct App {
     /// That search waits for the pick's save, still being built
     /// ([`App::update`] tries it again once the build is done with).
     pub(super) play_link_waits_on_preview: bool,
+    /// A family switch whose save is still being built (US and Japanese
+    /// SF3 share saves): its entrance plays when the save lands, with
+    /// the save view's own, so the pane doesn't rise twice.
+    pub(super) family_enter_waits_on_preview: bool,
     /// The game and Mod and Patches whose save-row pictures are being
     /// built off the UI thread, so each is started once
     /// ([`App::sync_save_pictures`]).

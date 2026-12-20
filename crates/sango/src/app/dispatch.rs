@@ -123,7 +123,10 @@ impl App {
         // that entrance rides in with the reloaded save itself: its
         // view state is minted by the load and starts its own rise.
         if family_before != self.loadout.family() {
-            self.play.animate_family_switch(now);
+            self.family_enter_waits_on_preview = self.preview_loads.is_pending();
+            if !self.family_enter_waits_on_preview {
+                self.play.animate_family_switch(now);
+            }
         }
         // A play link that waited for the pick's save to be built
         // searches once it's in, however the build ended.
