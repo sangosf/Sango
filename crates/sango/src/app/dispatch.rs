@@ -61,6 +61,7 @@ impl App {
     pub fn update(&mut self, message: Message) -> iced::Task<Message> {
         let screen_before = self.screen_key();
         let family_before = self.loadout.family();
+        let save_before = self.loadout.save().map(std::path::Path::to_path_buf);
         // Candidate snapshot for the lobby's exit animation — taken
         // before dispatch (the handler about to run may reset the
         // phase/lobby), kept only if the lobby actually left.
@@ -122,7 +123,11 @@ impl App {
         // within the family only re-renders the save's content, and
         // that entrance rides in with the reloaded save itself: its
         // view state is minted by the load and starts its own rise.
-        if family_before != self.loadout.family() {
+        // The same save in the other SF3 region (US and Japanese share
+        // saves) is a save-level change: only the save view's own
+        // entrance plays, as for a switch between saves.
+        let same_save = save_before.is_some() && save_before.as_deref() == self.loadout.save();
+        if family_before != self.loadout.family() && !same_save {
             self.family_enter_waits_on_preview = self.preview_loads.is_pending();
             if !self.family_enter_waits_on_preview {
                 self.play.animate_family_switch(now);
