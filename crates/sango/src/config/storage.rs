@@ -45,6 +45,12 @@ impl Config {
         };
         // A new setup's screen sizing fits the monitor (fullscreen).
         config.ds_display = new_ds_display(crate::platform::primary_monitor_size());
+        // And its UI scale suits the monitor's size (see the welcome
+        // screen's picker to change it).
+        if let Some(display) = crate::window::primary_display() {
+            config.ui_scale = crate::window::auto_ui_scale(&display);
+            log::info!("first launch: UI scale {}%", (config.ui_scale * 100.0).round());
+        }
         if config.ds_display.sizing == ds_layout::Sizing::Custom {
             config.ds_custom_top = format!("{}", config.ds_display.custom_top);
             config.ds_custom_bottom = format!("{}", config.ds_display.custom_bottom);

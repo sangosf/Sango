@@ -34,8 +34,6 @@ mod window;
 
 use app::App;
 
-use crate::window::MINIMUM_RESOLUTION;
-
 // Bundled fonts. We reuse the main app's font files (a few MB total)
 // so JP / SC / TC scripts render instead of tofuing out, and so the
 // monospace chip-code badge matches the rest of the UI. cosmic-text
@@ -164,7 +162,7 @@ pub const MAX_SURFACE_SIZE: f32 = wgpu::Limits::defaults().max_texture_dimension
 /// set on the next launch means the last one never got there, so the
 /// saved size is dropped rather than tried again.
 fn restore_window_size(config: &mut config::Config) -> (f32, f32) {
-    let (min_w, min_h) = MINIMUM_RESOLUTION;
+    let (min_w, min_h) = crate::window::min_size(false, config.ui_scale);
     let saved = if config.window_geometry_unverified {
         log::warn!(
             "the previous launch never opened its window at {:?} — falling back to the default size",
@@ -180,15 +178,13 @@ fn restore_window_size(config: &mut config::Config) -> (f32, f32) {
         // Non-fatal: the launch proceeds, it just goes unguarded.
         log::warn!("could not record the window geometry as unverified: {e}");
     }
-    let (def_w, def_h) = crate::window::DEFAULT_RESOLUTION;
-    let (w, h) = saved.unwrap_or((def_w as f32, def_h as f32));
+    let (def_w, def_h) = crate::window::default_size(config.ui_scale);
+    let (w, h) = saved.unwrap_or((def_w, def_h));
     if !w.is_finite() || !h.is_finite() {
-        return (def_w as f32, def_h as f32);
+        return (def_w, def_h);
     }
-    (
-        w.clamp(min_w as f32, MAX_SURFACE_SIZE),
-        h.clamp(min_h as f32, MAX_SURFACE_SIZE),
-    )
+    // A size saved small during a match opens at the menus' minimum.
+    (w.clamp(min_w, MAX_SURFACE_SIZE), h.clamp(min_h, MAX_SURFACE_SIZE))
 }
 
 fn run_app() -> iced::Result {
@@ -359,7 +355,11 @@ fn run_app() -> iced::Result {
     // This double-load keeps the window-size restore self-contained
     // in main without threading a Config handle into App::new.
     let mut geom_cfg = config::Config::load_or_create();
-    let (min_w, min_h) = MINIMUM_RESOLUTION;
+    // iced takes the opening size in UI units but the minimum in
+    // desktop pixels (it skips the UI scale there), so the minimum is
+    // scaled here; later changes go through `App::sync_min_size`.
+    let (min_w, min_h) = crate::window::min_size(false, geom_cfg.ui_scale);
+    let (min_w, min_h) = (min_w * geom_cfg.ui_scale, min_h * geom_cfg.ui_scale);
     let (start_w, start_h) = restore_window_size(&mut geom_cfg);
     // Only restore the position for a fullscreen relaunch, where the
     // saved value is the last fullscreen monitor's origin — this keeps
@@ -374,10 +374,11 @@ fn run_app() -> iced::Result {
     let main_window = iced::window::Settings {
             // min_size keeps the user from shrinking the window so
             // small the tab strip / sidebars start visually
-            // collapsing on top of one another. Initial size +
-            // maximized state come from the last shutdown.
+            // collapsing on top of one another (a session lowers it,
+            // see `window::min_size`). Initial size + maximized state
+            // come from the last shutdown.
             size: iced::Size::new(start_w, start_h),
-            min_size: Some(iced::Size::new(min_w as f32, min_h as f32)),
+            min_size: Some(iced::Size::new(min_w, min_h)),
             position: start_position,
             maximized: geom_cfg.last_window_maximized,
             fullscreen: geom_cfg.fullscreen,

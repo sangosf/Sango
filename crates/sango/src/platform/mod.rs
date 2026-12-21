@@ -82,6 +82,56 @@ pub fn lower_current_thread_priority() {
     }
 }
 
+/// The primary monitor as the window will meet it: its size and its
+/// work area (the size less the taskbar) in physical pixels, and the
+/// OS's own DPI scale for it (1.0 = 100%).
+#[derive(Clone, Copy, Debug)]
+pub struct Display {
+    pub size: (u32, u32),
+    pub work_area: (u32, u32),
+    pub os_scale: f32,
+}
+
+/// The primary monitor, where the platform tells. Read before the
+/// window exists, so on Windows the thread is made per-monitor DPI
+/// aware for the calls (the process isn't yet: winit does that when
+/// it builds its event loop), which is what makes the sizes physical
+/// and the DPI the monitor's real one rather than 96.
+pub fn primary_display() -> Option<Display> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
+        use windows_sys::Win32::UI::HiDpi::{
+            GetDpiForMonitor, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI,
+        };
+        // SAFETY: plain Win32 queries with out-params sized as the calls
+        // want; the thread's DPI context is put back before returning.
+        unsafe {
+            let before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+            let mut info: MONITORINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            let got_info = !monitor.is_null() && GetMonitorInfoW(monitor, &mut info) != 0;
+            let (mut dpi_x, mut dpi_y) = (0u32, 0u32);
+            let got_dpi = !monitor.is_null() && GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) == 0;
+            if !before.is_null() {
+                SetThreadDpiAwarenessContext(before);
+            }
+            let extent = |r: windows_sys::Win32::Foundation::RECT| ((r.right - r.left).max(0) as u32, (r.bottom - r.top).max(0) as u32);
+            let size = if got_info { Some(extent(info.rcMonitor)) } else { primary_monitor_size() };
+            let size = size.filter(|&(w, h)| w > 0 && h > 0)?;
+            let work_area = if got_info { extent(info.rcWork) } else { size };
+            let os_scale = if got_dpi && dpi_x > 0 { dpi_x as f32 / 96.0 } else { 1.0 };
+            Some(Display { size, work_area, os_scale })
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
+
 /// The primary monitor's resolution in physical pixels (what fullscreen
 /// covers), where the platform tells.
 pub fn primary_monitor_size() -> Option<(u32, u32)> {

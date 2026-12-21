@@ -1,6 +1,6 @@
 //! Window lifecycle, clipboard, file manager, and Discord integration.
 
-use super::{App, Message, Tab};
+use super::{App, Message, ScreenKey, Tab};
 use crate::{discord, netplay, session};
 
 /// Allow PvP's bounded Goodbye send to finish before the runtime exits.
@@ -133,6 +133,16 @@ impl App {
             }
             netplay::Phase::Idle | netplay::Phase::Failed { .. } => discord::make_base_activity(game_info),
         }
+    }
+
+    /// Set the main window's minimum size for what it shows now. Winit
+    /// grows a window that is smaller than its new minimum, so coming
+    /// back from a match shrunk to one DS screen brings the menus back
+    /// at a usable size.
+    pub(super) fn sync_min_size(&self) -> iced::Task<Message> {
+        let in_session = self.screen_key() == ScreenKey::Session;
+        let (w, h) = crate::window::min_size(in_session, self.config.ui_scale);
+        iced::window::set_min_size(self.main_window, Some(iced::Size::new(w, h)))
     }
 
     pub(super) fn update_window(&mut self, id: iced::window::Id, ev: iced::window::Event) -> iced::Task<Message> {

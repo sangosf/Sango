@@ -60,6 +60,7 @@ fn name_of(message: &Message) -> String {
 impl App {
     pub fn update(&mut self, message: Message) -> iced::Task<Message> {
         let screen_before = self.screen_key();
+        let ui_scale_before = self.config.ui_scale;
         let family_before = self.loadout.family();
         let save_before = self.loadout.save().map(std::path::Path::to_path_buf);
         // Candidate snapshot for the lobby's exit animation — taken
@@ -150,8 +151,17 @@ impl App {
         } else {
             iced::Task::none()
         };
+        // The window's minimum follows the session (a match may shrink
+        // to one DS screen, the menus may not) and the UI scale.
+        let min_size = if (screen_before == ScreenKey::Session) != (screen_after == ScreenKey::Session)
+            || ui_scale_before != self.config.ui_scale
+        {
+            self.sync_min_size()
+        } else {
+            iced::Task::none()
+        };
         // The game's own windows follow the session and the setting.
-        iced::Task::batch([task, play_link, self.sync_game_windows(), self.sync_save_pictures()])
+        iced::Task::batch([task, play_link, min_size, self.sync_game_windows(), self.sync_save_pictures()])
     }
 
     pub(super) fn update_inner(&mut self, message: Message) -> iced::Task<Message> {
@@ -461,10 +471,10 @@ impl App {
                 // what winit ends up enforcing is exactly
                 // `MAX_SURFACE_SIZE` physical pixels — which stays the
                 // right cap even if either scale changes later.
-                let (min_w, min_h) = crate::window::MINIMUM_RESOLUTION;
+                let (min_w, min_h) = crate::window::min_size(true, self.config.ui_scale);
                 let scale = (scale * self.config.ui_scale).max(0.01);
                 let cap = crate::MAX_SURFACE_SIZE / scale;
-                let max = iced::Size::new(cap.max(min_w as f32), cap.max(min_h as f32));
+                let max = iced::Size::new(cap.max(min_w), cap.max(min_h));
                 iced::window::set_max_size(id, Some(max))
             }
             Message::WindowMaximizedQueried { size, maximized } => {
