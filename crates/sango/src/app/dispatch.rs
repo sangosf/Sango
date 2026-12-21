@@ -192,8 +192,14 @@ impl App {
                 self.debug_backdrop_only = on;
                 iced::Task::none()
             }
-            Message::DebugPanelGlow(a) => {
-                crate::ui::widgets::set_panel_glow(a);
+            Message::DebugPanelLook(which, v) => {
+                which.set(v);
+                iced::Task::none()
+            }
+            Message::DebugPanelLookReset => {
+                for which in crate::ui::widgets::PanelLook::ALL {
+                    which.set(which.default_value());
+                }
                 iced::Task::none()
             }
             Message::DebugIgnoreLimits(on) => {

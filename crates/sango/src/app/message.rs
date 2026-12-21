@@ -77,8 +77,11 @@ pub enum Message {
     DebugGallery(bool),
     /// Debug tab: show the backdrop alone (true), or the items again.
     DebugBackdropOnly(bool),
-    /// Debug tab: the panel frame glow strength slider.
-    DebugPanelGlow(f32),
+    /// Debug tab: a panel frame slider (glow strength / size, border
+    /// opacity / width).
+    DebugPanelLook(crate::ui::widgets::PanelLook, f32),
+    /// Debug tab: all panel frame sliders back to the shipped values.
+    DebugPanelLookReset,
     /// Debug tab: the save editor's "Ignore editor limits" tick.
     DebugIgnoreLimits(bool),
     /// Debug tab: the netgraph's network conditions flyout.

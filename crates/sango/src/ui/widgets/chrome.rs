@@ -507,20 +507,71 @@ fn hud_scanline<'a, M: 'a>(override_bg: Option<iced::Background>) -> Element<'a,
     .into()
 }
 
-/// The dark theme's panel frame glow strength (the shadow's alpha),
-/// as f32 bits. Halved from 0.28 (owner, 2026-12-21: too strong); the
-/// Debug tab's slider tunes it live for this run only.
-static PANEL_GLOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3e0f_5c29); // 0.14
-
-/// The glow strength [`panel`] draws with.
-pub fn panel_glow() -> f32 {
-    f32::from_bits(PANEL_GLOW.load(std::sync::atomic::Ordering::Relaxed))
+/// One of the dark theme's panel frame numbers the Debug tab's
+/// sliders tune live (this run only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PanelLook {
+    /// The glow's strength (the shadow's alpha). Halved from 0.28
+    /// (owner, 2026-12-21: too strong).
+    Glow,
+    /// The glow's size (shadow blur, px).
+    GlowSize,
+    /// The frame line's opacity.
+    Border,
+    /// The frame line's width (px).
+    BorderWidth,
 }
 
-/// Sets the glow strength [`panel`] draws with (Debug tab).
-pub fn set_panel_glow(a: f32) {
-    PANEL_GLOW.store(a.to_bits(), std::sync::atomic::Ordering::Relaxed);
+impl PanelLook {
+    pub const ALL: [PanelLook; 4] = [PanelLook::Glow, PanelLook::GlowSize, PanelLook::Border, PanelLook::BorderWidth];
+
+    /// The shipped value.
+    pub const fn default_value(self) -> f32 {
+        match self {
+            PanelLook::Glow => 0.14,
+            PanelLook::GlowSize => 16.0,
+            PanelLook::Border => 0.65,
+            PanelLook::BorderWidth => 1.5,
+        }
+    }
+
+    /// The slider's range and step.
+    pub const fn range(self) -> (f32, f32, f32) {
+        match self {
+            PanelLook::Glow => (0.0, 0.6, 0.01),
+            PanelLook::GlowSize => (0.0, 48.0, 1.0),
+            PanelLook::Border => (0.0, 1.0, 0.01),
+            PanelLook::BorderWidth => (0.0, 4.0, 0.25),
+        }
+    }
+
+    fn slot(self) -> &'static std::sync::atomic::AtomicU32 {
+        &PANEL_LOOK[self as usize]
+    }
+
+    /// The value [`panel`] draws with now.
+    pub fn get(self) -> f32 {
+        let bits = self.slot().load(std::sync::atomic::Ordering::Relaxed);
+        if bits == u32::MAX {
+            self.default_value()
+        } else {
+            f32::from_bits(bits)
+        }
+    }
+
+    /// Sets the value [`panel`] draws with (Debug tab).
+    pub fn set(self, v: f32) {
+        self.slot().store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
 }
+
+/// f32 bits per [`PanelLook`]; `u32::MAX` = the shipped value.
+static PANEL_LOOK: [std::sync::atomic::AtomicU32; 4] = [
+    std::sync::atomic::AtomicU32::new(u32::MAX),
+    std::sync::atomic::AtomicU32::new(u32::MAX),
+    std::sync::atomic::AtomicU32::new(u32::MAX),
+    std::sync::atomic::AtomicU32::new(u32::MAX),
+];
 
 /// HUD frame for inline cards (empty-state hints, lobby side
 /// panels, settings groups). The full Legacy Collection treatment:
@@ -546,9 +597,9 @@ pub fn panel(theme: &Theme) -> iced::widget::container::Style {
         text_color: Some(text),
         border: iced::Border {
             radius: tech_radius(14.0),
-            width: 1.5,
+            width: if p.is_dark { PanelLook::BorderWidth.get() } else { 1.5 },
             color: iced::Color {
-                a: if p.is_dark { 0.65 } else { 0.45 },
+                a: if p.is_dark { PanelLook::Border.get() } else { 0.45 },
                 ..primary
             },
         },
@@ -558,9 +609,9 @@ pub fn panel(theme: &Theme) -> iced::widget::container::Style {
         // glow on a pale page reads as smudge.
         shadow: if p.is_dark {
             iced::Shadow {
-                color: iced::Color { a: panel_glow(), ..primary },
+                color: iced::Color { a: PanelLook::Glow.get(), ..primary },
                 offset: iced::Vector::new(0.0, 0.0),
-                blur_radius: 16.0,
+                blur_radius: PanelLook::GlowSize.get(),
             }
         } else {
             iced::Shadow {

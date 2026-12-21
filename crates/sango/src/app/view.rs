@@ -759,19 +759,39 @@ fn debug_view<'a>(
             .align_y(Alignment::Center),
             text(t!(lang, "debug-backdrop-only-tip")).size(13),
             {
-                let glow = widgets::panel_glow();
-                row![
-                    text(t!(lang, "debug-panel-glow")),
-                    container(
-                        iced::widget::slider(0.0..=0.6, glow, Message::DebugPanelGlow)
-                            .step(0.01_f32)
-                            .style(widgets::chunky_slider),
-                    )
-                    .width(iced::Length::Fixed(220.0)),
-                    text(format!("{glow:.2}")),
-                ]
-                .spacing(12)
-                .align_y(Alignment::Center)
+                use widgets::PanelLook;
+                let mut sliders = iced::widget::Column::new().spacing(6);
+                for which in PanelLook::ALL {
+                    let (lo, hi, step) = which.range();
+                    let v = which.get();
+                    let label = match which {
+                        PanelLook::Glow => t!(lang, "debug-panel-glow"),
+                        PanelLook::GlowSize => t!(lang, "debug-panel-glow-size"),
+                        PanelLook::Border => t!(lang, "debug-panel-border"),
+                        PanelLook::BorderWidth => t!(lang, "debug-panel-border-width"),
+                    };
+                    sliders = sliders.push(
+                        row![
+                            container(text(label)).width(iced::Length::Fixed(170.0)),
+                            container(
+                                iced::widget::slider(lo..=hi, v, move |x| Message::DebugPanelLook(which, x))
+                                    .step(step)
+                                    .style(widgets::chunky_slider),
+                            )
+                            .width(iced::Length::Fixed(220.0)),
+                            text(format!("{v:.2} ({:.2})", which.default_value())),
+                        ]
+                        .spacing(12)
+                        .align_y(Alignment::Center),
+                    );
+                }
+                sliders.push(sango_ui::widgets::labeled_icon_button(
+                    Icon::RotateCcw,
+                    t!(lang, "debug-panel-reset"),
+                    Message::DebugPanelLookReset,
+                    [6.0, 12.0],
+                    sango_ui::widgets::primary_button,
+                ))
             },
             text(t!(lang, "debug-panel-glow-tip")).size(13),
             checkbox(hide_spectate_name)
