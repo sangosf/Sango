@@ -106,7 +106,8 @@ function drawBackdrop() {
   backdrop.height = Math.round(h * ratio);
   pen.setTransform(ratio, 0, 0, ratio, 0, 0);
   const wash = pen.createLinearGradient(0, 0, 0, h);
-  wash.addColorStop(0, rgb(mix(surface, accent, 0.06)));
+  // No accent-tinted glow at the top (removed in Sango too, 2026-12-21).
+  wash.addColorStop(0, rgb(surface));
   wash.addColorStop(0.55, rgb(surface));
   wash.addColorStop(1, rgb(mix(surface, [0, 0, 0], 0.28)));
   pen.fillStyle = wash;
