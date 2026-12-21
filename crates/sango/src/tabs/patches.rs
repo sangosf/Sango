@@ -390,7 +390,10 @@ impl PatchesState {
             .center(Fill)
             .into()
         } else {
-            scrollable(sango_ui::widgets::scroll_snap(list)).style(widgets::chunky_scrollable).height(Fill).into()
+            scrollable(sango_ui::widgets::scroll_snap(sango_ui::widgets::inside_pane_border(list)))
+                .style(widgets::chunky_scrollable)
+                .height(Fill)
+                .into()
         };
         container(body)
             .width(Length::Fixed(280.0))
