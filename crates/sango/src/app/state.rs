@@ -40,6 +40,9 @@ pub struct App {
     pub(super) settings: tabs::settings::State,
     /// Debug tab: constellation gallery shown over the backdrop.
     pub(super) debug_gallery: bool,
+    /// Debug tab: the backdrop alone (under the top bar), its items
+    /// hidden until a click or Esc. Not kept across tab switches.
+    pub(super) debug_backdrop_only: bool,
     /// The screen editor, over the whole window while it is open.
     pub(super) layout_editor: Option<crate::ui::layout_editor::EditorUi>,
     /// Top-bar logo clicks in a row (each within [`LOGO_CLICK_GAP`] of

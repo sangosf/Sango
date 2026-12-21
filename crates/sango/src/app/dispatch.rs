@@ -188,6 +188,10 @@ impl App {
                 self.debug_gallery = on;
                 iced::Task::none()
             }
+            Message::DebugBackdropOnly(on) => {
+                self.debug_backdrop_only = on;
+                iced::Task::none()
+            }
             Message::DebugIgnoreLimits(on) => {
                 sango_ui::widgets::set_ignore_editor_limits(on);
                 iced::Task::none()
@@ -335,6 +339,7 @@ impl App {
             Message::TabSelected(t) => {
                 let from = self.tab;
                 self.tab = t;
+                self.debug_backdrop_only = false;
                 // A tab switch unmounts the input settings pane's capture
                 // wrapper, so key/button releases stop arriving — drop the
                 // held set rather than show stale-lit binding chips on the

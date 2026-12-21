@@ -362,6 +362,23 @@ impl App {
                 .patches
                 .view(lang, &self.config, self.library_scan == LibraryScan::Pending)
                 .map(Message::Patches),
+            Tab::Debug if self.debug_backdrop_only => {
+                // The backdrop alone: an empty layer that a click or
+                // Esc takes away again.
+                let empty = iced::widget::mouse_area(container(horizontal_space()).width(Fill).height(Fill))
+                    .on_press(Message::DebugBackdropOnly(false));
+                crate::platform::input_capture::InputCapture::new(empty, |input| {
+                    if let crate::platform::input_capture::Input::Keyboard(iced::keyboard::Event::KeyPressed {
+                        physical_key: iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::Escape),
+                        ..
+                    }) = &input
+                    {
+                        return Some(Message::DebugBackdropOnly(false));
+                    }
+                    None
+                })
+                .into()
+            }
             Tab::Debug => {
                 let page = debug_view(
                     lang,
@@ -730,9 +747,17 @@ fn debug_view<'a>(
                     sango_ui::widgets::primary_button,
                 ),
                 checkbox(gallery).label(t!(lang, "debug-show-all")).on_toggle(Message::DebugGallery),
+                sango_ui::widgets::labeled_icon_button(
+                    Icon::Eye,
+                    t!(lang, "debug-backdrop-only"),
+                    Message::DebugBackdropOnly(true),
+                    [6.0, 12.0],
+                    sango_ui::widgets::primary_button,
+                ),
             ]
             .spacing(16)
             .align_y(Alignment::Center),
+            text(t!(lang, "debug-backdrop-only-tip")).size(13),
             checkbox(hide_spectate_name)
                 .label(t!(lang, "debug-hide-spectate-name"))
                 .on_toggle(Message::DebugHideSpectateName),
