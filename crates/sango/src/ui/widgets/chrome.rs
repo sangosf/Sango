@@ -511,8 +511,8 @@ fn hud_scanline<'a, M: 'a>(override_bg: Option<iced::Background>) -> Element<'a,
 /// sliders tune live (this run only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelLook {
-    /// The glow's strength (the shadow's alpha). Halved from 0.28
-    /// (owner, 2026-12-21: too strong).
+    /// The glow's strength (the shadow's alpha). 0.28 until the owner
+    /// found it too strong (2026-12-21); 0.20 after trying the slider.
     Glow,
     /// The glow's size (shadow blur, px).
     GlowSize,
@@ -528,7 +528,7 @@ impl PanelLook {
     /// The shipped value.
     pub const fn default_value(self) -> f32 {
         match self {
-            PanelLook::Glow => 0.14,
+            PanelLook::Glow => 0.20,
             PanelLook::GlowSize => 16.0,
             PanelLook::Border => 0.65,
             PanelLook::BorderWidth => 1.5,
