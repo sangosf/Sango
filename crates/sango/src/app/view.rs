@@ -678,6 +678,10 @@ fn frame_test_ticks<'a>(lang: &'a LanguageIdentifier) -> Element<'a, Message> {
         tick(144, t!(lang, "debug-frame-cap-144")),
         tick(60, t!(lang, "debug-frame-cap-60")),
         text(t!(lang, "debug-frame-test-tip")).size(13),
+        checkbox(sango_ui::widgets::switch_trace_on())
+            .label(t!(lang, "debug-switch-trace"))
+            .on_toggle(Message::DebugSwitchTrace),
+        text(t!(lang, "debug-switch-trace-tip")).size(13),
     ]
     .spacing(8)
     .into()

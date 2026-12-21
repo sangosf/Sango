@@ -15,8 +15,9 @@ use iced::{mouse, Element, Event, Length, Rectangle, Size, Theme, Vector};
 /// On: log the window's redraws each second. Off at every launch.
 pub static FRAME_METER: AtomicBool = AtomicBool::new(false);
 
-/// A short trace of everything the window does after a save or version
-/// pick: each message handled, each widget build, layout and picture
+/// With the Debug tab's save switch timing on
+/// ([`sango_ui::widgets::switch_trace_on`]), a short trace of everything
+/// the window does after a save or version pick: each message handled, each widget build, layout and picture
 /// build, with its time since the pick. For finding what a pick stalls
 /// on. Window thread only.
 pub mod switch_trace {
@@ -38,6 +39,9 @@ pub mod switch_trace {
 
     /// Start (or restart) the trace window.
     pub fn start(why: &str) {
+        if !sango_ui::widgets::switch_trace_on() {
+            return;
+        }
         *SINCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         iced_wgpu::present_hook::GPU_DONE_WANTED.store(true, Ordering::Relaxed);
         log::info!("switch trace: start ({why})");
@@ -77,6 +81,9 @@ pub mod switch_trace {
         use iced_wgpu::present_hook::{ACQUIRED, BEGIN, PRESENTED, SUBMITTED};
         if DIAG_PRESENTS.load(Ordering::Relaxed) {
             sango_session::diag::note_present(stage);
+        }
+        if !sango_ui::widgets::switch_trace_on() {
+            return;
         }
         let Some(since) = since() else {
             return;

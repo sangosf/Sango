@@ -213,6 +213,10 @@ impl App {
                 sango_session::pvp::SNAPSHOT_TEST.store(on, std::sync::atomic::Ordering::Relaxed);
                 iced::Task::none()
             }
+            Message::DebugSwitchTrace(on) => {
+                sango_ui::widgets::set_switch_trace(on);
+                iced::Task::none()
+            }
             Message::DebugFrameMeter(on) => {
                 crate::ui::widgets::FRAME_METER.store(on, std::sync::atomic::Ordering::Relaxed);
                 iced::Task::none()

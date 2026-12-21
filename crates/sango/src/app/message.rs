@@ -85,6 +85,9 @@ pub enum Message {
     DebugHoldGuessed(bool),
     /// Debug tab: log the window's redraws each second.
     DebugFrameMeter(bool),
+    /// Debug tab: log what the window does after a save, version or
+    /// region pick (`sango_ui::widgets::switch_trace_on`).
+    DebugSwitchTrace(bool),
     /// Debug tab: cap animation and drag redraws a second (0: none).
     DebugFrameCap(u32),
     /// Debug tab: a spectator snapshot every 10 s (`pvp::SNAPSHOT_TEST`).

@@ -78,7 +78,9 @@ pub fn view<'a>(
     // vertically).
     let enter = state.enter.progress(now);
     let enter_from = state.enter_from;
-    log_save_entrance(enter, enter_from, now);
+    if sango_ui::widgets::switch_trace_on() {
+        log_save_entrance(enter, enter_from, now);
+    }
     let entered = move |el: Element<'a, Action>| crate::anim::slide_in_opt(el, enter, enter_from);
     // Tab-tail extras animate only when their content actually changed — a
     // sub-tab switch (horizontal enter). A game/save swap rises the body in, but
@@ -426,7 +428,8 @@ pub fn view<'a>(
 /// Frame timing of the vertical save entrance, one log line per view
 /// call while it runs: milliseconds since the entrance's first frame,
 /// since the last frame, and the progress drawn. For comparing how the
-/// rise is paced after a save switch and after a region switch.
+/// rise is paced after a save switch and after a region switch. Only
+/// with the Debug tab's save switch timing on.
 fn log_save_entrance(enter: Option<f32>, from: iced::Vector, now: iced::time::Instant) {
     use std::cell::Cell;
     thread_local! {

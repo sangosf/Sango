@@ -496,7 +496,12 @@ impl App {
                     .resolver(crate::library::storage())
                     .preview(key.game, key.save_path, save, &key.mods)
                     .map_err(|e| e.to_string());
-                log::info!("switch trace: the preview build (off the window thread) took {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
+                if sango_ui::widgets::switch_trace_on() {
+                    log::info!(
+                        "switch trace: the preview build (off the window thread) took {:.1} ms",
+                        started.elapsed().as_secs_f64() * 1000.0
+                    );
+                }
                 built
             }),
             move |built| {
@@ -577,10 +582,12 @@ impl App {
         let (Some(previous), Some(loaded)) = (previous, self.loaded.as_mut()) else {
             return;
         };
-        log::info!(
-            "save preview shown: {}",
-            if after.keep_session { "same save, other version (session kept)" } else { "new editor" }
-        );
+        if sango_ui::widgets::switch_trace_on() {
+            log::info!(
+                "save preview shown: {}",
+                if after.keep_session { "same save, other version (session kept)" } else { "new editor" }
+            );
+        }
         if after.keep_session {
             loaded.editor.adopt_session(previous, loaded);
             loaded.editor.restart_view_entrance(loaded.state.as_mut());

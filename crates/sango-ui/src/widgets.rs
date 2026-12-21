@@ -1142,6 +1142,22 @@ pub fn set_ignore_editor_limits(on: bool) {
     IGNORE_EDITOR_LIMITS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The Debug tab's "Save switch timing" tick (not saved: off at every
+/// launch).
+static SWITCH_TRACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a save, version or region pick logs what the window does
+/// until the save's entrance is over: each step's time, each frame's
+/// rendering and the entrance's progress per frame. For finding what
+/// makes a switch stutter.
+pub fn switch_trace_on() -> bool {
+    SWITCH_TRACE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_switch_trace(on: bool) {
+    SWITCH_TRACE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Whether the hidden Debug tab is unlocked: the editor then adds each
 /// card's ID to its flyout.
 static DEBUG_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
