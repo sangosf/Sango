@@ -543,7 +543,8 @@ pub fn panel(theme: &Theme) -> iced::widget::container::Style {
         // glow on a pale page reads as smudge.
         shadow: if p.is_dark {
             iced::Shadow {
-                color: iced::Color { a: 0.28, ..primary },
+                // Halved from 0.28 (owner, 2026-12-21: too strong).
+                color: iced::Color { a: 0.14, ..primary },
                 offset: iced::Vector::new(0.0, 0.0),
                 blur_radius: 16.0,
             }
