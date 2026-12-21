@@ -18,6 +18,11 @@ pub fn preset_shown(preset: sango_net_protocol::control::SpectatorPreset) -> u32
     }
 }
 
+/// Marks what spectators see as saved by a build that knows every item
+/// (the setup one too), so an older build's "everything" isn't read into
+/// it. Never sent: [`sango_match::spectator::normalize`] drops it.
+pub const SHOWN_SAVED: u32 = 1 << 31;
+
 /// The preset that shows exactly `shown`, if one does.
 pub fn preset_of(shown: u32) -> Option<sango_net_protocol::control::SpectatorPreset> {
     use sango_net_protocol::control::SpectatorPreset as P;
@@ -31,7 +36,10 @@ impl Config {
     pub fn spectate_shown(&self) -> u32 {
         // "Show everything" saved before the inputs during the Custom
         // Screen (0x1ff) or the setup (0x3ff) were items: everything.
+        // Not one saved since (marked): 0x3ff is everything but the
+        // setup now.
         let saved = self.spectate_public_shown.map(|s| match s {
+            s if s & SHOWN_SAVED != 0 => s,
             0x1ff | 0x3ff => sango_match::spectator::EVERYTHING,
             s => s,
         });

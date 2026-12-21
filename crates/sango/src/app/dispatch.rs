@@ -384,7 +384,8 @@ impl App {
                         } else {
                             // A preset sets every toggle.
                             self.config.spectate_public_preset = preset;
-                            self.config.spectate_public_shown = Some(crate::config::preset_shown(preset));
+                            self.config.spectate_public_shown =
+                                Some(crate::config::preset_shown(preset) | crate::config::SHOWN_SAVED);
                         }
                     }
                     Some(E::SetHiddenNoise(v)) => {
@@ -400,7 +401,7 @@ impl App {
                         if with_password {
                             self.config.spectate_password_shown = Some(shown);
                         } else {
-                            self.config.spectate_public_shown = Some(shown);
+                            self.config.spectate_public_shown = Some(shown | crate::config::SHOWN_SAVED);
                         }
                     }
                     None => return iced::Task::none(),

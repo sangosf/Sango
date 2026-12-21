@@ -42,7 +42,7 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
     let frame = stacked_framebuffers(ctx, frame, pip_touch_spot, ctx.opponent_view);
     // Whose view shows where, as the screens are placed.
     let pov = pov_stacking(ctx);
-    let seats: [bool; 2] = std::array::from_fn(|p| state.live.is_some() && r.shows(p, sango_match::spectator::SETUP));
+    let seats = live::live_setup_seats(state, r);
     let panes = state.pvp_panes.as_ref().filter(|_| state.live.is_some());
     let slots = live_drawer_slots(state, r);
     let body = emulator_body(frame, slots);

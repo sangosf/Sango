@@ -300,6 +300,13 @@ pub(crate) fn live_custom_screens_hidden(state: &State) -> bool {
     custom_screens_hidden_now(state)
 }
 
+/// The players' setups shown in a live viewer's window, while a view hold
+/// keeps them ([`hold_view`]).
+pub(crate) fn held_setup(state: &State) -> Option<[bool; 2]> {
+    state.live.as_ref()?;
+    state.view_hold.lock().as_ref().map(|h| h.setup)
+}
+
 /// [`live_custom_screens_hidden`] as the players' settings have it now.
 fn custom_screens_hidden_now(state: &State) -> bool {
     use sango_match::spectator::CUSTOM_SCREEN;
@@ -338,6 +345,10 @@ pub(crate) fn live_opponent_view(
     // Laid out as the players' settings have the bottom screens now,
     // shown or hidden, even while the window still shows them otherwise.
     let hidden = custom_screens_hidden_now(state);
+    // And the players' setup drawers as their settings have them.
+    let replay = state.active.as_deref().and_then(|s| s.downcast_ref::<crate::session::replay::ReplaySession>());
+    let setup = replay.map_or([false; 2], |r| super::replay::setup_seats_now(state, r));
+    let drawers: f32 = super::replay::live_drawer_slots_as(state, setup).iter().flatten().sum();
     let d = display(K::both(C::Spectating).with_hidden(hidden));
     let most = std::cell::Cell::new([0.0f32; 2]);
     // Laid out both ways even when picked by hand: what a flip between
@@ -345,16 +356,57 @@ pub(crate) fn live_opponent_view(
     let wanted = if !matches!(chosen, V::StackHorizontally | V::StackVertically) {
         chosen
     } else {
-        let pick = pick_live_stack(state, chosen, d, hidden, &most);
+        let pick = pick_live_stack(state, chosen, d, hidden, drawers, &most);
         if picked { chosen } else { pick }
     };
-    // One console alone's biggest screen, for a change of the bottom
-    // screens shown or hidden.
-    let one = sango_ui::widgets::window_size().and_then(|(w, h)| {
-        let params = ds_params_as(state, display(K::one(C::Spectating).with_hidden(hidden)), true, None, hidden)?;
-        Some(ds_layout::setup(w, h, params).max_screen_scale())
-    });
-    hold_view(state, wanted, hidden, most.get(), one, renderer, integer)
+    // For a change of the bottom screens or drawers shown: one console
+    // alone's biggest screen in the game area it will have, and the
+    // inset's resolution there.
+    let ahead = sango_ui::widgets::window_size()
+        .and_then(|(w, h)| {
+            let key = K::one(C::Spectating).with_hidden(hidden);
+            let d = display(key);
+            let params = ds_params_as(state, d, true, d.placement(key, 0), hidden)?;
+            let (w, h) = ((w - drawers).max(1.0), h);
+            let one = ds_layout::setup(w, h, params).max_screen_scale();
+            let inset = (wanted == V::PictureInPicture).then(|| {
+                let shown = key.with_hidden(false);
+                let basis = ds_params_as(state, display(shown), true, display(shown).placement(shown, 0), false);
+                pip_inset_in(state, d, params, basis.unwrap_or(params), (w, h))
+            });
+            Some((Some(one), inset))
+        })
+        .unwrap_or((None, None));
+    hold_view(state, wanted, (hidden, setup), most.get(), ahead, renderer, integer)
+}
+
+/// The inset's resolution in a game area of `w` × `h` (logical px) laid
+/// out with `params` (`basis`: with the bottom screens shown), as
+/// [`pip_scale_ahead`] has it for the area drawn.
+fn pip_inset_in(
+    state: &State,
+    d: crate::config::DsDisplay,
+    params: ds_layout::Params,
+    basis: ds_layout::Params,
+    (w, h): (f32, f32),
+) -> u8 {
+    let dpi = state.ds_published[0].lock().unwrap().as_ref().map_or(1.0, |p| p.scale);
+    let area = (w * dpi, h * dpi);
+    let scale = match d.pip {
+        Some(place) => place.scale,
+        None => ds_layout::setup(area.0, area.1, params)
+            .screens
+            .iter()
+            .rev()
+            .find(|(s, _)| *s == ds_layout::Screen::Bottom)
+            .map(|(_, m)| ds_layout::down_scale(m))
+            .unwrap_or_else(|| ds_layout::pip_default_scale(area, basis)),
+    }
+    .floor()
+    .max(1.0);
+    let (nw, nh) = ds_layout::pip_native(params);
+    let most = ds_layout::setup(nw * scale, nh * scale, ds_layout::pip_params(params)).max_screen_scale();
+    ((most - 0.001).ceil().max(1.0) as i32).clamp(1, 16) as u8
 }
 
 /// A change of view the window is holding back ([`hold_view`]).
@@ -363,6 +415,8 @@ struct ViewHold {
     shown: crate::config::OpponentView,
     /// The bottom screens hidden on screen ([`live_custom_screens_hidden`]).
     hidden: bool,
+    /// The players' setup drawers on screen ([`held_setup`]).
+    setup: [bool; 2],
     /// The one wanted, waiting for its frames, and since when.
     pending: Option<(crate::config::OpponentView, std::time::Instant, HoldFor)>,
     /// The last one let go, until the window has drawn its view once (the
@@ -394,14 +448,15 @@ enum HoldFor {
     /// first resolution (the whole game area's), the inset's at the
     /// second.
     Inset(u8, u8),
-    /// The bottom screens shown or hidden (`hidden`): the main console's
-    /// frames at `main`, the other's (when shown) at `other`, a few of
-    /// them composed with every screen.
-    Hidden { hidden: bool, main: u8, other: Option<u8> },
+    /// The bottom screens shown or hidden (`hidden`), the players' setup
+    /// drawers (`setup`): the main console's frames at `main`, the
+    /// other's (when shown) at `other`, a few of them composed with every
+    /// screen.
+    Hidden { hidden: bool, setup: [bool; 2], main: u8, other: Option<u8> },
 }
 
-/// Frames a change of the bottom screens shown waits for at least: drawn
-/// after the session composes them all again.
+/// Frames a change of the bottom screens or the drawers shown waits for
+/// at least: drawn after the session composes every screen again.
 const HIDDEN_FRAMES: u8 = 3;
 
 /// A live viewer's view change being held back ([`hold_view`]), kept in
@@ -437,9 +492,9 @@ const VIEW_HOLD_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 fn hold_view(
     state: &State,
     wanted: crate::config::OpponentView,
-    hidden: bool,
+    (hidden, setup): (bool, [bool; 2]),
     most: [f32; 2],
-    one: Option<f32>,
+    (one, inset_ahead): (Option<f32>, Option<u8>),
     renderer: sango_match::DisplayRenderer,
     integer: bool,
 ) -> crate::config::OpponentView {
@@ -458,31 +513,35 @@ fn hold_view(
         ((s as i32).clamp(1, 16) as u8).min(cap)
     };
     let scale = |v: V| rounded(most[index(v)]);
-    // Before the lock: it reads the frames last drawn.
+    // Before the lock: they read the frames last drawn.
     let inset = pip_inset_ahead(state);
+    let drawn_main = main_scale(state);
     let mut hold = state.view_hold.lock();
     let Some(h) = hold.as_mut() else {
-        *hold = Some(ViewHold { shown: wanted, hidden, pending: None, ended: None, dropped: None });
+        *hold = Some(ViewHold { shown: wanted, hidden, setup, pending: None, ended: None, dropped: None });
         return wanted;
     };
     let gl = renderer.kind != sango_match::DisplayRendererKind::Native;
-    let wait = if hidden != h.hidden {
-        // The bottom screens shown or hidden, the view changed with it
-        // or not: one change, its consoles' frames at their new sizes.
+    let wait = if hidden != h.hidden || setup != h.setup {
+        // The bottom screens or a setup drawer shown or hidden, the view
+        // changed with it or not: one change, its consoles' frames at
+        // their new sizes.
         let main = if !gl {
             1
         } else if stack(wanted) {
-            if known(wanted) { scale(wanted) } else { cap }
+            // Not laid out ahead (a Custom layout draws the same either
+            // way): as drawn now.
+            if known(wanted) { scale(wanted) } else { drawn_main.unwrap_or(cap).min(cap) }
         } else {
             one.map_or(cap, rounded)
         };
         let other = match wanted {
             V::Off => None,
             _ if stack(wanted) => Some(main),
-            _ if gl => Some(inset.unwrap_or(1).min(cap)),
+            _ if gl => Some(inset_ahead.or(inset).unwrap_or(1).min(cap)),
             _ => Some(1),
         };
-        Some(HoldFor::Hidden { hidden, main, other })
+        Some(HoldFor::Hidden { hidden, setup, main, other })
     } else if wanted == h.shown {
         None
     } else if stack(wanted) && stack(h.shown) {
@@ -504,7 +563,9 @@ fn hold_view(
     };
     match wait {
         None => {
-            if h.pending.is_some_and(|(v, _, _)| v != wanted) && wanted == h.shown {
+            // A wait given up (the view, or the screens and drawers,
+            // wanted are those up again).
+            if h.pending.is_some() && wanted == h.shown {
                 h.dropped = Some(std::time::Instant::now());
             }
             h.shown = wanted;
@@ -641,8 +702,9 @@ pub(crate) fn hold_frames(
         .map_or((0.0, 0.0, 0.0), |p| (p.origin.0, p.origin.1, p.layout.max_screen_scale()));
     if let Some(h) = hold.as_mut() {
         h.shown = wanted;
-        if let HoldFor::Hidden { hidden, .. } = wait {
+        if let HoldFor::Hidden { hidden, setup, .. } = wait {
             h.hidden = hidden;
+            h.setup = setup;
         }
         h.pending = None;
         h.ended = Some((wait, drawn, std::time::Instant::now()));
@@ -691,19 +753,14 @@ fn pick_live_stack(
     chosen: crate::config::OpponentView,
     d: crate::config::DsDisplay,
     hidden: bool,
+    drawers: f32,
     most: &std::cell::Cell<[f32; 2]>,
 ) -> crate::config::OpponentView {
     let Some((w, h)) = sango_ui::widgets::window_size() else {
         return chosen;
     };
     // The game area: the window less the players' setup drawers open
-    // beside it, as the screens are drawn.
-    let drawers: f32 = state
-        .active
-        .as_deref()
-        .and_then(|s| s.downcast_ref::<crate::session::replay::ReplaySession>())
-        .map(|r| super::replay::live_drawer_slots(state, r).iter().flatten().sum())
-        .unwrap_or(0.0);
+    // beside it (`drawers` wide), as the screens will be drawn.
     let w = (w - drawers).max(1.0);
     if hidden {
         // Both top screens as one console's two.
@@ -1124,6 +1181,9 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
             let stack = |v| {
                 matches!(v, crate::config::OpponentView::StackHorizontally | crate::config::OpponentView::StackVertically)
             };
+            // In picture-in-picture, the main console's 3D stays held to its
+            // screens (`hidden_pip`), not raised as for one console after two.
+            let mut hidden_pip = None;
             let (mask, hold) = match hold {
                 Some((view, HoldFor::Hidden { main, other, .. })) => (
                     u8::MAX,
@@ -1132,7 +1192,10 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
                         match other {
                             None => HoldFor::Single(main),
                             Some(_) if stack(view.unwrap_or(ctx.opponent_view)) => HoldFor::Flip(main),
-                            Some(inset) => HoldFor::Inset(main, inset),
+                            Some(inset) => {
+                                hidden_pip = Some(main);
+                                HoldFor::Inset(main, inset)
+                            }
                         },
                     )),
                 ),
@@ -1170,7 +1233,7 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
             // picked, no longer held to the two's screens; and the same
             // for the main console of a picture-in-picture after a stack.
             if let Some((_, HoldFor::Single(need) | HoldFor::Inset(need, _))) = hold {
-                renderer.scale = picked.scale;
+                renderer.scale = hidden_pip.map_or(picked.scale, |main| picked.scale.min(main));
                 renderer.output_scale = need;
             }
             // Picture-in-picture after one console: the main one held to
@@ -1184,6 +1247,10 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
             // draws it, beside or inside the one up.
             let both_ctx = match hold {
                 Some((Some(view), HoldFor::Double(_))) => Some(Ctx { opponent_view: view, ..ctx }),
+                // The same for the screens or drawers changed with it.
+                Some((Some(view), _)) if ctx.opponent_view == crate::config::OpponentView::Off && view != ctx.opponent_view => {
+                    Some(Ctx { opponent_view: view, ..ctx })
+                }
                 _ => both.then_some(ctx),
             };
             if let Some(both_ctx) = both_ctx {

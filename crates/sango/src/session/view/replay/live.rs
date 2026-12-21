@@ -62,8 +62,27 @@ pub(super) fn live_badge<'a>(lang: &'a LanguageIdentifier, r: &'a ReplaySession,
 /// A live match's viewer: the players' setup drawers, each as its
 /// player lets spectators see it (or a password unlocked it): the width
 /// each open one takes from the game area (`[left, right]`).
+/// As the window shows them: a setup shown or hidden mid-match waits for
+/// its frames like a change of view (see [`live_setup_seats`]).
 pub(crate) fn live_drawer_slots(state: &State, r: &ReplaySession) -> [Option<f32>; 2] {
-    let seats: [bool; 2] = std::array::from_fn(|p| state.live.is_some() && r.shows(p, sango_match::spectator::SETUP));
+    live_drawer_slots_as(state, live_setup_seats(state, r))
+}
+
+/// Which players' setups a live match's viewer sees as the players'
+/// settings have them now.
+pub(crate) fn setup_seats_now(state: &State, r: &ReplaySession) -> [bool; 2] {
+    std::array::from_fn(|p| state.live.is_some() && r.shows(p, sango_match::spectator::SETUP))
+}
+
+/// [`setup_seats_now`] as the window shows them: a change (a player
+/// revealing their setup, a password unlocking it) moves the screens, so
+/// it waits for their frames with the view (`hold_view`).
+pub(crate) fn live_setup_seats(state: &State, r: &ReplaySession) -> [bool; 2] {
+    super::super::frame::held_setup(state).unwrap_or_else(|| setup_seats_now(state, r))
+}
+
+/// [`live_drawer_slots`] with the setups of `seats` shown.
+pub(crate) fn live_drawer_slots_as(state: &State, seats: [bool; 2]) -> [Option<f32>; 2] {
     let panes = state.pvp_panes.as_ref().filter(|_| state.live.is_some());
     [
         panes

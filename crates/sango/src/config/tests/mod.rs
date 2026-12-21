@@ -194,6 +194,19 @@ fn a_default_config_writes_the_same_keys() {
     );
 }
 
+/// An older build's "everything" (0x3ff, before the setup was an item)
+/// reads as everything; the same number saved since reads as everything
+/// but the setup.
+#[test]
+fn everything_but_the_setup_stays_unticked() {
+    use sango_match::spectator::{EVERYTHING, SETUP};
+    let mut c = Config::default();
+    c.spectate_public_shown = Some(0x3ff);
+    assert_eq!(c.spectate_shown(), EVERYTHING);
+    c.spectate_public_shown = Some(0x3ff | crate::config::SHOWN_SAVED);
+    assert_eq!(c.spectate_shown(), EVERYTHING & !SETUP);
+}
+
 /// A config file from an older build — missing keys added since —
 /// still loads, with unset fields on both halves at their defaults.
 #[test]

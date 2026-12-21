@@ -26,7 +26,7 @@ mod transport;
 use bar::{bar_tip, replay_controls};
 use clip::{clip_lift, clip_strip};
 use inputs::input_display_overlay;
-pub(crate) use live::live_drawer_slots;
+pub(crate) use live::{live_drawer_slots, live_drawer_slots_as, setup_seats_now};
 use live::{live_badge, live_viewers_chip};
 use overlays::{
     catching_up_overlay, live_status_overlay, replay_info_overlay, scrub_thumbnail_overlay, unlock_overlay,
