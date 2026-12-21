@@ -3,15 +3,14 @@
 
 use super::*;
 
-/// The ping-based Frame Delay suggestion (the lobby's and the match's
-/// wand) for a match of `game` over a round trip of `rtt`
-/// ([`pvp::suggest_frame_delay`]).
-pub fn suggest_frame_delay(game: Option<sango_library::rom::GameRef>, rtt: std::time::Duration) -> u32 {
-    pvp::suggest_frame_delay(
-        rtt,
-        game.and_then(sango_library::game::peer_input_delay),
-        game.map_or(0, sango_library::game::min_recommended_frame_delay),
-    )
+/// The Frame Delay suggestion (the lobby's and the match's "Suggest
+/// based on ping" wand): always [`pvp::DEFAULT_FRAME_DELAY`] (3), whatever
+/// the game or the round trip. Sango's netplay has no variable Frame
+/// Delay, and 3 is the best one at every ping a match should be played
+/// at (owner's call, 2026-12-21). The ping-based formula is still there
+/// as [`pvp::suggest_frame_delay`], unused by the button.
+pub fn suggest_frame_delay(_game: Option<sango_library::rom::GameRef>, _rtt: std::time::Duration) -> u32 {
+    pvp::DEFAULT_FRAME_DELAY
 }
 
 /// Convert a tick count (60 Hz GBA frames) into `m:ss` (or `h:mm:ss`
