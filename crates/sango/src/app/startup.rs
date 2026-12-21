@@ -125,6 +125,7 @@ impl App {
             auto_scan_in_flight: false,
             library_scan: LibraryScan::Pending,
             replays_scanned: false,
+            replay_stats_after_setup: false,
             // Start at rest (no launch animation) — progress 1.0
             // and not animating until first triggered.
             screen_enter: anim::Enter::default(),

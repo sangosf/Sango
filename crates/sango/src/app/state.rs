@@ -117,6 +117,10 @@ pub struct App {
     /// Same, for the startup scan's second stage — the replay index,
     /// which only the replays tab waits on.
     pub(super) replays_scanned: bool,
+    /// The replay index landed while the first launch screen (or the
+    /// ROMs page) was up, so its numbers weren't read: they are once
+    /// the main screen comes (see [`App::resume_after_setup`]).
+    pub(super) replay_stats_after_setup: bool,
     /// Entrance glide played on freshly-swapped content whenever
     /// the [`screen_key`] changes (tab switch, welcome → main,
     /// session start/end). Restarted at 0 → 1 on each trigger;

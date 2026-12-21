@@ -76,6 +76,12 @@ impl App {
             }
             C::Nickname(_) => return iced::Task::none(),
             C::StreamerMode(b) => self.config.streamer_mode = b,
+            // Not over a match, a watch or a lobby: the screen would hide
+            // it, and its answers would be held back until it's done.
+            C::ShowFirstLaunch(true) | C::DataPath(_) if self.match_going() => {
+                log::info!("settings: first launch screen / data folder change skipped while a match is going");
+                return iced::Task::none();
+            }
             C::ShowFirstLaunch(b) => {
                 self.config.show_first_launch = b;
                 if b {

@@ -671,6 +671,9 @@ impl App {
             if !self.sf3_roms_ready() {
                 self.stop_pending_rom_activity();
             }
+            if followup == RescanFollowup::BootReplays && succeeded {
+                self.replay_stats_after_setup = true;
+            }
             return iced::Task::none();
         }
         if !succeeded {
@@ -718,9 +721,42 @@ impl App {
         let refresh = self.refresh_loaded(Reload::IfChanged);
         let link = self.startup_watch_link.take();
         let watch = link.map_or_else(iced::Task::none, |code| self.start_watch(code, String::new()));
+        // The replays' numbers, when their index came in during setup.
+        let stats = if std::mem::take(&mut self.replay_stats_after_setup) {
+            log::info!("initial scan: {} replay(s)", self.scanners.replays.read().len());
+            self.refresh_replay_stats().map(Message::Replays)
+        } else {
+            iced::Task::none()
+        };
         // A play link waits for a save still being built (see
         // `App::update`).
-        iced::Task::batch([refresh, watch, self.start_pending_play_link()])
+        iced::Task::batch([refresh, watch, stats, self.start_pending_play_link()])
+    }
+
+    /// A message the setup gate holds back (see `allowed_in_setup`). A
+    /// sango:// link that a second Sango hands over meanwhile (one
+    /// clicked while this one starts, or while the first launch screen
+    /// is up) is kept, as a link given at launch is, and opened by
+    /// [`Self::resume_after_setup`]. The last one clicked wins.
+    pub(super) fn hold_for_setup(&mut self, message: Message) -> iced::Task<Message> {
+        match message {
+            Message::OpenSpectateLink(code) => {
+                log::info!("spectate link: kept until the main screen is up");
+                self.spectate.open_link(&code);
+                self.tab = Tab::Spectate;
+                self.startup_watch_link = Some(code);
+                self.pending_play_link = false;
+            }
+            Message::OpenPlayLink(code) => {
+                log::info!("play link: kept until the main screen is up");
+                self.tab = Tab::Play;
+                self.play.adopt_link_code(code);
+                self.pending_play_link = true;
+                self.startup_watch_link = None;
+            }
+            _ => {}
+        }
+        iced::Task::none()
     }
 
     fn stop_pending_rom_activity(&mut self) {

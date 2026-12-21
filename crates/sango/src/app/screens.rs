@@ -43,6 +43,14 @@ impl App {
     /// [`App::lobby_swap`] and the nav badge on the Play tab.
     /// `Failed` counts: the lobby stays up as a sticky failure
     /// banner until the user cancels it.
+    /// Whether a match, a watch, a replay or a search or lobby is going:
+    /// what the setup screens must not cover.
+    pub(super) fn match_going(&self) -> bool {
+        self.session.is_active()
+            || self.pending_watch.is_some()
+            || !matches!(self.netplay.phase, netplay::Phase::Idle | netplay::Phase::Failed { .. })
+    }
+
     pub(super) fn lobby_on_screen(&self) -> bool {
         matches!(
             self.netplay.phase,

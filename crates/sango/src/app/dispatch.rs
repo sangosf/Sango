@@ -156,7 +156,7 @@ impl App {
 
     pub(super) fn update_inner(&mut self, message: Message) -> iced::Task<Message> {
         if !self.main_ready() && !allowed_in_setup(&message) {
-            return iced::Task::none();
+            return self.hold_for_setup(message);
         }
         match message {
             Message::NoOp => iced::Task::none(),
@@ -539,6 +539,7 @@ impl App {
 }
 
 fn allowed_in_setup(message: &Message) -> bool {
+    use tabs::replays::{ExportMessage as E, Message as R};
     matches!(
         message,
         Message::NoOp | Message::AnimTick | Message::SavePicturesBuilt { .. } | Message::SavePreviewBuilt(..) | Message::RegionAssetsWarmed | Message::Welcome(_) | Message::Rescanned(..)
@@ -550,6 +551,15 @@ fn allowed_in_setup(message: &Message) -> bool {
             // And the portraits it started reading: dropped, they'd
             // never be read again.
             | Message::SpectatePortraits(..)
+            // Answers to work started on the main screen before it went
+            // (the first launch screen ticked on again, another data
+            // folder picked): dropped, a download, an export or a
+            // replay's numbers would show as under way for good.
+            | Message::Download(..)
+            | Message::Replays(
+                R::StatsLoaded(..) | R::HpStatsPartial(..) | R::HpStatsLoaded(..) | R::PreviewLoaded(..)
+                    | R::Export(E::Started { .. } | E::Progress { .. } | E::Finalizing(..) | E::Finished { .. })
+            )
     )
 }
 
