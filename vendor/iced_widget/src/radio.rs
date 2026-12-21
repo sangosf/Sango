@@ -416,6 +416,11 @@ where
                         width: style.border_width,
                         color: style.border_color,
                     },
+                    // Sango: not snapped to the pixel grid, the ring or
+                    // the dot. Each snapped on its own, they rounded
+                    // apart and the dot sat off-center at sizes and UI
+                    // scales with half pixels.
+                    snap: false,
                     ..renderer::Quad::default()
                 },
                 style.background,
@@ -431,6 +436,7 @@ where
                             height: bounds.height - dot_size,
                         },
                         border: border::rounded(dot_size / 2.0),
+                        snap: false,
                         ..renderer::Quad::default()
                     },
                     style.dot_color,
