@@ -463,10 +463,7 @@ impl App {
                     &self.session,
                     self.config.live_opponent_view,
                     live.view_picked,
-                    self.config.display(
-                        crate::config::DsLayoutKey::both(crate::config::DsLayoutContext::Spectating)
-                            .with_hidden(session::view::live_custom_screens_hidden(&self.session)),
-                    ),
+                    &|key| self.config.display(key),
                     self.config.replay_view_rendering.display_renderer(),
                     !self.config.fractional_scaling,
                 )
