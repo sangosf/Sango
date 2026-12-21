@@ -46,14 +46,12 @@ body {
   font: 13px/1.45 "Noto Sans", system-ui, sans-serif;
 }
 
-/* The window below the top bar, as in Sango (the backdrop fills its body
-   area and the pages scroll over it): sized to what shows, not to the whole
-   page, so a long page doesn't stretch the heartbeats, dots and wash. */
 #backdrop {
-  position: fixed;
-  inset: 73px 0 0;
+  position: absolute;
+  grid-area: 2 / 1;
+  inset: 0;
   width: 100%;
-  height: calc(100% - 73px);
+  height: 100%;
   pointer-events: none;
 }
 

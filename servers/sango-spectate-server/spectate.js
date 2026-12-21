@@ -75,7 +75,10 @@ function heartbeat(w, h, fraction, fromLeft, alpha) {
     pen.stroke();
   }
   pen.restore();
-  circle(end, y, amplitude * 0.22, alpha * 0.25);
+  // The glow is sized from the window, as Sango sizes it from its window:
+  // the backdrop runs the whole page here, and a long page made it huge.
+  const view = Math.min(h, window.innerHeight - 73);
+  circle(end, y, view * 0.05 * 0.22, alpha * 0.25);
   circle(end, y, 3.5, alpha * 2.2);
 }
 
@@ -119,7 +122,10 @@ function drawBackdrop() {
   for (const [x, y, radius, alpha] of stars) sparkle(w * x, h * y, radius, alpha);
 }
 
-if (pen) new ResizeObserver(drawBackdrop).observe(backdrop);
+if (pen) {
+  new ResizeObserver(drawBackdrop).observe(backdrop);
+  window.addEventListener("resize", drawBackdrop);
+}
 
 // The header's Brother Band, drawn in the desktop's logical pixels.
 const bandCanvas = document.getElementById("brother-band");
