@@ -663,11 +663,11 @@ where
                 for (axis, bar) in
                     [(Axis::Y, scrollbars.y), (Axis::X, scrollbars.x)]
                 {
-                    let Some(arrows) = bar.and_then(|bar| bar.arrows) else {
+                    let Some(hits) = bar.and_then(|bar| bar.arrow_hits()) else {
                         continue;
                     };
-                    for (end, arrow) in arrows.iter().enumerate() {
-                        if arrow.contains(position) {
+                    for (end, hit) in hits.iter().enumerate() {
+                        if hit.contains(position) {
                             page(state, self.direction, axis, end == 1, bounds, content);
                             let _ = notify_scroll(
                                 state,
@@ -1214,8 +1214,8 @@ where
         } else if cursor_over_scrollable.is_some() {
             // Sango: an arrow under the pointer lights only itself.
             let over_arrow = |bar: Option<internals::Scrollbar>| {
-                bar.and_then(|bar| bar.arrows).is_some_and(|arrows| {
-                    arrows.iter().any(|arrow| cursor_over_arrow(cursor, arrow))
+                bar.and_then(|bar| bar.arrow_hits()).is_some_and(|hits| {
+                    hits.iter().any(|hit| cursor_over_arrow(cursor, hit))
                 })
             };
             Status::Hovered {
@@ -1346,7 +1346,7 @@ where
                 |renderer: &mut Renderer,
                  style: Rail,
                  scrollbar: &internals::Scrollbar| {
-                    let (plate, plate_style) = match scrollbar.arrows {
+                    let (plate, plate_style) = match scrollbar.arrow_hits() {
                         Some([first, last]) => {
                             let over_arrow = cursor_over_arrow(cursor_raw, &first)
                                 || cursor_over_arrow(cursor_raw, &last);
@@ -1461,8 +1461,9 @@ where
                         let Some(arrows) = bar.and_then(|bar| bar.arrows) else {
                             continue;
                         };
+                        let hits = bar.and_then(|bar| bar.arrow_hits()).unwrap_or(arrows);
                         for (i, arrow) in arrows.iter().enumerate() {
-                            let hovered = cursor_over_arrow(cursor_raw, arrow);
+                            let hovered = cursor_over_arrow(cursor_raw, &hits[i]);
                             let rail = if hovered { lit_rail } else { rail };
                             let Background::Color(color) =
                                 rail.scroller.background
@@ -2675,6 +2676,42 @@ pub(super) mod internals {
     }
 
     impl Scrollbar {
+        /// Sango: where each page arrow takes a press: all of the bar
+        /// between its end of the scroll area and the rail, start end
+        /// first.
+        pub fn arrow_hits(&self) -> Option<[Rectangle; 2]> {
+            let [first, last] = self.arrows?;
+            let total = self.total_bounds;
+            let rail = self.bounds;
+            Some(if first.x == last.x {
+                [
+                    Rectangle {
+                        y: total.y,
+                        height: (rail.y - total.y).max(first.y + first.height - total.y),
+                        ..first
+                    },
+                    Rectangle {
+                        y: rail.y + rail.height,
+                        height: (total.y + total.height - rail.y - rail.height).max(0.0),
+                        ..last
+                    },
+                ]
+            } else {
+                [
+                    Rectangle {
+                        x: total.x,
+                        width: (rail.x - total.x).max(first.x + first.width - total.x),
+                        ..first
+                    },
+                    Rectangle {
+                        x: rail.x + rail.width,
+                        width: (total.x + total.width - rail.x - rail.width).max(0.0),
+                        ..last
+                    },
+                ]
+            })
+        }
+
         /// Returns whether the mouse is over the scrollbar or not.
         pub fn is_mouse_over(&self, cursor_position: Point) -> bool {
             self.total_bounds.contains(cursor_position)
