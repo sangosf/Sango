@@ -542,7 +542,8 @@ impl App {
         self.spectate.set_list(result);
         // The boxes' Noise portraits and HP / Noise art, from any SF3
         // cart here, once.
-        if self.spectate.has_portraits() || self.spectate_portraits_loading {
+        // Not before the library scan is done: the carts aren't all known.
+        if self.spectate.has_portraits() || self.spectate_portraits_loading || !self.main_ready() {
             return iced::Task::none();
         }
         let rom = self

@@ -547,6 +547,9 @@ fn allowed_in_setup(message: &Message) -> bool {
             // The list fetched at start, for the Spectate tab's dot: it
             // can come back before the library scan is done.
             | Message::SpectateList(..)
+            // And the portraits it started reading: dropped, they'd
+            // never be read again.
+            | Message::SpectatePortraits(..)
     )
 }
 
