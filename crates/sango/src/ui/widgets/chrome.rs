@@ -74,7 +74,7 @@ pub fn body_surface(theme: &Theme) -> iced::widget::container::Style {
 
 /// The cyberworld backdrop — the Legacy Collection's PET menu
 /// background, drawn instead of shipped as a bitmap: a vertical
-/// wash that's lit at the top and falls toward black, five star
+/// wash that falls toward black, five star
 /// patterns from the SF1 bosses' constellations (a fresh pick each
 /// launch, see [`super::constellations::picks`]), two short
 /// heartbeat traces in from the edges and a few twinkle stars. Static — no
@@ -211,14 +211,14 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
                 // not a watermark fighting dark text.
                 let lvl = if dark { 1.0 } else { 0.40 };
 
-                // Base wash: a faint screen-glow at the top falling
-                // to a darker floor, so the page reads as a lit PET
-                // screen rather than a flat sheet.
+                // Base wash: the plain background falling to a darker
+                // floor (no accent-tinted glow at the top: the owner
+                // found it ugly, 2026-12-21).
                 frame.fill_rectangle(
                     Point::ORIGIN,
                     frame.size(),
                     gradient::Linear::new(Point::ORIGIN, Point::new(0.0, h))
-                        .add_stop(0.0, mix(bg, primary, if dark { 0.06 } else { 0.03 }))
+                        .add_stop(0.0, bg)
                         .add_stop(0.55, bg)
                         .add_stop(1.0, mix(bg, iced::Color::BLACK, if dark { 0.28 } else { 0.06 })),
                 );
