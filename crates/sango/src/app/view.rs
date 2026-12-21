@@ -758,6 +758,22 @@ fn debug_view<'a>(
             .spacing(16)
             .align_y(Alignment::Center),
             text(t!(lang, "debug-backdrop-only-tip")).size(13),
+            {
+                let glow = widgets::panel_glow();
+                row![
+                    text(t!(lang, "debug-panel-glow")),
+                    container(
+                        iced::widget::slider(0.0..=0.6, glow, Message::DebugPanelGlow)
+                            .step(0.01_f32)
+                            .style(widgets::chunky_slider),
+                    )
+                    .width(iced::Length::Fixed(220.0)),
+                    text(format!("{glow:.2}")),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+            },
+            text(t!(lang, "debug-panel-glow-tip")).size(13),
             checkbox(hide_spectate_name)
                 .label(t!(lang, "debug-hide-spectate-name"))
                 .on_toggle(Message::DebugHideSpectateName),

@@ -192,6 +192,10 @@ impl App {
                 self.debug_backdrop_only = on;
                 iced::Task::none()
             }
+            Message::DebugPanelGlow(a) => {
+                crate::ui::widgets::set_panel_glow(a);
+                iced::Task::none()
+            }
             Message::DebugIgnoreLimits(on) => {
                 sango_ui::widgets::set_ignore_editor_limits(on);
                 iced::Task::none()

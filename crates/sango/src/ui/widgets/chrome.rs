@@ -507,6 +507,21 @@ fn hud_scanline<'a, M: 'a>(override_bg: Option<iced::Background>) -> Element<'a,
     .into()
 }
 
+/// The dark theme's panel frame glow strength (the shadow's alpha),
+/// as f32 bits. Halved from 0.28 (owner, 2026-12-21: too strong); the
+/// Debug tab's slider tunes it live for this run only.
+static PANEL_GLOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3e0f_5c29); // 0.14
+
+/// The glow strength [`panel`] draws with.
+pub fn panel_glow() -> f32 {
+    f32::from_bits(PANEL_GLOW.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Sets the glow strength [`panel`] draws with (Debug tab).
+pub fn set_panel_glow(a: f32) {
+    PANEL_GLOW.store(a.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
 /// HUD frame for inline cards (empty-state hints, lobby side
 /// panels, settings groups). The full Legacy Collection treatment:
 /// accent-cast plate, glowing accent frame, tech-radius corners —
@@ -543,8 +558,7 @@ pub fn panel(theme: &Theme) -> iced::widget::container::Style {
         // glow on a pale page reads as smudge.
         shadow: if p.is_dark {
             iced::Shadow {
-                // Halved from 0.28 (owner, 2026-12-21: too strong).
-                color: iced::Color { a: 0.14, ..primary },
+                color: iced::Color { a: panel_glow(), ..primary },
                 offset: iced::Vector::new(0.0, 0.0),
                 blur_radius: 16.0,
             }
