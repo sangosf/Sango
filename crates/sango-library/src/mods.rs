@@ -971,18 +971,106 @@ pub fn problem(game: GameRef, mods: &[ModKey]) -> Option<Error> {
 
 /// Whether `mods` can be built on `game` with the ROMs this player has:
 /// [`problem`]'s checks, then an actual build, which is what finds
-/// clashes and a missing source ROM. Builds and throws the cart away,
-/// so it's for when the stack changes, not for every frame.
+/// clashes and a missing source ROM. A build takes a while (over 100 ms
+/// for a big patch), so it's for off the window thread, when the stack
+/// changes. A stack that passed for the same ROMs and packages passes
+/// again without a build (see [`checked`]), and the cart built is kept
+/// for the load of that stack that follows (see [`take_checked_cart`]).
 pub fn check(roms: &Scanner, game: GameRef, mods: &[ModKey]) -> Result<(), Error> {
     if let Some(problem) = problem(game, mods) {
         return Err(problem);
+    }
+    let key = CheckKey::now(roms, game, mods);
+    if passed(&key) {
+        return Ok(());
     }
     let clean = roms
         .read()
         .get(&game)
         .cloned()
         .ok_or(Error::MissingRom)?;
-    apply(roms, game, clean, mods).map(|_| ())
+    let cart = apply(roms, game, clean, mods)?;
+    let mut passes = PASSED.lock().unwrap_or_else(|e| e.into_inner());
+    passes.retain(|k| k.current(roms) && k.game_mods() != key.game_mods());
+    passes.insert(0, key.clone());
+    passes.truncate(PASSES_KEPT);
+    drop(passes);
+    if !mods.is_empty() {
+        *CHECKED_CART.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, cart));
+    }
+    Ok(())
+}
+
+/// Whether [`check`] passed `mods` on `game` for the ROMs scanned now and
+/// the packages installed now: then it passes again at once, so a pick
+/// of it needn't wait for one.
+pub fn checked(roms: &Scanner, game: GameRef, mods: &[ModKey]) -> bool {
+    problem(game, mods).is_none() && passed(&CheckKey::now(roms, game, mods))
+}
+
+/// The cart the last passing [`check`] built, when it's `mods` on `game`
+/// for the ROMs and packages here now: the load that follows a pick then
+/// doesn't build it again. Taken by the first load after the check, of
+/// it or of anything else (that one is dropped then: a ROM's worth of
+/// memory, and the pick's load comes first when it needs one).
+pub fn take_checked_cart(roms: &Scanner, game: GameRef, mods: &[ModKey]) -> Option<Vec<u8>> {
+    let (key, cart) = CHECKED_CART.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+    (key.current(roms) && key.game_mods() == (game, mods)).then_some(cart)
+}
+
+/// Drop the cart the last [`check`] kept, when its pick was taken without
+/// waiting for it (and loaded its own).
+pub fn forget_checked_cart() {
+    *CHECKED_CART.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// How many stacks that passed [`check`] are kept.
+const PASSES_KEPT: usize = 16;
+
+/// The stacks that passed [`check`], the newest first.
+static PASSED: std::sync::Mutex<Vec<CheckKey>> = std::sync::Mutex::new(Vec::new());
+
+/// The cart the last passing [`check`] built, until a load takes it.
+static CHECKED_CART: std::sync::Mutex<Option<(CheckKey, Vec<u8>)>> = std::sync::Mutex::new(None);
+
+fn passed(key: &CheckKey) -> bool {
+    PASSED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|k| k.current(&key.roms) && k.generation == key.generation && k.game_mods() == key.game_mods())
+}
+
+/// A stack on a game, with the ROM scan and the installed packages it
+/// was checked against: another scan or another install checks again.
+#[derive(Clone)]
+struct CheckKey {
+    roms: Scanner,
+    generation: u64,
+    packages: Packages,
+    game: GameRef,
+    mods: Vec<ModKey>,
+}
+
+impl CheckKey {
+    fn now(roms: &Scanner, game: GameRef, mods: &[ModKey]) -> Self {
+        Self {
+            roms: roms.clone(),
+            generation: roms.generation(),
+            packages: all(),
+            game,
+            mods: mods.to_vec(),
+        }
+    }
+
+    /// Whether this was checked against the ROMs and packages here now.
+    fn current(&self, roms: &Scanner) -> bool {
+        self.roms.same_as(roms) && self.generation == roms.generation() && Arc::ptr_eq(&self.packages, &all())
+    }
+
+    fn game_mods(&self) -> (GameRef, &[ModKey]) {
+        (self.game, &self.mods)
+    }
 }
 
 #[cfg(all(test, feature = "gamesupport-sf3"))]

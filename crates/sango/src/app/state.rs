@@ -94,6 +94,9 @@ pub struct App {
     /// The 15-minute look at a URL mod list (see
     /// [`Self::refresh_mod_list`]) is running.
     pub(super) mod_list_refresh_in_flight: bool,
+    /// Counts Mods & Patches picks, so the answer of a build check that a
+    /// newer pick replaced is dropped (see `App::update_loadout`).
+    pub(super) stack_check_seq: u64,
     pub(super) downloads: downloads::Coordinator,
     /// Self-updater. Polls GitHub every 30 min, streams the
     /// platform installer into the cache dir, and on the

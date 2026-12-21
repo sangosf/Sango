@@ -138,6 +138,16 @@ pub enum Message {
     /// discarded. The handoff ticket rejects results from a lobby already
     /// left. The once-taken slot lets iced clone messages without cloning a
     /// session.
+    /// A Mods & Patches pick's build check, run off the window thread
+    /// (see `App::update_loadout`). `revert`: for a reorder taken at
+    /// once, the stack to go back to if it doesn't build.
+    StackChecked {
+        seq: u64,
+        game: crate::library::rom::GameRef,
+        pick: Box<tabs::play::loadout_strip::Message>,
+        revert: Option<Vec<crate::library::mods::ModKey>>,
+        result: std::sync::Arc<std::sync::Mutex<Option<Result<(), crate::library::mods::Error>>>>,
+    },
     PvpSessionBuilt(
         netplay::HandoffTicket,
         std::sync::Arc<std::sync::Mutex<Option<anyhow::Result<session::Launch>>>>,

@@ -108,29 +108,120 @@ impl App {
     }
 
     pub(super) fn update_loadout(&mut self, msg: loadout_strip::Message) -> iced::Task<Message> {
+        // A new Mods & Patches stack is taken only if it builds: clashes
+        // and a missing source ROM are found by building it. The build
+        // runs off the window thread (it takes over 100 ms for a big
+        // patch, and the window froze meanwhile), unless this stack
+        // already passed for these ROMs and packages.
+        if let loadout_strip::Message::ModsChanged(stack) | loadout_strip::Message::SangoPatchPicked(stack) = &msg {
+            let Some(game) = self.loadout.game() else {
+                return iced::Task::none();
+            };
+            let stack = crate::library::mods::normalize(stack.clone());
+            // A newer pick drops the answer of a check still running.
+            self.stack_check_seq = self.stack_check_seq.wrapping_add(1);
+            if !crate::library::mods::checked(&self.scanners.roms, game, &stack) {
+                if let Some(e) = crate::library::mods::problem(game, &stack) {
+                    log::info!("refused Mods & Patches {stack:?}: {e}");
+                    self.play.set_mods_error(Some(e));
+                    return iced::Task::none();
+                }
+                // The same packages in another order (a row dragged on the
+                // Patches screen) are taken at once, so the row doesn't
+                // snap back while the build runs, and undone if it fails.
+                let reorder = {
+                    let (mut next, mut now) = (stack.clone(), self.loadout.mods().to_vec());
+                    next.sort();
+                    now.sort();
+                    next == now
+                };
+                let revert = reorder.then(|| self.loadout.mods().to_vec());
+                let seq = self.stack_check_seq;
+                let roms = self.scanners.roms.clone();
+                let pick = Box::new(msg.clone());
+                let check = iced::Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || crate::library::mods::check(&roms, game, &stack))
+                            .await
+                            .ok()
+                    },
+                    move |result| Message::StackChecked {
+                        seq,
+                        game,
+                        pick: pick.clone(),
+                        revert: revert.clone(),
+                        result: std::sync::Arc::new(std::sync::Mutex::new(result)),
+                    },
+                );
+                if !reorder {
+                    return check;
+                }
+                self.play.set_mods_error(None);
+                return iced::Task::batch([self.take_loadout(msg), check]);
+            }
+        }
+        // Any other pick moves on from a refused one.
+        self.play.set_mods_error(None);
+        self.take_loadout(msg)
+    }
+
+    /// A Mods & Patches pick's build check came back (see
+    /// [`Self::update_loadout`]): the pick is taken, or refused with why.
+    /// Dropped when a newer pick came since, or the game changed.
+    pub(super) fn finish_stack_check(
+        &mut self,
+        seq: u64,
+        game: crate::library::rom::GameRef,
+        pick: loadout_strip::Message,
+        revert: Option<Vec<crate::library::mods::ModKey>>,
+        result: Option<Result<(), crate::library::mods::Error>>,
+    ) -> iced::Task<Message> {
+        if seq != self.stack_check_seq || self.loadout.game() != Some(game) {
+            return iced::Task::none();
+        }
+        let Some(result) = result else {
+            log::warn!("the Mods & Patches check stopped");
+            return iced::Task::none();
+        };
+        match (result, revert) {
+            // The reorder was taken (and loaded) at once.
+            (Ok(()), Some(_)) => {
+                crate::library::mods::forget_checked_cart();
+                iced::Task::none()
+            }
+            (Ok(()), None) => {
+                self.play.set_mods_error(None);
+                self.take_loadout(pick)
+            }
+            (Err(e), revert) => {
+                let stack = match &pick {
+                    loadout_strip::Message::ModsChanged(s) | loadout_strip::Message::SangoPatchPicked(s) => {
+                        crate::library::mods::normalize(s.clone())
+                    }
+                    _ => Vec::new(),
+                };
+                log::info!("refused Mods & Patches {stack:?}: {e}");
+                self.play.set_mods_error(Some(e));
+                // A reorder taken at once goes back, if it's still the one.
+                match revert {
+                    Some(before) if self.loadout.mods() == stack.as_slice() => {
+                        self.take_loadout(loadout_strip::Message::SangoPatchPicked(before))
+                    }
+                    _ => iced::Task::none(),
+                }
+            }
+        }
+    }
+
+    /// [`Self::update_loadout`] once a Mods & Patches pick is known to
+    /// build.
+    fn take_loadout(&mut self, msg: loadout_strip::Message) -> iced::Task<Message> {
         // Download controls act on the fetch, not the selection, so they
         // carry their own key and skip the selection-changed follow-ups.
         let download_key = match &msg {
             loadout_strip::Message::RetryDownload(key) => Some(key.clone()),
             _ => None,
         };
-        // A new Mods & Patches stack is taken only if it builds: clashes
-        // and a missing source ROM are found by building it.
-        if let loadout_strip::Message::ModsChanged(stack) | loadout_strip::Message::SangoPatchPicked(stack) = &msg {
-            let Some(game) = self.loadout.game() else {
-                return iced::Task::none();
-            };
-            let stack = crate::library::mods::normalize(stack.clone());
-            if let Err(e) = crate::library::mods::check(&self.scanners.roms, game, &stack) {
-                log::info!("refused Mods & Patches {stack:?}: {e}");
-                self.play.set_mods_error(Some(e));
-                return iced::Task::none();
-            }
-            self.play.set_mods_error(None);
-        } else {
-            // Any other pick moves on from a refused one.
-            self.play.set_mods_error(None);
-        }
         let picked_mods = matches!(
             msg,
             loadout_strip::Message::ModsChanged(_) | loadout_strip::Message::SangoPatchPicked(_)

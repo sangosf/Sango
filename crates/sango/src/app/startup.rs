@@ -118,6 +118,7 @@ impl App {
             discord: discord::Client::new(),
             session_started_at: None,
             mod_list_refresh_in_flight: false,
+            stack_check_seq: 0,
             downloads: downloads::Coordinator::default(),
             replay_controller: replay_controller::Controller::default(),
             updater,

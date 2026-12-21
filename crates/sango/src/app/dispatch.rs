@@ -361,6 +361,11 @@ impl App {
                 let task = self.update_loadout(m);
                 iced::Task::batch([task, self.resend_settings_if_lobby()])
             }
+            Message::StackChecked { seq, game, pick, revert, result } => {
+                let result = result.lock().unwrap_or_else(|e| e.into_inner()).take();
+                let task = self.finish_stack_check(seq, game, *pick, revert, result);
+                iced::Task::batch([task, self.resend_settings_if_lobby()])
+            }
             Message::Play(m) => {
                 let task = self.update_play(m);
                 iced::Task::batch([task, self.resend_settings_if_lobby()])

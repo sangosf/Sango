@@ -242,6 +242,10 @@ pub enum LoadError {
 /// scanner keeps the clean image; every session and replay consumer gets
 /// its own bytes.
 pub fn load(roms: &Scanner, game: GameRef, mods: &[crate::mods::ModKey]) -> Result<Vec<u8>, LoadError> {
+    // The cart a pick's check just built, when it's this one.
+    if let Some(cart) = crate::mods::take_checked_cart(roms, game, mods) {
+        return Ok(cart);
+    }
     let raw = roms.read().get(&game).cloned().ok_or(LoadError::MissingRom {
         family: game.family.id,
         variant: game.variant,
