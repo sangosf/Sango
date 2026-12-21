@@ -8,6 +8,32 @@
 
 use super::super::*;
 use super::{Message, PvpSession};
+
+/// What the match bar shows of the match: a match being played's, or a
+/// replay's shown as one (Debug tab, see `State::match_look`).
+#[derive(Clone, Copy)]
+pub(crate) struct MatchLook {
+    /// The player on this side (0 = P1).
+    pub local: u8,
+    pub colors: [Option<u8>; 2],
+    pub frame_delay: u32,
+    /// The ping, for the frame delay's suggestion.
+    pub latency: Option<std::time::Duration>,
+    pub game: &'static sango_gamesupport::Game,
+}
+
+impl MatchLook {
+    pub(crate) fn of(pvp: &PvpSession) -> Self {
+        use sango_session::Session as _;
+        Self {
+            local: pvp.local_player_index(),
+            colors: pvp.firmware_colors(),
+            frame_delay: pvp.frame_delay(),
+            latency: pvp.latency(),
+            game: pvp.local_game(),
+        }
+    }
+}
 // Explicit so these win over iced's prelude `column!`/`row!` macros (see mod.rs).
 use sweeten::widget::{column, row};
 
@@ -17,8 +43,8 @@ use sweeten::widget::{column, row};
 /// the slider gets lobby-like width even in the compact panel. Frame delay is
 /// purely local display lag, so dragging it mid-match takes effect on the next
 /// rendered frame with no peer coordination.
-fn frame_delay_control<'a>(lang: &'a LanguageIdentifier, pvp: &'a PvpSession) -> Element<'a, Message> {
-    let fd = pvp.frame_delay();
+fn frame_delay_control<'a>(lang: &'a LanguageIdentifier, pvp: MatchLook) -> Element<'a, Message> {
+    let fd = pvp.frame_delay;
 
     // Heading: turtle glyph + title, both muted — matches the metric-card
     // captions above so the control reads as part of the same panel.
@@ -42,8 +68,8 @@ fn frame_delay_control<'a>(lang: &'a LanguageIdentifier, pvp: &'a PvpSession) ->
     // `Some`); before the first ping that reads `Some(ZERO)`, which just
     // suggests the lowest frame delay.
     let suggest_msg = pvp
-        .latency()
-        .map(|rtt| Message::SetFrameDelay(crate::session::suggest_frame_delay(Some(pvp.local_game()), rtt)));
+        .latency
+        .map(|rtt| Message::SetFrameDelay(crate::session::suggest_frame_delay(Some(pvp.game), rtt)));
     let suggest = widgets::icon_button_maybe(
         Icon::Wand,
         t!(lang, "lobby-frame-delay-suggest"),
@@ -536,7 +562,7 @@ fn fmt_ping(ping_ms: u128) -> String {
 }
 
 /// Persistent player legend. Each arrow marks that player's battlefield position.
-fn players_header<'a>(lang: &'a LanguageIdentifier, pvp: &'a PvpSession) -> Element<'a, Message> {
+fn players_header<'a>(lang: &'a LanguageIdentifier, pvp: MatchLook) -> Element<'a, Message> {
     let side = |arrow: Icon, seat: &'static str, name: String, color_index: Option<u8>| -> Element<'a, Message> {
         // Never wrapped: the lanes beside give way (their charts shrink)
         // rather than the legend folding onto two lines.
@@ -556,12 +582,12 @@ fn players_header<'a>(lang: &'a LanguageIdentifier, pvp: &'a PvpSession) -> Elem
         .into()
     };
 
-    let (local_seat, remote_seat) = if pvp.local_player_index() == 0 {
+    let (local_seat, remote_seat) = if pvp.local == 0 {
         ("P1", "P2")
     } else {
         ("P2", "P1")
     };
-    let [local_color, remote_color] = pvp.firmware_colors();
+    let [local_color, remote_color] = pvp.colors;
     let (you, opponent) = (t!(lang, "play-you"), t!(lang, "play-opponent"));
     row![
         side(Icon::ArrowDown, local_seat, you, local_color),
@@ -639,11 +665,11 @@ fn spectate_chip<'a>(lang: &'a LanguageIdentifier, status: &sango_spectate::Stat
 
 /// Resting frame-delay control: current value and disclosure chevron only. The
 /// full slider is intentionally out of the bar until requested.
-fn frame_delay_chip<'a>(lang: &'a LanguageIdentifier, pvp: &'a PvpSession, open: bool) -> Element<'a, Message> {
+fn frame_delay_chip<'a>(lang: &'a LanguageIdentifier, pvp: MatchLook, open: bool) -> Element<'a, Message> {
     let chip = button(
         row![
             Icon::Turtle.widget().size(14.0),
-            text(pvp.frame_delay().to_string())
+            text(pvp.frame_delay.to_string())
                 .size(TEXT_CAPTION)
                 .font(iced::Font::MONOSPACE)
                 .width(Length::Fixed(14.0)),
@@ -671,7 +697,7 @@ fn frame_delay_chip<'a>(lang: &'a LanguageIdentifier, pvp: &'a PvpSession, open:
 /// stable row; the trailing chip is the only disclosure control.
 pub(super) fn telemetry_panel<'a>(
     lang: &'a LanguageIdentifier,
-    pvp: &'a PvpSession,
+    pvp: MatchLook,
     state: &'a State,
     net_sim: bool,
 ) -> Element<'a, Message> {
@@ -725,7 +751,7 @@ pub(super) fn telemetry_panel<'a>(
 /// bar's size or the game-region layout.
 pub(super) fn frame_delay_overlay<'a>(
     lang: &'a LanguageIdentifier,
-    pvp: &'a PvpSession,
+    pvp: MatchLook,
     state: &'a State,
 ) -> Option<Element<'a, Message>> {
     let now = iced::time::Instant::now();

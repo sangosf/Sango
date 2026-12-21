@@ -100,6 +100,13 @@ pub struct State {
     pub replay_path: Option<std::path::PathBuf>,
     /// The live match this session is spectating, if it is one.
     pub live: Option<LiveWatch>,
+    /// A replay shown as the match its player played (Debug tab: "Show
+    /// replays as matches being played"), with the frame delay its bar
+    /// shows: the match screen, its netgraph made up from the network
+    /// conditions tester.
+    pub match_look: Option<u32>,
+    /// Its netgraph's made-up network, carried from frame to frame.
+    pub made_up_net: super::update::pvp::MadeUpNet,
     /// Post-match results, `Some` from a PvP session's natural end until the
     /// user dismisses the results screen. Deliberately not cleared by
     /// [`close_session`](State::close_session): watching the recorded replay
@@ -256,6 +263,8 @@ impl Default for State {
             pvp_panes: None,
             replay_path: None,
             live: None,
+            match_look: None,
+            made_up_net: Default::default(),
             results: None,
             opponent_panel: anim::Overlay::new(false),
             self_panel: anim::Overlay::new(false),

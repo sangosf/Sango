@@ -101,6 +101,8 @@ impl App {
                 session_input(
                     self.session
                         .active_as::<session::replay::ReplaySession>()
+                        // A replay shown as a match takes no replay keys.
+                        .filter(|_| self.session.match_look.is_none())
                         .map(|replay| replay.speed()),
                 )
             });
@@ -272,6 +274,8 @@ impl App {
             let replay_speed = self
                 .session
                 .active_as::<session::replay::ReplaySession>()
+                // A replay shown as a match takes no replay keys.
+                .filter(|_| self.session.match_look.is_none())
                 .map(|replay| replay.speed());
             return crate::platform::input_capture::InputCapture::new(composed, session_input(replay_speed))
             .into();
@@ -363,6 +367,7 @@ impl App {
                     lang,
                     self.debug_gallery,
                     self.config.net_sim_tester,
+                    self.config.replay_as_match,
                     self.config.hide_spectate_name,
                     self.config.hold_guessed_frames,
                     self.config.game_window,
@@ -467,6 +472,9 @@ impl App {
                     self.config.replay_view_rendering.display_renderer(),
                     !self.config.fractional_scaling,
                 )
+            } else if self.session.match_look.is_some() {
+                // A replay shown as a match: this side's console alone.
+                crate::config::OpponentView::Off
             } else {
                 self.config.opponent_view
             },
@@ -474,7 +482,9 @@ impl App {
             // A replay (a live match being watched too) is drawn
             // with the player's own renderer setting, apart from the
             // one matches use.
-            ds_renderer: if self.session.replay_path.is_some() || self.session.live.is_some() {
+            ds_renderer: if (self.session.replay_path.is_some() && self.session.match_look.is_none())
+                || self.session.live.is_some()
+            {
                 self.config.replay_view_rendering.display_renderer()
             } else {
                 self.config.ds_rendering.display_renderer()
@@ -696,6 +706,7 @@ fn debug_view<'a>(
     lang: &'a LanguageIdentifier,
     gallery: bool,
     net_sim: bool,
+    replay_as_match: bool,
     hide_spectate_name: bool,
     hold_guessed: bool,
     game_window: crate::config::GameWindow,
@@ -757,6 +768,10 @@ fn debug_view<'a>(
                 .label(t!(lang, "debug-net-sim"))
                 .on_toggle(Message::DebugNetSim),
             text(t!(lang, "debug-net-sim-tip")).size(13),
+            checkbox(replay_as_match)
+                .label(t!(lang, "debug-replay-as-match"))
+                .on_toggle(Message::DebugReplayAsMatch),
+            text(t!(lang, "debug-replay-as-match-tip")).size(13),
             checkbox(hold_guessed)
                 .label(t!(lang, "debug-hold-guessed"))
                 .on_toggle(Message::DebugHoldGuessed),

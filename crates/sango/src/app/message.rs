@@ -81,6 +81,8 @@ pub enum Message {
     DebugNetSim(bool),
     /// Debug tab: the Spectate tab's name hidden behind question marks.
     DebugHideSpectateName(bool),
+    /// Debug tab: replays shown as the matches their players played.
+    DebugReplayAsMatch(bool),
     /// Debug tab: hold back match frames that may show a guessed input.
     DebugHoldGuessed(bool),
     /// Debug tab: log the window's redraws each second.

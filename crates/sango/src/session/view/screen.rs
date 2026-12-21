@@ -26,7 +26,11 @@ pub fn view(ctx: Ctx<'_>) -> Element<'_, Message> {
     // trait deliberately knows nothing about rendering, so this is the
     // one place a session's concrete kind picks its view.
     if let Some(s) = session.downcast_ref::<crate::session::replay::ReplaySession>() {
-        replay::view(s, ctx)
+        // Shown as the match its player played (Debug tab).
+        match ctx.state.match_look {
+            Some(frame_delay) if ctx.state.live.is_none() => pvp::replay_as_match(s, frame_delay, ctx),
+            _ => replay::view(s, ctx),
+        }
     } else if let Some(s) = session.downcast_ref::<crate::session::pvp::PvpSession>() {
         pvp::view(s, ctx)
     } else if session

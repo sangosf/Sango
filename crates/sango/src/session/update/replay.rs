@@ -391,6 +391,30 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
     {
         return None;
     }
+    // A replay shown as the match its player played (Debug tab): none of
+    // a replay's own controls either, nor the other console.
+    if state.match_look.is_some()
+        && matches!(
+            msg,
+            Message::TogglePlay
+                | Message::SeekRelative(_)
+                | Message::SeekToStart
+                | Message::SeekToNextRound
+                | Message::SeekToPreviousRound
+                | Message::ScrubPreview(_)
+                | Message::ScrubCommit(_)
+                | Message::ScrubHover(_)
+                | Message::SetSpeed(_)
+                | Message::ToggleCustomScreenSpeedup
+                | Message::ToggleClipTools
+                | Message::ToggleSwapPerspective
+                | Message::SetOpponentView(_)
+                | Message::ToggleInputDisplay
+                | Message::TogglePovCard
+        )
+    {
+        return None;
+    }
     match msg {
         Message::Nothing => {}
         Message::ToggleUnlock => {

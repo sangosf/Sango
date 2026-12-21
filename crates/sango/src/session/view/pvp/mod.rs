@@ -26,5 +26,5 @@ mod screen;
 mod warnings;
 pub(in crate::session::view) use drawers::*;
 use overlays::*;
-pub(crate) use screen::view;
+pub(crate) use screen::{replay_as_match, view};
 use warnings::*;

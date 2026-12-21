@@ -43,7 +43,8 @@ impl App {
         ) {
             Ok(launch) => {
                 self.session.install(launch, &self.audio_binder, &self.config);
-                if let Some(factor) = self.replay_controller.take_speed() {
+                // A replay shown as a match plays at a match's pace.
+                if let Some(factor) = self.replay_controller.take_speed().filter(|_| self.session.match_look.is_none()) {
                     if let Some(s) = self.session.active() {
                         s.set_speed(factor);
                     }
@@ -675,7 +676,12 @@ impl App {
     /// pauses before it seeks. With nothing queued, or with autoplay turned
     /// off, the finished replay just stays parked on its final frame.
     pub(super) fn advance_replay_queue(&mut self) -> iced::Task<Message> {
-        let Some(s) = self.session.active_as::<session::replay::ReplaySession>() else {
+        // A replay shown as a match ends there, as a match does.
+        let s = self
+            .session
+            .active_as::<session::replay::ReplaySession>()
+            .filter(|_| self.session.match_look.is_none());
+        let Some(s) = s else {
             self.replay_controller.reset_playback();
             return iced::Task::none();
         };

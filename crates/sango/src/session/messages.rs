@@ -133,7 +133,9 @@ impl State {
         // UpdateFramebuffer messages re-run this, so the idle
         // timer expires without needing its own timer source; a
         // paused replay (no frames) pins the bar visible anyway.
-        let replay_paused = self.active_as::<replay::ReplaySession>().is_some_and(|r| r.is_paused());
+        // Not a replay shown as a match: a match has no pause.
+        let replay_paused =
+            self.match_look.is_none() && self.active_as::<replay::ReplaySession>().is_some_and(|r| r.is_paused());
         let overlay_open = self.settings.shown() || self.spectator_settings.shown() || self.disconnect.shown();
         let show_controls = self.controls_hovered
             || self.bar_menu_open
@@ -165,6 +167,7 @@ impl State {
         self.pvp_panes = launch.pvp_panes;
         self.replay_path = launch.replay_path;
         self.live = launch.live;
+        self.match_look = launch.match_look.then_some(config.frame_delay);
         if config.show_opponent_setup && self.pvp_panes.as_ref().is_some_and(|p| p.opponent_loaded.is_some()) {
             self.opponent_panel.open();
         }
@@ -188,6 +191,11 @@ impl State {
     /// next session's first frame), and the results card outlives the
     /// session it describes (see [`results`](Self::results)).
     pub(crate) fn close_session(&mut self) {
+        // A replay shown as a match leaves no tester late frame queued
+        // for the next match.
+        if self.match_look.is_some() {
+            let _ = sango_net::netsim::stall_for(false);
+        }
         // The old state — its runtime first, by field order — drops on
         // assignment, after the fresh one is built.
         *self = Self {
@@ -339,7 +347,8 @@ impl State {
                 self.controls_dismissed = false;
             }
             Message::RightPressed => {
-                if !self.controls_hovered && self.active_as::<replay::ReplaySession>().is_some() {
+                if !self.controls_hovered && self.active_as::<replay::ReplaySession>().is_some() && self.match_look.is_none()
+                {
                     self.controls_dismissed = true;
                 }
             }
@@ -371,6 +380,9 @@ impl State {
                 // (no live PvP match) clears the history so a fresh match — or
                 // a return to SP/replay — starts the charts clean.
                 let mut sample = None;
+                // A replay shown as a match with no new frame (paused,
+                // ended): its netgraph holds still, kept.
+                let mut made_up_held = false;
                 if let Some(session) = self.active.as_ref() {
                     // PvP self-closes when the per-game match-end
                     // hook + peer-end handshake (or grace timeout)
@@ -424,6 +436,15 @@ impl State {
                             effect: &crate::platform::video::effects::PASSTHROUGH,
                         };
                         sample = session.downcast_ref::<pvp::PvpSession>().map(MetricSample::capture);
+                        // A replay shown as a match: its netgraph made up,
+                        // from the network conditions tester.
+                        if let Some(delay) = self.match_look {
+                            if same {
+                                made_up_held = true;
+                            } else {
+                                sample = Some(self.made_up_net.sample(delay, self.frame_revision));
+                            }
+                        }
                         // Replay PiP: the opponent's screen while the bar
                         // toggle is on.
                         let pip_before = self.pip_frame.as_ref();
@@ -471,6 +492,7 @@ impl State {
                             self.metric_history.pop_front();
                         }
                     }
+                    None if made_up_held => {}
                     None => self.metric_history.clear(),
                 }
                 // Run the priming-wait clock off the same frame message:

@@ -280,6 +280,9 @@ pub(crate) fn layout_context(state: &State) -> crate::config::DsLayoutContext {
     use crate::config::DsLayoutContext as C;
     if state.live.is_some() {
         C::Spectating
+    } else if state.match_look.is_some() {
+        // A replay shown as the match its player played.
+        C::Matches
     } else if state.replay_path.is_some() {
         C::Replays
     } else {

@@ -156,6 +156,8 @@ impl App {
         let replay_speed = self
             .session
             .active_as::<crate::session::replay::ReplaySession>()
+            // A replay shown as a match takes no replay keys.
+            .filter(|_| self.session.match_look.is_none())
             .map(|replay| replay.speed());
         let input = super::view::session_input(replay_speed);
         Some(

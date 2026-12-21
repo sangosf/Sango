@@ -101,6 +101,14 @@ pub struct Status {
 }
 
 impl Status {
+    /// Live with nobody watching, and nothing sent: what a match's bar
+    /// shows of a match no one watches (a replay shown as a match).
+    pub fn unwatched() -> Self {
+        let status = Self::default();
+        status.set(State::Streaming);
+        status
+    }
+
     pub fn state(&self) -> State {
         *self.state.borrow()
     }

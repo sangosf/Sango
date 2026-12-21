@@ -14,6 +14,8 @@ pub struct Launch {
     pub(super) pvp_panes: Option<PvpPanes>,
     pub(super) replay_path: Option<std::path::PathBuf>,
     pub(super) live: Option<super::LiveWatch>,
+    /// A replay shown as the match its player played (Debug tab).
+    pub(super) match_look: bool,
 }
 
 impl Launch {
@@ -23,6 +25,7 @@ impl Launch {
             pvp_panes: None,
             replay_path: None,
             live: None,
+            match_look: false,
         }
     }
 }
@@ -51,16 +54,21 @@ pub fn build_playback(
 ) -> anyhow::Result<Launch> {
     let (replay, resolved) = scanners.open_replay(crate::library::storage(), path)?;
     let replay = std::sync::Arc::new(replay);
+    // Shown as the match its player played (Debug tab): their console
+    // alone, as a match shows it.
+    let match_look = config.replay_as_match;
+    let recording = replay.clone();
     let (session, workers, audio) = replay::ReplaySession::new(
         resolved.games,
         resolved.roms,
         replay,
         audio_binder.sample_rate(),
-        config.opponent_view != config::OpponentView::Off,
+        !match_look && config.opponent_view != config::OpponentView::Off,
         stats.is_some(),
         round_boundaries,
     )?;
-    session.set_custom_screen_speedup(config.replay_custom_screen_speedup);
+    session.set_custom_screen_speedup(config.replay_custom_screen_speedup && !match_look);
+    let local_player = session.local_player();
     // Three loops, three threads — ours to spawn, and ours to pace: the
     // playhead runs at the transport's speed, while the seek chase and
     // the prefetch pass run flat out.
@@ -108,8 +116,43 @@ pub fn build_playback(
             .name("sango-sio-replay-prefetch".to_owned())
             .spawn(move || run_prefetch_pass(prefetch, stats))?,
     );
+    // The match's setup drawers: this side's, then the other's.
+    let pvp_panes = match_look.then(|| {
+        let resolver = scanners.resolver(crate::library::storage());
+        let seat = |player: u8| {
+            resolver
+                .preview_replay_seat(&recording, player)
+                .inspect_err(|e| log::warn!("replay as a match: P{}'s setup didn't load: {e}", player + 1))
+                .ok()
+                .map(crate::selection::load)
+        };
+        let name = |player: u8| recording.metadata.side(player).map(|s| s.nickname.clone()).unwrap_or_default();
+        let local = local_player as u8;
+        let mut panes = PvpPanes::for_viewer(
+            seat(local),
+            seat(1 - local),
+            config.pvp_setup_pane_widths,
+            [name(local), name(1 - local)],
+        );
+        // A match's own drawers, not a viewer's.
+        panes.viewer_names = None;
+        // And its spectators, as a match no one watches has them: the
+        // spectators chip, the corner's spectating buttons.
+        panes.spectate = Some(super::update::pvp::SpectateInfo {
+            code: sango_net_protocol::derive::spectate_code(&recording.rng_seed),
+            password: sango_net_protocol::control::new_spectator_password(&mut rand::thread_rng()).0,
+            listed: true,
+            status: Some(std::sync::Arc::new(sango_spectate::Status::unwatched())),
+            settings: None,
+            blind_setup: false,
+            remote_hidden: false,
+        });
+        panes
+    });
     Ok(Launch {
         replay_path: Some(path.to_owned()),
+        pvp_panes,
+        match_look,
         ..Launch::new(runtime)
     })
 }

@@ -154,6 +154,10 @@ pub struct Config {
     /// Debug tab: the netgraph's network conditions flyout, for testing
     /// bad connections on purpose.
     pub net_sim_tester: bool,
+    /// Debug tab: a replay opened shows as the match its player played:
+    /// the match screen and netgraph (made up from the network conditions
+    /// tester), for trailer footage.
+    pub replay_as_match: bool,
     /// Debug tab: the Spectate tab named "????????" in the top bar, so
     /// trailer footage doesn't give the feature away.
     pub hide_spectate_name: bool,
@@ -386,6 +390,7 @@ impl Default for Config {
             show_debug_tab: false,
             net_sim_tester: false,
             hide_spectate_name: false,
+            replay_as_match: false,
             sf3_sim15: false,
             hold_guessed_frames: false,
             show_fps: false,

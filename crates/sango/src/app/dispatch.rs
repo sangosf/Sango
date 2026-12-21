@@ -242,6 +242,12 @@ impl App {
                 sango_session::pvp::HOLD_GUESSED.store(on, std::sync::atomic::Ordering::Relaxed);
                 iced::Task::none()
             }
+            Message::DebugReplayAsMatch(on) => {
+                // From the next replay opened.
+                self.config.replay_as_match = on;
+                self.persist_config();
+                iced::Task::none()
+            }
             Message::DebugHideSpectateName(on) => {
                 self.config.hide_spectate_name = on;
                 self.persist_config();
