@@ -87,6 +87,16 @@ where
         inner.scanning = false;
     }
 
+    /// Change the items in place (a file read again), as adopting a scan
+    /// would: the generation moves on, and the next listed rescan runs
+    /// whatever its listing. A scan in flight still lands after this.
+    pub fn edit(&self, f: impl FnOnce(&mut T)) {
+        let mut inner = self.inner.write().unwrap();
+        f(&mut inner.items);
+        inner.generation += 1;
+        inner.listing = None;
+    }
+
     /// Like [`Self::rescan`], but skipped entirely when `listing` is
     /// identical to the one the current items were scanned from. This is
     /// what the automatic tab-entry rescan goes through, so switching

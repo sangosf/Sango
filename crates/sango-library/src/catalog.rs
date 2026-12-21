@@ -110,6 +110,35 @@ impl Catalog {
         self.roms.rescan_listing(listing, force, || Some(rom::scan_roms(storage, listing)));
     }
 
+    /// Read one save file again (one a game just wrote), in place of its
+    /// scanned copy under every game it was found for. Quick: one small
+    /// file. False, changing nothing, when it can't be read, it isn't a
+    /// scanned save, or a save scan is running (that one reads it anyway).
+    pub fn reread_save(&self, storage: &dyn Storage, path: &std::path::Path) -> bool {
+        let Ok(_scan_lock) = self.save_scan.try_lock() else {
+            return false;
+        };
+        let buf = match storage.read(path) {
+            Ok(buf) => buf,
+            Err(e) => {
+                log::warn!("{}: {e}", path.display());
+                return false;
+            }
+        };
+        let mut changed = false;
+        self.saves.edit(|by_game| {
+            for (game, saves) in by_game.iter_mut() {
+                if let Some(scanned) = saves.iter_mut().find(|s| s.path == path) {
+                    if let Ok(save) = game.parse_save(&buf) {
+                        scanned.save = save;
+                        changed = true;
+                    }
+                }
+            }
+        });
+        changed
+    }
+
     /// Refresh the saves from their own listing.
     pub fn rescan_saves(&self, storage: &dyn Storage, listing: &Listing) {
         let _scan_lock = self.save_scan.lock().unwrap_or_else(|e| e.into_inner());
