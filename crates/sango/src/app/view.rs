@@ -714,6 +714,31 @@ fn frame_test_ticks<'a>(lang: &'a LanguageIdentifier) -> Element<'a, Message> {
 /// The Debug tab's redraw cap (0: none), see [`frame_test_ticks`].
 pub(super) static FRAME_CAP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// One of the Debug tab's look sliders: its name, the slider, and the
+/// value with the shipped one in brackets.
+fn look_slider<'a>(
+    label: String,
+    (lo, hi, step): (f32, f32, f32),
+    v: f32,
+    default: f32,
+    on_change: impl Fn(f32) -> Message + 'a,
+) -> Element<'a, Message> {
+    use iced::widget::text;
+    row![
+        container(text(label)).width(iced::Length::Fixed(170.0)),
+        container(
+            iced::widget::slider(lo..=hi, v, on_change)
+                .step(step)
+                .style(widgets::chunky_slider),
+        )
+        .width(iced::Length::Fixed(220.0)),
+        text(format!("{v:.2} ({default:.2})")),
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center)
+    .into()
+}
+
 /// Debug tab: the save editor's testing switches, then netplay, Mods,
 /// run-ahead and game-window testing, then look-testing for drawn art: a
 /// strip of controls, then every SF1 boss constellation in a grid, drawn
@@ -762,28 +787,15 @@ fn debug_view<'a>(
                 use widgets::PanelLook;
                 let mut sliders = iced::widget::Column::new().spacing(6);
                 for which in PanelLook::ALL {
-                    let (lo, hi, step) = which.range();
-                    let v = which.get();
                     let label = match which {
                         PanelLook::Glow => t!(lang, "debug-panel-glow"),
                         PanelLook::GlowSize => t!(lang, "debug-panel-glow-size"),
                         PanelLook::Border => t!(lang, "debug-panel-border"),
                         PanelLook::BorderWidth => t!(lang, "debug-panel-border-width"),
                     };
-                    sliders = sliders.push(
-                        row![
-                            container(text(label)).width(iced::Length::Fixed(170.0)),
-                            container(
-                                iced::widget::slider(lo..=hi, v, move |x| Message::DebugPanelLook(which, x))
-                                    .step(step)
-                                    .style(widgets::chunky_slider),
-                            )
-                            .width(iced::Length::Fixed(220.0)),
-                            text(format!("{v:.2} ({:.2})", which.default_value())),
-                        ]
-                        .spacing(12)
-                        .align_y(Alignment::Center),
-                    );
+                    sliders = sliders.push(look_slider(label, which.range(), which.get(), which.default_value(), move |x| {
+                        Message::DebugPanelLook(which, x)
+                    }));
                 }
                 sliders.push(sango_ui::widgets::labeled_icon_button(
                     Icon::RotateCcw,
@@ -794,6 +806,27 @@ fn debug_view<'a>(
                 ))
             },
             text(t!(lang, "debug-panel-glow-tip")).size(13),
+            {
+                use widgets::TabLook;
+                let mut sliders = iced::widget::Column::new().spacing(6);
+                for which in TabLook::ALL {
+                    let label = match which {
+                        TabLook::Glow => t!(lang, "debug-tab-glow"),
+                        TabLook::GlowSize => t!(lang, "debug-tab-glow-size"),
+                    };
+                    sliders = sliders.push(look_slider(label, which.range(), which.get(), which.default_value(), move |x| {
+                        Message::DebugTabLook(which, x)
+                    }));
+                }
+                sliders.push(sango_ui::widgets::labeled_icon_button(
+                    Icon::RotateCcw,
+                    t!(lang, "debug-tab-glow-reset"),
+                    Message::DebugTabLookReset,
+                    [6.0, 12.0],
+                    sango_ui::widgets::primary_button,
+                ))
+            },
+            text(t!(lang, "debug-tab-glow-tip")).size(13),
             checkbox(hide_spectate_name)
                 .label(t!(lang, "debug-hide-spectate-name"))
                 .on_toggle(Message::DebugHideSpectateName),

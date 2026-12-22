@@ -82,6 +82,10 @@ pub enum Message {
     DebugPanelLook(crate::ui::widgets::PanelLook, f32),
     /// Debug tab: all panel frame sliders back to the shipped values.
     DebugPanelLookReset,
+    /// Debug tab: a tab glow slider (strength / size).
+    DebugTabLook(crate::ui::widgets::TabLook, f32),
+    /// Debug tab: both tab glow sliders back to the shipped values.
+    DebugTabLookReset,
     /// Debug tab: the save editor's "Ignore editor limits" tick.
     DebugIgnoreLimits(bool),
     /// Debug tab: the netgraph's network conditions flyout.

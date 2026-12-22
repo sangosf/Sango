@@ -409,6 +409,64 @@ pub fn pill_tab_badge<'a, M: 'a>(pill: Element<'a, M>, color: impl Fn(&Theme) ->
         .into()
 }
 
+/// The tabs' glow numbers the Debug tab's sliders tune live (this run
+/// only). Both are the selected tab's at rest; its hover and the other
+/// tabs' hover glow follow in proportion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabLook {
+    /// The glow's strength (the shadow's alpha).
+    Glow,
+    /// The glow's size (shadow blur, px).
+    GlowSize,
+}
+
+impl TabLook {
+    pub const ALL: [TabLook; 2] = [TabLook::Glow, TabLook::GlowSize];
+
+    /// The shipped value.
+    pub const fn default_value(self) -> f32 {
+        match self {
+            TabLook::Glow => 0.65,
+            TabLook::GlowSize => 18.0,
+        }
+    }
+
+    /// The slider's range and step.
+    pub const fn range(self) -> (f32, f32, f32) {
+        match self {
+            TabLook::Glow => (0.0, 1.0, 0.01),
+            TabLook::GlowSize => (0.0, 48.0, 1.0),
+        }
+    }
+
+    /// The value [`pill_tab_style`] draws with now.
+    pub fn get(self) -> f32 {
+        let bits = TAB_LOOK[self as usize].load(std::sync::atomic::Ordering::Relaxed);
+        if bits == u32::MAX {
+            self.default_value()
+        } else {
+            f32::from_bits(bits)
+        }
+    }
+
+    /// Sets the value [`pill_tab_style`] draws with (Debug tab).
+    pub fn set(self, v: f32) {
+        TAB_LOOK[self as usize].store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// `at_default` (what a state draws at the shipped value), moved in
+    /// proportion to where the slider is.
+    fn scaled(self, at_default: f32) -> f32 {
+        at_default * (self.get() / self.default_value())
+    }
+}
+
+/// f32 bits per [`TabLook`]; `u32::MAX` = the shipped value.
+static TAB_LOOK: [std::sync::atomic::AtomicU32; 2] = [
+    std::sync::atomic::AtomicU32::new(u32::MAX),
+    std::sync::atomic::AtomicU32::new(u32::MAX),
+];
+
 /// Shared "pill tab" button style — used by the global top nav,
 /// save_view's sub-tab strip, and the settings sidebar so every
 /// tab affordance in the app reads as the same widget family.
@@ -472,11 +530,11 @@ pub fn pill_tab_style(active: bool) -> impl Fn(&Theme, button::Status) -> button
             // and the whole tab row reads as mis-centered.
             shadow: iced::Shadow {
                 color: iced::Color {
-                    a: glow_alpha,
+                    a: TabLook::Glow.scaled(glow_alpha).min(1.0),
                     ..primary
                 },
                 offset: iced::Vector::new(0.0, 0.0),
-                blur_radius: blur,
+                blur_radius: TabLook::GlowSize.scaled(blur),
             },
             snap: false,
         }

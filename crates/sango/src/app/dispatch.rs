@@ -196,6 +196,16 @@ impl App {
                 which.set(v);
                 iced::Task::none()
             }
+            Message::DebugTabLook(which, v) => {
+                which.set(v);
+                iced::Task::none()
+            }
+            Message::DebugTabLookReset => {
+                for which in crate::ui::widgets::TabLook::ALL {
+                    which.set(which.default_value());
+                }
+                iced::Task::none()
+            }
             Message::DebugPanelLookReset => {
                 for which in crate::ui::widgets::PanelLook::ALL {
                     which.set(which.default_value());
