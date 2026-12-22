@@ -90,10 +90,11 @@ const FADE_SECS: f64 = 0.004;
 const FADE_MAX: usize = 512;
 
 /// The speeds a console's sound chip stretches the sound to: a match
-/// easing off or held back by a slow PC, and a live viewer catching up.
-/// Past them (a replay's own speed setting) the host's
+/// easing off or held back by a slow PC, a live viewer catching up, and
+/// a replay at half speed (down to 0.4 for a PC that falls short of
+/// it). Past them (a replay at 2x and 4x) the host's
 /// [`stretch`](crate::stretch) does it.
-pub const STRETCH_SPEEDS: std::ops::RangeInclusive<f64> = 0.55..=1.3;
+pub const STRETCH_SPEEDS: std::ops::RangeInclusive<f64> = 0.4..=1.3;
 
 /// How far off native speed the stretching starts, and how close it
 /// counts as native again: the first is 9 cents of pitch, which is what

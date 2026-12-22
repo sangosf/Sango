@@ -1161,7 +1161,11 @@ fn play(args: &[String]) {
         } else if let Some((played, dir)) = stretch_wav.as_mut() {
             // The match's speed over its time, each held 10 s: native,
             // then a little slow, and so on.
-            let speeds = [1.0, 0.97, 1.0, 0.985, 1.0, 0.94, 1.0, 0.8, 1.0, 1.05];
+            // REPLAY_SPEEDS=1,0.5,2: these instead.
+            let speeds: Vec<f64> = match std::env::var("REPLAY_SPEEDS") {
+                Ok(list) => list.split(',').map(|v| v.parse().expect("REPLAY_SPEEDS")).collect(),
+                Err(_) => vec![1.0, 0.97, 1.0, 0.985, 1.0, 0.94, 1.0, 0.8, 1.0, 1.05],
+            };
             let speed = speeds[(tick / 600) as usize % speeds.len()];
             played.out.set_speed(speed);
             if !pb.step() {

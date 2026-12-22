@@ -121,6 +121,12 @@ const STRETCH_AFTER_SECS: f64 = 0.4;
 /// the servo carry the stretch depth's extra latency for seconds.
 const LEAVE_STRETCH_DISCARD_FACTOR: f64 = 1.25;
 
+/// How far the length of the queued sound may be off the speed's own
+/// before it counts as left over from another speed
+/// ([`Stream::leftover`]). Less is a pace that wobbles, which the
+/// resample ratio follows.
+const LEFTOVER_OFF: f64 = 0.05;
+
 pub struct Stream {
     /// The console's audio on its way to the device rate. Owned
     /// outright: the ring underneath it is the only thing shared with
@@ -163,6 +169,13 @@ pub struct Stream {
     /// Seconds of playback the speed has been off native while not
     /// stretching ([`STRETCH_AFTER_SECS`]).
     off_secs: f64,
+    /// Source frames still to play of what was queued for another speed
+    /// when the speed changed (the ticks of a replay from before it went
+    /// to half speed). They play as long as they were made, at their own
+    /// pitch: bent to the new speed they were 50 ms of sound an octave
+    /// off. `None` while the queue fits the speed; run out with the
+    /// queue still not fitting, the console isn't stretching after all.
+    leftover: Option<f64>,
     /// Follows [`super::LOW_LATENCY_SOLO`] (set by [`Stream::low_latency`]).
     low_latency: bool,
     /// The gate that pauses the session's sim on purpose
@@ -202,6 +215,7 @@ impl Stream {
             stretch: sango_match::stretch::Stretcher::new(if out_rate == 0 { 48000 } else { out_rate }),
             stretching: false,
             off_secs: 0.0,
+            leftover: None,
             low_latency: false,
             hold: None,
             seeking: None,
@@ -310,7 +324,29 @@ impl super::Source for Stream {
         let game_speed = 1.0 / faux_clock;
         pull.set_speed(if keep_pitch { game_speed } else { 0.0 });
         let by_chip = keep_pitch && pull.can_stretch() && sango_match::audio::STRETCH_SPEEDS.contains(&game_speed);
-        faux_clock /= pull.stretch();
+        let made = pull.stretch();
+        faux_clock /= made;
+        if epoch_now.is_some_and(|now| now != self.seen_epoch) {
+            self.leftover = None;
+        }
+        let fits = if by_chip { faux_clock } else { made };
+        if (fits - 1.0).abs() <= LEFTOVER_OFF {
+            if self.leftover.take().is_some() {
+                // A speed the stretcher does has already lasted.
+                self.off_secs = STRETCH_AFTER_SECS;
+            }
+        } else {
+            // The tick under way and the one planned are as before too.
+            let ticks = 2.0 * made * source_rate / self.expected_fps as f64;
+            let left = *self
+                .leftover
+                .get_or_insert_with(|| pull.source_available() as f64 + ticks);
+            if left > 0.0 {
+                faux_clock = 1.0;
+            } else {
+                self.off_secs = STRETCH_AFTER_SECS;
+            }
+        }
 
         // The faux clock folds into the target too: consumption scales
         // by 1/faux_clock, so this is what keeps the queue's depth *in
@@ -402,6 +438,7 @@ impl super::Source for Stream {
             // plays on meanwhile.
             pull.discard_all();
             self.stretch.reset();
+            self.leftover = None;
             self.priming = true;
             self.reopening = true;
             return 0;
@@ -472,6 +509,10 @@ impl super::Source for Stream {
             pull.read(&mut linear_buf[..delivered * super::NUM_CHANNELS], delivered);
             delivered
         };
+
+        if let Some(left) = self.leftover.as_mut() {
+            *left -= delivered as f64 * source_rate / self.out_rate as f64;
+        }
 
         // A fill with nothing at all to give AND nothing queued is the
         // stall signature — and the moment an artifact was unavoidable
@@ -898,7 +939,7 @@ mod tests {
     /// no gaps, no steps, and the queue where it belongs.
     #[test]
     fn a_console_stretching_its_sound_keeps_the_pitch() {
-        for speed in [0.6, 0.952, 0.97, 0.99, 1.0, 1.01, 1.03, 1.25] {
+        for speed in [0.5, 0.6, 0.952, 0.97, 0.99, 1.0, 1.01, 1.03, 1.25] {
             let (mut into, out) = super::super::ring();
             into.set_sample_rate(RATE);
             into.set_can_stretch(true);
@@ -935,6 +976,128 @@ mod tests {
             let own = (10_000.0 * 440.0 * std::f64::consts::TAU / OUT_RATE as f64) as i32;
             let step = played.windows(2).map(|w| (w[1] as i32 - w[0] as i32).abs()).max().unwrap();
             assert!(step < own * 5 / 4, "speed {speed}: a {step} step, the tone's own is {own}");
+        }
+    }
+
+    /// Seeking and pausing at half speed: the sound comes back with the
+    /// landing's (whose first tick the console makes at its own length)
+    /// and after the pause, whole and at its own pitch.
+    #[test]
+    fn half_speed_survives_a_seek_and_a_pause() {
+        let (mut into, out) = super::super::ring();
+        into.set_sample_rate(RATE);
+        into.set_can_stretch(true);
+        let seeking = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let gate = Arc::new(crate::PauseGate::new(false));
+        let mut stream = Stream::new(out, NATIVE_FPS as f32, || NATIVE_FPS as f32 * 0.5, OUT_RATE)
+            .held_by(gate.clone())
+            .dropped_while({
+                let seeking = seeking.clone();
+                move || seeking.load(Ordering::Relaxed)
+            });
+        let (mut made, mut due, mut plan) = (0.0f64, 0.0f64, 1.0f64);
+        let mut buf = vec![[0i16; NUM_CHANNELS]; FILL];
+        let mut played: Vec<i16> = Vec::new();
+        for i in 0..600 {
+            seeking.store((200..210).contains(&i), Ordering::Relaxed);
+            gate.set((400..450).contains(&i));
+            if i == 200 {
+                plan = 1.0;
+            }
+            if !(200..210).contains(&i) && !gate.paused() {
+                due += FILL as f64 / OUT_RATE as f64 * NATIVE_FPS * 0.5;
+            }
+            while due >= 1.0 {
+                due -= 1.0;
+                let until = made + RATE / NATIVE_FPS * plan;
+                let tick: Vec<i16> = (made as u64..until as u64)
+                    .flat_map(|n| [((n as f64 * 440.0 * std::f64::consts::TAU / RATE).sin() * 10_000.0) as i16; NUM_CHANNELS])
+                    .collect();
+                into.push_stretched(&tick, plan);
+                made = until;
+                plan = 1.0 / into.speed();
+            }
+            let got = stream.fill(&mut buf);
+            assert!(!stream.stretching, "fill {i}");
+            match i {
+                20..200 | 220..400 | 450.. => assert_eq!(got, FILL, "fill {i} came up short"),
+                200..210 | 400..450 => assert_eq!(got, 0, "fill {i}"),
+                _ => {}
+            }
+            if i == 220 || i == 450 {
+                played.clear();
+            }
+            played.extend(buf[..got].iter().map(|f| f[0]));
+            if i == 399 || i == 599 {
+                let ups = played.windows(2).filter(|w| w[0] < 0 && w[1] >= 0).count();
+                let hz = ups as f64 * OUT_RATE as f64 / played.len() as f64;
+                assert!((hz / 440.0 - 1.0).abs() < 0.01, "{hz} Hz by fill {i}");
+            }
+        }
+    }
+
+    /// Changing a replay's speed never bends the pitch: what is queued
+    /// for the old speed plays out as it was made, whichever of the
+    /// console's chip and the stretcher keeps the pitch before and after.
+    /// The same goes for a console that says it can stretch and doesn't.
+    #[test]
+    fn a_speed_change_does_not_bend_what_is_queued() {
+        for stretches in [true, false] {
+            for speeds in [[1.0, 0.5, 1.0], [2.0, 0.5, 2.0], [0.5, 1.0, 0.5], [0.5, 2.0, 0.5], [0.5, 4.0, 1.0]] {
+                let (mut into, out) = super::super::ring();
+                into.set_sample_rate(RATE);
+                into.set_can_stretch(true);
+                let published = Arc::new(std::sync::atomic::AtomicU32::new(0));
+                let epoch = Arc::new(std::sync::atomic::AtomicU32::new(0));
+                let mut stream = Stream::new(out, NATIVE_FPS as f32, Stream::fps_from_bits(published.clone()), OUT_RATE)
+                    .speed_set_by(epoch.clone());
+                let (mut made, mut due, mut plan) = (0.0f64, 0.0f64, 1.0f64);
+                let mut played: Vec<i16> = Vec::new();
+                let mut silent = 0;
+                let mut buf = vec![[0i16; NUM_CHANNELS]; FILL];
+                for i in 0..600 {
+                    let speed = speeds[i / 200];
+                    if i % 200 == 0 {
+                        published.store(((NATIVE_FPS * speed) as f32).to_bits(), Ordering::Relaxed);
+                        epoch.fetch_add(1, Ordering::Release);
+                    }
+                    due += FILL as f64 / OUT_RATE as f64 * NATIVE_FPS * speed;
+                    while due >= 1.0 {
+                        due -= 1.0;
+                        let until = made + RATE / NATIVE_FPS * plan;
+                        let tick: Vec<i16> = (made as u64..until as u64)
+                            .flat_map(|n| {
+                                [((n as f64 * 440.0 * std::f64::consts::TAU / RATE).sin() * 10_000.0) as i16; NUM_CHANNELS]
+                            })
+                            .collect();
+                        into.push_stretched(&tick, plan);
+                        made = until;
+                        // As the pump does: settled a tick ahead.
+                        let asked = into.speed();
+                        plan = if stretches && sango_match::audio::STRETCH_SPEEDS.contains(&asked) {
+                            1.0 / asked
+                        } else {
+                            1.0
+                        };
+                    }
+                    let got = stream.fill(&mut buf);
+                    if i >= 20 {
+                        silent += FILL - got;
+                        played.extend(buf[..got].iter().map(|f| f[0]));
+                    }
+                }
+                let what = format!("speeds {speeds:?}, stretches {stretches}");
+                // A wave of the tone is 109 frames: no run of ten is off.
+                let ups: Vec<usize> = (1..played.len()).filter(|&i| played[i - 1] < 0 && played[i] >= 0).collect();
+                let own = OUT_RATE as f64 / 440.0 * 10.0;
+                for w in ups.windows(11) {
+                    let len = (w[10] - w[0]) as f64;
+                    assert!((len / own - 1.0).abs() < 0.12, "{what}: ten waves in {len} frames at {}", w[0]);
+                }
+                let silent = silent as f64 / OUT_RATE as f64;
+                println!("{what}: {silent:.3} s silent");
+                assert!(silent < 0.25, "{what}: {silent} s of silence");
+            }
         }
     }
 
