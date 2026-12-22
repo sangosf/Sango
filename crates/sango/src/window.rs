@@ -62,7 +62,7 @@ fn work_area(ui_scale: f32) -> Option<(f32, f32)> {
 
 /// The window's minimum size in UI units. On the menus it is
 /// [`MENU_MINIMUM`], but never more than fits the screen (a 1920×600
-/// panel at 125% has only 480 units of height to give); in a session it
+/// panel has less than 600 units of height to give); in a session it
 /// is [`SESSION_MINIMUM`] desktop pixels.
 pub fn min_size(in_session: bool, ui_scale: f32) -> (f32, f32) {
     let ui = ui_scale.max(0.01);
@@ -94,26 +94,27 @@ pub fn default_size(ui_scale: f32) -> (f32, f32) {
 /// is too small to read), and up to the settings' largest.
 const AUTO_SCALES: &[f32] = &[1.0, 1.25, 1.5, 1.75, 2.0];
 
-/// Screen width per 100% of UI scale. 1920 / 1500 = 1.28 → 125% and
-/// 2560 / 1500 = 1.71 → 175%: the two sizes the owner picked by eye.
-const WIDTH_PER_SCALE: f32 = 1500.0;
+/// Screen height per 100% of UI scale. 1080 / 850 = 1.27 → 125% and
+/// 1440 / 850 = 1.69 → 175%: the two sizes the owner picked by eye.
+const HEIGHT_PER_SCALE: f32 = 850.0;
 
-/// The fewest pixels of screen height per 100% of UI scale. Width picks
-/// the scale; height only lowers it, once the screen is too short for
-/// it: 1920×600 still gets 125% (600 / 480 = 1.25), 1920×590 gets 100%.
-const HEIGHT_PER_SCALE: f32 = 480.0;
+/// The fewest pixels of screen width per 100% of UI scale. Height picks
+/// the scale; width only lowers it, once the screen is too narrow for
+/// it: 1920×1200 stays at 125%, 1680×1050 and 1080×1920 get 100%.
+const WIDTH_PER_SCALE: f32 = 1400.0;
 
 /// The UI scale a first launch starts at, for the monitor it opens on.
 ///
 /// Worked out in physical pixels, then divided by the OS scale, since
 /// the UI scale multiplies on top of it: a 2560×1440 desktop at 125%
-/// wants 175% in all, which is about 150% from Sango (it lands on 125%,
-/// the nearer step, for 156% in all). Width decides (nearest step), and
-/// height can only step it down.
+/// wants about 169% in all, which is 136% from Sango (it lands on 125%,
+/// the nearer step, for 156% in all). Height decides (nearest step), so
+/// an ultrawide gets what a 16:9 screen of its height does, and width
+/// can only step it down.
 pub fn auto_ui_scale(d: &Display) -> f32 {
     let os = d.os_scale.max(0.5);
-    let want = d.size.0 as f32 / WIDTH_PER_SCALE / os;
-    let most = d.size.1 as f32 / HEIGHT_PER_SCALE / os;
+    let want = d.size.1 as f32 / HEIGHT_PER_SCALE / os;
+    let most = d.size.0 as f32 / WIDTH_PER_SCALE / os;
     let nearest = AUTO_SCALES
         .iter()
         .copied()
@@ -143,12 +144,13 @@ mod tests {
         assert_eq!(pick(1680, 1050, 1.0), 1.0);
         assert_eq!(pick(1920, 1080, 1.0), 1.25);
         assert_eq!(pick(1920, 1200, 1.0), 1.25);
-        assert_eq!(pick(1920, 600, 1.0), 1.25);
-        assert_eq!(pick(1920, 590, 1.0), 1.0);
-        assert_eq!(pick(2560, 1080, 1.0), 1.75);
+        assert_eq!(pick(1920, 600, 1.0), 1.0);
+        assert_eq!(pick(1600, 1200, 1.0), 1.0);
+        assert_eq!(pick(1080, 1920, 1.0), 1.0);
+        assert_eq!(pick(2560, 1080, 1.0), 1.25);
         assert_eq!(pick(2560, 1440, 1.0), 1.75);
         assert_eq!(pick(2560, 1600, 1.0), 1.75);
-        assert_eq!(pick(3440, 1440, 1.0), 2.0);
+        assert_eq!(pick(3440, 1440, 1.0), 1.75);
         assert_eq!(pick(3840, 2160, 1.0), 2.0);
         // The OS scale counts against it.
         assert_eq!(pick(1920, 1080, 1.25), 1.0);
