@@ -242,6 +242,9 @@ pub(super) fn run_prefetch_pass(worker: replay::PrefetchWorker, stats: Option<Pr
     /// display rather than to the simulation.
     const PREVIEW_EVERY: std::time::Duration = std::time::Duration::from_millis(33);
 
+    // Flat out on a pair of its own: below the drive thread, which has
+    // a frame to show every 1/60 s, so the pass takes only spare time.
+    crate::platform::lower_current_thread_priority();
     let mut worker = worker;
     let mut last_preview = std::time::Instant::now();
     // Progress and round marks publish once per slice, so the slice
