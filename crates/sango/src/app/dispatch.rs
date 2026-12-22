@@ -272,6 +272,10 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            Message::DebugPlayback(msg) => {
+                let replays = self.config.replays_path();
+                self.debug_playback.update(msg, replays)
+            }
             Message::DebugHideSpectateName(on) => {
                 self.config.hide_spectate_name = on;
                 self.persist_config();

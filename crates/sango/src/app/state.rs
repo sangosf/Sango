@@ -43,6 +43,8 @@ pub struct App {
     /// Debug tab: the backdrop alone (under the top bar), its items
     /// hidden until a click or Esc. Not kept across tab switches.
     pub(super) debug_backdrop_only: bool,
+    /// Debug tab: a replay's inputs played as this side's in matches.
+    pub(super) debug_playback: super::debug_playback::DebugPlayback,
     /// The screen editor, over the whole window while it is open.
     pub(super) layout_editor: Option<crate::ui::layout_editor::EditorUi>,
     /// Top-bar logo clicks in a row (each within [`LOGO_CLICK_GAP`] of

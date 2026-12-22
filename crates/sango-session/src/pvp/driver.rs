@@ -142,6 +142,18 @@ impl DriveContext {
             }
         }
         let snapshot_wanted = self.spectate.as_ref().and_then(|s| s.snapshot_wanted());
+        let playback = super::playback::input_playback();
+        if let Some(p) = playback.as_ref() {
+            let what = format!(
+                "debug: this side plays {} recorded inputs from tick {} (Debug tab)",
+                p.inputs.len(),
+                p.start_tick
+            );
+            log::info!("pvp: {what}");
+            if let Some(n) = netlog.as_mut() {
+                n.event(&what);
+            }
+        }
         Ok(PvpDriver {
             ctx: self,
             expected_fps,
@@ -161,6 +173,7 @@ impl DriveContext {
             rounds_won: [0; 2],
             live_sent_at: 0,
             test_snapshot_at: 0,
+            playback,
             snapshot_buffer: Default::default(),
             timing,
             netlog,
@@ -373,6 +386,9 @@ pub struct PvpDriver {
     /// The settled tick the Debug tab's snapshot test last took one at
     /// ([`super::SNAPSHOT_TEST`]).
     test_snapshot_at: u32,
+    /// The Debug tab's recorded inputs, played in place of the pad
+    /// ([`super::set_input_playback`]).
+    playback: Option<Arc<super::playback::InputPlayback>>,
     /// The buffer the last spectator snapshot was copied into, back once
     /// it was packed ([`super::snapshots::SnapshotBytes`]).
     snapshot_buffer: Arc<std::sync::Mutex<Option<Vec<u8>>>>,
@@ -873,6 +889,9 @@ impl PvpDriver {
 
         let t_enter = self.timing.as_ref().map(|t| t.us());
         let mut local = self.ctx.local_input.load();
+        if let Some(recorded) = self.playback.as_ref().and_then(|p| p.at(self.match_.local_frontier())) {
+            local = recorded;
+        }
         local.keys &= sango_match::keys::MASK;
         let input = self.match_.prepare(local);
         let input_tick = input.tick();

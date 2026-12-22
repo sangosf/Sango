@@ -385,6 +385,7 @@ impl App {
                     self.debug_gallery,
                     self.config.net_sim_tester,
                     self.config.replay_as_match,
+                    &self.debug_playback,
                     self.config.hide_spectate_name,
                     self.config.hold_guessed_frames,
                     self.config.game_window,
@@ -749,6 +750,7 @@ fn debug_view<'a>(
     gallery: bool,
     net_sim: bool,
     replay_as_match: bool,
+    playback: &'a super::debug_playback::DebugPlayback,
     hide_spectate_name: bool,
     hold_guessed: bool,
     game_window: crate::config::GameWindow,
@@ -866,6 +868,7 @@ fn debug_view<'a>(
                 .label(t!(lang, "debug-replay-as-match"))
                 .on_toggle(Message::DebugReplayAsMatch),
             text(t!(lang, "debug-replay-as-match-tip")).size(13),
+            playback.view(lang),
             checkbox(hold_guessed)
                 .label(t!(lang, "debug-hold-guessed"))
                 .on_toggle(Message::DebugHoldGuessed),

@@ -89,6 +89,7 @@ impl App {
             settings: tabs::settings::State::default(),
             debug_gallery: true,
             debug_backdrop_only: false,
+            debug_playback: Default::default(),
             layout_editor: None,
             logo_clicks: (0, None),
             spectate,

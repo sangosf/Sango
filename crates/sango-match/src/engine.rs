@@ -723,6 +723,12 @@ impl Match {
         self.inner.skew()
     }
 
+    /// The tick the next local input goes in at: the one
+    /// [`prepare`](Self::prepare) would make now.
+    pub fn local_frontier(&self) -> u32 {
+        self.inner.local_frontier()
+    }
+
     /// How far speculation currently runs past what is settled, for the
     /// same governor.
     pub fn speculation_balance(&self) -> i32 {

@@ -18,6 +18,7 @@ use i18n::t;
 use tabs::patches::PatchesState;
 use tabs::replays::ReplaysState;
 
+mod debug_playback;
 mod desktop;
 mod dispatch;
 mod game_window;

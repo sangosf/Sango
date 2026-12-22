@@ -94,6 +94,8 @@ pub enum Message {
     DebugHideSpectateName(bool),
     /// Debug tab: replays shown as the matches their players played.
     DebugReplayAsMatch(bool),
+    /// Debug tab: a replay's inputs played as this side's in matches.
+    DebugPlayback(super::debug_playback::Msg),
     /// Debug tab: hold back match frames that may show a guessed input.
     DebugHoldGuessed(bool),
     /// Debug tab: log the window's redraws each second.

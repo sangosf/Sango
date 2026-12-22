@@ -19,6 +19,7 @@ mod arrival;
 mod driver;
 mod frame_delay;
 mod netlog;
+mod playback;
 mod readouts;
 mod recording;
 mod session;
@@ -29,6 +30,7 @@ mod supervisor;
 
 pub use driver::{PvpBoot, PvpDriver};
 pub use frame_delay::*;
+pub use playback::{set_input_playback, InputPlayback};
 pub use readouts::*;
 pub use recording::{Recording, ReplayStore};
 pub use sango_net::handoff::PreMatchData;
