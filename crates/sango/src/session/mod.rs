@@ -15,6 +15,7 @@
 //! stream (`subscription`) and small shared readouts (`readouts`).
 
 mod launch;
+mod made_up_net;
 mod messages;
 mod readouts;
 mod recording;

@@ -167,7 +167,11 @@ impl State {
         self.pvp_panes = launch.pvp_panes;
         self.replay_path = launch.replay_path;
         self.live = launch.live;
-        self.match_look = launch.match_look.then_some(config.frame_delay);
+        self.match_look = launch.match_look.map(|(net, frame_delay)| {
+            self.made_up_net = net;
+            // The match's own frame delay, as its netgraph had it.
+            frame_delay.unwrap_or(config.frame_delay)
+        });
         if config.show_opponent_setup && self.pvp_panes.as_ref().is_some_and(|p| p.opponent_loaded.is_some()) {
             self.opponent_panel.open();
         }
@@ -442,7 +446,17 @@ impl State {
                             if same {
                                 made_up_held = true;
                             } else {
-                                sample = Some(self.made_up_net.sample(delay, self.frame_revision));
+                                let tick = session.downcast_ref::<replay::ReplaySession>().map_or(0, |r| r.current_tick());
+                                // The match's own, as it changed it, till
+                                // the slider is moved.
+                                let delay = match self.made_up_net.log_frame_delay(tick) {
+                                    Some(d) if !self.match_look_delay_moved => {
+                                        self.match_look = Some(d);
+                                        d
+                                    }
+                                    _ => delay,
+                                };
+                                sample = Some(self.made_up_net.sample(delay, tick));
                             }
                         }
                         // Replay PiP: the opponent's screen while the bar

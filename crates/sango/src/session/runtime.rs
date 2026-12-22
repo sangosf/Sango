@@ -445,7 +445,7 @@ mod tests {
             pvp_panes: None,
             replay_path: None,
             live: None,
-            match_look: false,
+            match_look: None,
         };
         drop(launch);
         assert_eq!(*events.lock().unwrap(), ["close", "audio", "session", "worker"]);
@@ -464,7 +464,7 @@ mod tests {
                 pvp_panes: None,
                 replay_path: None,
                 live: None,
-                match_look: false,
+                match_look: None,
             },
             &binder,
             &config,
@@ -480,7 +480,7 @@ mod tests {
                 pvp_panes: None,
                 replay_path: None,
                 live: None,
-                match_look: false,
+                match_look: None,
             },
             &binder,
             &config,

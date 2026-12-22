@@ -137,8 +137,7 @@ pub mod diag {
         NETPLAY_MACHINE.get().map_or("?", |m| m.as_str())
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn netplay_log_dir() -> Option<(&'static std::path::Path, &'static str)> {
+    pub fn netplay_log_dir() -> Option<(&'static std::path::Path, &'static str)> {
         NETPLAY_LOG.get().map(|(dir, version)| (dir.as_path(), version.as_str()))
     }
 

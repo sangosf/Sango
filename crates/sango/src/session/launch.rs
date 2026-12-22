@@ -14,8 +14,9 @@ pub struct Launch {
     pub(super) pvp_panes: Option<PvpPanes>,
     pub(super) replay_path: Option<std::path::PathBuf>,
     pub(super) live: Option<super::LiveWatch>,
-    /// A replay shown as the match its player played (Debug tab).
-    pub(super) match_look: bool,
+    /// A replay shown as the match its player played (Debug tab): its
+    /// netgraph's made-up network, and the frame delay its match had.
+    pub(super) match_look: Option<(super::made_up_net::MadeUpNet, Option<u32>)>,
 }
 
 impl Launch {
@@ -25,7 +26,7 @@ impl Launch {
             pvp_panes: None,
             replay_path: None,
             live: None,
-            match_look: false,
+            match_look: None,
         }
     }
 }
@@ -148,6 +149,36 @@ pub fn build_playback(
             remote_hidden: false,
         });
         panes
+    });
+    // Its netgraph: the other side's real inputs decide the rollbacks,
+    // and the match's own netplay log, if it is still here, the rest.
+    let match_look = match_look.then(|| {
+        let remote = 1 - local_player.min(1);
+        let inputs = recording.inputs.iter().map(|row| row[remote]).collect();
+        // Where this run writes them (set at startup), and the local time
+        // the recording's name starts with.
+        let dir = sango_session::diag::netplay_log_dir()
+            .map(|(dir, _)| dir.to_owned())
+            .unwrap_or_else(|| config.logs_path().join("netplay"));
+        let named = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.get(..14))
+            .and_then(|n| chrono::NaiveDateTime::parse_from_str(n, "%Y%m%d%H%M%S").ok());
+        let log = super::made_up_net::MatchLog::find(
+            &dir,
+            named,
+            recording.metadata.ts,
+            local_player as u8,
+            recording.inputs.len(),
+        );
+        match &log {
+            Some((path, _)) => log::info!("replay as a match: netgraph from {}", path.display()),
+            None => log::info!("replay as a match: no netplay log of this match, a LAN's netgraph"),
+        }
+        let net = super::made_up_net::MadeUpNet::new(inputs, log.map(|(_, log)| log));
+        let frame_delay = net.log_frame_delay(0);
+        (net, frame_delay)
     });
     Ok(Launch {
         replay_path: Some(path.to_owned()),

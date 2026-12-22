@@ -106,7 +106,10 @@ pub struct State {
     /// conditions tester.
     pub match_look: Option<u32>,
     /// Its netgraph's made-up network, carried from frame to frame.
-    pub made_up_net: super::update::pvp::MadeUpNet,
+    pub made_up_net: super::made_up_net::MadeUpNet,
+    /// Its frame delay was moved off the match's own (which the bar
+    /// otherwise follows, as the match changed it).
+    pub match_look_delay_moved: bool,
     /// Post-match results, `Some` from a PvP session's natural end until the
     /// user dismisses the results screen. Deliberately not cleared by
     /// [`close_session`](State::close_session): watching the recorded replay
@@ -265,6 +268,7 @@ impl Default for State {
             live: None,
             match_look: None,
             made_up_net: Default::default(),
+            match_look_delay_moved: false,
             results: None,
             opponent_panel: anim::Overlay::new(false),
             self_panel: anim::Overlay::new(false),

@@ -36,104 +36,6 @@ impl MetricSample {
     }
 }
 
-/// The netgraph of a replay shown as the match its player played (Debug
-/// tab), made up frame by frame: what a match at its frame delay would
-/// read over the network the conditions tester sets up (a LAN's ping with
-/// it off). Kept across frames for what a match carries over: the last
-/// ping heard, and how long the other side's inputs have been held up.
-#[derive(Default)]
-pub struct MadeUpNet {
-    /// The last ping heard; a match keeps showing it while nothing comes.
-    ping: Option<u128>,
-    /// Frames the other side's inputs have been held up (a cut, a
-    /// freeze, a lag spike).
-    starved: u32,
-    /// Held up by a freeze or a spike (they all come in at its end), not
-    /// a cut (they never do).
-    held: bool,
-}
-
-impl MadeUpNet {
-    /// The sample for frame `n`, at frame delay `frame_delay`.
-    pub(in crate::session) fn sample(&mut self, frame_delay: u32, n: u64) -> MetricSample {
-        use sango_net::netsim;
-        const FPS: f32 = 59.8261;
-        const FRAME_MS: f32 = 1000.0 / FPS;
-        // How far a match guesses the other side's inputs before it waits
-        // for them (the engine's ceiling).
-        const GUESS_CAP: i32 = 24;
-        // The same numbers for the same frame, different from one to the
-        // next (splitmix64, one stream per salt).
-        let roll = |salt: u64| {
-            let mut z = n.wrapping_mul(16).wrapping_add(salt).wrapping_add(0x9e37_79b9_7f4a_7c15);
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-            ((z ^ (z >> 31)) >> 11) as f32 / (1u64 << 53) as f32
-        };
-        let c = netsim::conditions();
-        let (outage, hold) = netsim::pending();
-        let rtt = 1.0
-            + roll(0) * 2.0
-            + (c.outgoing.delay_ms + c.incoming.delay_ms) as f32
-            + roll(1) * c.outgoing.jitter_ms as f32
-            + roll(2) * c.incoming.jitter_ms as f32;
-        let one_way = (rtt / 2.0 / FRAME_MS).ceil() as i32;
-        // A lag spike holds everything for its length, every so often.
-        let spiking = c.spike_every_s > 0 && c.spike_ms > 0 && {
-            let period = (c.spike_every_s as f32 * 1000.0 / FRAME_MS).max(1.0) as u64;
-            ((n % period) as f32 * FRAME_MS) < c.spike_ms as f32
-        };
-        let blocked = outage.is_some() || hold.is_some() || spiking;
-        let mut tps = FPS + (roll(8) - 0.5) * 0.2;
-        let (lead, depth) = if blocked {
-            // Nothing comes in: the inputs this side waits on pile up,
-            // till the guessing stops and the match waits.
-            self.starved += 1;
-            self.held |= outage.is_none();
-            let lead = one_way + self.starved as i32;
-            if lead > frame_delay as i32 + GUESS_CAP {
-                tps = roll(9) * 6.0;
-            }
-            (lead.min(frame_delay as i32 + GUESS_CAP), 0)
-        } else if self.starved > 0 {
-            // They all come in: one deep rollback over what was guessed.
-            let behind = one_way + self.starved as i32;
-            let depth = (behind - frame_delay as i32).clamp(0, GUESS_CAP) as u32;
-            if self.held {
-                // Held ones answer late: the ping reads the wait.
-                self.ping = Some((rtt + self.starved as f32 * FRAME_MS).round() as u128);
-            }
-            self.starved = 0;
-            self.held = false;
-            (one_way, depth)
-        } else {
-            // A lost datagram's input comes a tick or a burst late (its
-            // copies are lost with it).
-            let lost = roll(3) * 100.0 < (c.outgoing.loss_pct + c.incoming.loss_pct) as f32;
-            let late = if lost { c.outgoing.burst.max(c.incoming.burst).max(1) as i32 } else { 0 };
-            let lead = one_way + late;
-            // Rolled back when the other side's input turned out
-            // otherwise: now and then, as far as the delay doesn't cover.
-            let short = (lead - frame_delay as i32).clamp(0, GUESS_CAP) as u32;
-            let depth = if lost || roll(4) < 0.35 { short } else { 0 };
-            self.ping = Some(rtt.round() as u128);
-            (lead, depth)
-        };
-        // A slow PC (the tester's late frame, slow rollbacks) drops ticks.
-        let stall = netsim::stall_for(depth > 0);
-        if !stall.is_zero() {
-            tps = tps.min(1000.0 / (FRAME_MS + stall.as_secs_f32() * 1000.0));
-        }
-        let skew = if roll(6) < 0.15 { if roll(7) < 0.5 { -1 } else { 1 } } else { 0 };
-        MetricSample {
-            tps,
-            fps_target: FPS,
-            ping_ms: self.ping,
-            round: Some((skew, depth, lead)),
-        }
-    }
-}
-
 /// How many frames of telemetry the sparklines retain (~3 s at 60 fps).
 pub(in crate::session) const METRIC_HISTORY_LEN: usize = 180;
 
@@ -425,6 +327,7 @@ pub(crate) fn update(state: &mut State, msg: Message, lang: &unic_langid::Langua
             // A replay shown as a match: only what its bar shows.
             if state.match_look.is_some() {
                 state.match_look = Some(d);
+                state.match_look_delay_moved = true;
                 return None;
             }
             // Purely local frame delay — apply straight to the running
