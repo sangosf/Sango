@@ -96,7 +96,7 @@ fn every_key() -> serde_json::Value {
             "quality": "Lossless",
             "speed": "SmallerFile",
             "color": "Editing",
-            "full_color": true,
+            "sharp_colors": false,
         },
         "replay_export_inputs": true,
         "replay_export_input_players": [false, true],

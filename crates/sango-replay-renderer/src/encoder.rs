@@ -67,7 +67,6 @@ pub(super) fn encoder_settings(
             h264: encoder_facade::H264Tuning {
                 preset: Some(encoding.speed.preset()),
                 animation: true,
-                full_chroma: encoding.full_color,
             },
         },
         audio: encoder_facade::AudioSettings {
@@ -88,6 +87,17 @@ pub(super) fn encoder_settings(
         // file in order can start before it has all of it. Matroska
         // ignores it.
         faststart: !raw_output,
+    }
+}
+
+/// The encoder's upscale of a composed frame of `width` x `height`,
+/// doubled for [`Encoding::sharp_colors`]; an even one already keeps
+/// every composed pixel's colour.
+pub(super) fn sharp_scale(scale: u32, encoding: Encoding, width: u32, height: u32) -> u32 {
+    if scale % 2 == 1 && encoding.doubles(width * scale, height * scale) {
+        scale * 2
+    } else {
+        scale
     }
 }
 

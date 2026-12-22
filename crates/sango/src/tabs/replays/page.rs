@@ -377,7 +377,7 @@ pub(super) fn export_page<'a>(
                 state,
                 ExportSection::Quality,
                 t!(lang, "replays-export-quality"),
-                || encoding_rows(lang, settings.encoding),
+                || encoding_rows(lang, settings.encoding, settings.laid_out_size()),
             )
         }))
         .push(section(

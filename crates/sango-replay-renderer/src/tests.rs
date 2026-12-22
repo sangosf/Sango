@@ -275,6 +275,33 @@ fn a_later_round_opens_without_the_one_befores_sound() {
     assert!(23_143 >= muted_until(Some(23_043)));
 }
 
+/// "Sharp colors" doubles a video in the encoder, up to 4K, unless it is
+/// lossless or its pixels are already an even number across.
+#[test]
+fn sharp_colors_double_the_video_up_to_4k() {
+    use crate::encoder::sharp_scale;
+    let on = Encoding::default();
+    assert!(on.sharp_colors);
+    assert_eq!(sharp_scale(1, on, 1920, 1080), 2);
+    assert_eq!(sharp_scale(1, on, 1080, 1920), 2);
+    assert_eq!(sharp_scale(1, on, 2048, 1152), 2);
+    assert_eq!(sharp_scale(1, on, 2560, 1440), 1);
+    assert_eq!(sharp_scale(1, on, 2048, 2048), 1);
+    assert_eq!(sharp_scale(1, on, 3840, 2160), 1);
+    assert_eq!(sharp_scale(3, on, 256, 384), 6);
+    assert_eq!(sharp_scale(4, on, 256, 384), 4);
+    let off = Encoding {
+        sharp_colors: false,
+        ..on
+    };
+    assert_eq!(sharp_scale(1, off, 1920, 1080), 1);
+    let lossless = Encoding {
+        quality: Quality::Lossless,
+        ..on
+    };
+    assert_eq!(sharp_scale(1, lossless, 1920, 1080), 1);
+}
+
 /// The default encoding is what every render used before there was
 /// a choice — CRF 18 at x264's default preset — tuned for animation
 /// and tagged share-safe; lossless stays RGB with no colour tags.
@@ -294,19 +321,12 @@ fn encoding_choices_reach_the_encoder() {
     assert_eq!(standard.h264.preset, Some(encoder_facade::H264Preset::Medium));
     assert!(standard.h264.animation);
     assert_eq!(standard.color, Some(encoder_facade::ColorInfo::BT709_LIMITED));
-    assert!(!standard.h264.full_chroma);
-    let full = settings(Encoding {
-        full_color: true,
-        ..Encoding::default()
-    });
-    assert!(full.h264.full_chroma);
-    assert_eq!(full.color, standard.color);
 
     let editing = settings(Encoding {
         quality: Quality::High,
         speed: Speed::SmallerFile,
         color: ColorMode::Editing,
-        full_color: false,
+        sharp_colors: true,
     });
     assert_eq!(
         editing.codec,

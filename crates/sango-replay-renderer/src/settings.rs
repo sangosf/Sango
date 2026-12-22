@@ -99,17 +99,43 @@ pub enum ExportAudio {
 }
 
 /// An MP4 render's encoder choices, kept by the host as they are.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Encoding {
     pub quality: Quality,
     pub speed: Speed,
     pub color: ColorMode,
-    /// Every pixel's own colour (4:4:4). Off, a video keeps the colour
-    /// of each 2 x 2 pixels as one, as nearly every video does: a DS
-    /// pixel drawn an odd number of video pixels wide then has edges in
-    /// the middle of one, and shows a fringe of the wrong colour there.
-    /// Some phones, browsers and editors can't play it. Lossless and raw
-    /// renders keep every colour either way.
-    pub full_color: bool,
+    /// Write the video at twice its size, every pixel doubled, where
+    /// players can still show that ([`Self::doubles`]). A video keeps the
+    /// colour of each 2 x 2 pixels as one (4:2:0): at its own size, a DS
+    /// pixel drawn an odd number of video pixels wide has edges in the
+    /// middle of one, and shows a fringe of the wrong colour there.
+    /// Doubled, each 2 x 2 is one pixel of the picture, wherever the
+    /// screens are and whatever their scale.
+    pub sharp_colors: bool,
+}
+
+impl Default for Encoding {
+    fn default() -> Self {
+        Self {
+            quality: Default::default(),
+            speed: Default::default(),
+            color: Default::default(),
+            sharp_colors: true,
+        }
+    }
+}
+
+impl Encoding {
+    /// Whether an MP4 laid out at `width` x `height` is written at twice
+    /// that: asked for, of use (a lossless one keeps every colour), and
+    /// no larger than 4K (H.264's level 5.2, 4096 x 2304), past which
+    /// few phones and graphics cards decode it.
+    pub fn doubles(&self, width: u32, height: u32) -> bool {
+        let blocks = |side: u32| (side * 2).div_ceil(16);
+        self.sharp_colors
+            && self.quality != Quality::Lossless
+            && width.max(height) <= 2048
+            && blocks(width) * blocks(height) <= 36_864
+    }
 }

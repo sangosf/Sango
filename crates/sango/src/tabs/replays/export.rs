@@ -936,13 +936,21 @@ impl ExportSettings {
         }
     }
 
-    /// What a video rendered with these settings comes out as, for the
-    /// clip strip's one-line summary: the size is the canvas the render
-    /// draws (see `spawn_replay_render`).
-    pub fn summary(&self) -> ExportSummary {
+    /// The video's size as laid out: the canvas the render draws (see
+    /// `spawn_replay_render`), before "Sharp colors" doubles it.
+    pub fn laid_out_size(&self) -> (u32, u32) {
         let canvas = super::canvas::canvas(&self.layout, self.fit_scale());
+        (canvas.width, canvas.height)
+    }
+
+    /// What a video rendered with these settings comes out as, for the
+    /// clip strip's one-line summary.
+    pub fn summary(&self) -> ExportSummary {
+        let (w, h) = self.laid_out_size();
+        let doubled = self.scale != 0 && self.encoding.doubles(w, h);
+        let times = if doubled { 2 } else { 1 };
         ExportSummary {
-            size: (canvas.width, canvas.height),
+            size: (w * times, h * times),
             both_consoles: self.layout.opponent != crate::config::OpponentView::Off,
             inputs: self.input_display && self.input_players.iter().any(|&p| p),
             raw: self.scale == 0,
@@ -1080,10 +1088,12 @@ pub(super) fn rendering_rows<'a>(
 }
 
 /// The MP4 encoder's choices: quality, encode speed, and colour (which a
-/// lossless render, kept as RGB, has no use for).
+/// lossless render, kept as RGB, has no use for). `size` is the video's
+/// as laid out.
 pub(super) fn encoding_rows<'a>(
     lang: &'a LanguageIdentifier,
     e: crate::replay_render::Encoding,
+    size: (u32, u32),
 ) -> Element<'a, Message> {
     use crate::replay_render::{ColorMode as C, Quality as Q, Speed as S};
     /// A caption-size picker over `options` that sends the encoding with
@@ -1149,23 +1159,31 @@ pub(super) fn encoding_rows<'a>(
             C::ShareSafe => t!(lang, "replays-export-color-share-hint"),
             C::Editing => t!(lang, "replays-export-color-editing-hint"),
         };
+        let sharp = if e.sharp_colors && !e.doubles(size.0, size.1) {
+            t!(lang, "replays-export-sharp-colors-too-large")
+        } else {
+            t!(
+                lang,
+                "replays-export-sharp-colors-hint",
+                size = format!("{}×{}", size.0 * 2, size.1 * 2)
+            )
+        };
         col = col
             .push(form_row(t!(lang, "replays-export-color"), color))
             .push(text(hint).size(TEXT_CAPTION).style(widgets::muted_text_style))
             .push(
-                iced::widget::checkbox(e.full_color)
-                    .label(t!(lang, "replays-export-full-color"))
+                iced::widget::checkbox(e.sharp_colors)
+                    .label(t!(lang, "replays-export-sharp-colors"))
                     .on_toggle(move |on| {
-                        Message::Export(ExportMessage::SetEncoding(crate::replay_render::Encoding { full_color: on, ..e }))
+                        Message::Export(ExportMessage::SetEncoding(crate::replay_render::Encoding {
+                            sharp_colors: on,
+                            ..e
+                        }))
                     })
                     .text_size(TEXT_CAPTION)
                     .style(widgets::chunky_checkbox),
             )
-            .push(
-                text(t!(lang, "replays-export-full-color-hint"))
-                    .size(TEXT_CAPTION)
-                    .style(widgets::muted_text_style),
-            );
+            .push(text(sharp).size(TEXT_CAPTION).style(widgets::muted_text_style));
     }
     col.into()
 }
@@ -1335,11 +1353,19 @@ pub(super) fn audio_row<'a>(
 }
 
 /// The "Skip Custom Screen" times as their fields show them.
-/// The video size picked until one is: the primary display's, made
-/// even and kept within what the encoder takes.
+/// The video size picked until one is.
 fn default_size() -> (u32, u32) {
-    let even = |v: u32| (v + (v & 1)).clamp(*CUSTOM_SIDE.start(), *CUSTOM_SIDE.end());
-    crate::platform::primary_monitor_size().map_or((1920, 1080), |(w, h)| (even(w), even(h)))
+    size_for_display(crate::platform::primary_monitor_size())
+}
+
+/// The display's own size, made even, or 1920 x 1080 on one too large
+/// for "Sharp colors" to double.
+fn size_for_display(display: Option<(u32, u32)>) -> (u32, u32) {
+    let even = |v: u32| v.saturating_add(v & 1).clamp(*CUSTOM_SIDE.start(), *CUSTOM_SIDE.end());
+    display
+        .map(|(w, h)| (even(w), even(h)))
+        .filter(|&(w, h)| crate::replay_render::Encoding::default().doubles(w, h))
+        .unwrap_or((1920, 1080))
 }
 
 /// The "Skip Custom Screen" time fields, by index.
@@ -1774,7 +1800,7 @@ mod tests {
             quality: Quality::High,
             speed: Speed::Faster,
             color: ColorMode::Editing,
-            full_color: true,
+            sharp_colors: false,
         };
         config.replay_export_encoding = picked;
         let mut state = ReplaysState::with_export_settings(&config);
@@ -1943,14 +1969,20 @@ mod tests {
         assert_eq!(
             summary,
             ExportSummary {
-                size: (1920, 1080),
+                size: (3840, 2160),
                 both_consoles: true,
                 inputs: true,
                 raw: false,
             }
         );
         let lang: LanguageIdentifier = "en-US".parse().unwrap();
-        assert_eq!(summary.text(&lang), "1920×1080 · Both consoles · Inputs · MP4");
+        assert_eq!(summary.text(&lang), "3840×2160 · Both consoles · Inputs · MP4");
+        // The size it was laid out at, without "Sharp colors" or past 4K.
+        settings.encoding.sharp_colors = false;
+        assert_eq!(settings.summary().size, (1920, 1080));
+        settings.encoding.sharp_colors = true;
+        settings.layout.size = Some((2560, 1440));
+        assert_eq!(settings.summary().size, (2560, 1440));
         // A video that fits its screens is sized from them.
         settings.layout.size = None;
         settings.layout.opponent = crate::config::OpponentView::Off;
@@ -1961,6 +1993,17 @@ mod tests {
         assert_eq!(fit.size, (canvas.width, canvas.height));
         let (w, h) = (canvas.width, canvas.height);
         assert_eq!(fit.text(&lang), format!("{w}×{h} · One console · MKV"));
+    }
+
+    /// A new setup's videos are the display's size when "Sharp colors"
+    /// can double that, else 1920 x 1080.
+    #[test]
+    fn the_first_video_size_can_be_doubled() {
+        assert_eq!(size_for_display(Some((1920, 1080))), (1920, 1080));
+        assert_eq!(size_for_display(Some((1919, 1199))), (1920, 1200));
+        assert_eq!(size_for_display(Some((2560, 1440))), (1920, 1080));
+        assert_eq!(size_for_display(Some((3840, 2160))), (1920, 1080));
+        assert_eq!(size_for_display(None), (1920, 1080));
     }
 
     /// The Format picker's MP4 keeps the scale in use, or starts from the

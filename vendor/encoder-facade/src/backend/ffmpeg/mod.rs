@@ -581,7 +581,21 @@ fn video_encode_args(settings: &VideoSettings) -> Vec<String> {
     // `-bf` over the preset and tune, so this still turns them off.
     args.extend(["-bf".into(), "0".into()]);
     args.extend(["-g".into(), settings.keyframe_interval.max(1).to_string()]);
+    if quality != H264Quality::Lossless && wants_level_5_2(settings) {
+        args.extend(["-level".into(), "5.2".into()]);
+    }
     args
+}
+
+/// Whether a video is past 1080p and still within H.264's level 5.2, the
+/// highest that phones and graphics cards usually decode: 36864
+/// macroblocks a frame, 2073600 a second. ffmpeg then keeps x264's
+/// reference frames within it too.
+fn wants_level_5_2(settings: &VideoSettings) -> bool {
+    let blocks = |side: u32| u64::from(side.div_ceil(16));
+    let frame = blocks(settings.output_width()) * blocks(settings.output_height());
+    let second = frame * u64::from(settings.timescale) / settings.frame_duration.max(1);
+    (8_705..=36_864).contains(&frame) && second <= 2_073_600
 }
 
 /// `-preset` when one was picked; without one x264 uses its own default.
@@ -618,8 +632,7 @@ fn matrix_name(code: u8) -> Option<&'static str> {
 }
 
 /// Scale (nearest-neighbor, to keep pixel art crisp) and convert to
-/// 4:2:0 (4:4:4 with [`full_chroma`](crate::H264Tuning::full_chroma)),
-/// tagging the result as what it is.
+/// 4:2:0, tagging the result as what it is.
 ///
 /// The tags matter: converted without them, a decoder assumes a video
 /// gamma and the export comes out looking more saturated than the
@@ -631,12 +644,11 @@ fn yuv_filter_chain(scale: u32, settings: &VideoSettings) -> String {
     if scale > 1 {
         chain.push_str(&format!("scale=iw*{scale}:ih*{scale}:flags=neighbor"));
     }
-    let pixels = if settings.h264.full_chroma { "yuv444p" } else { "yuv420p" };
     let Some(color) = settings.color else {
         if !chain.is_empty() {
             chain.push(',');
         }
-        chain.push_str(&format!("format={pixels}"));
+        chain.push_str("format=yuv420p");
         return chain;
     };
     // sango: an unscaled export needs the scale filter too. Without it
@@ -655,7 +667,7 @@ fn yuv_filter_chain(scale: u32, settings: &VideoSettings) -> String {
         chain.push_str(":out_color_matrix=");
         chain.push_str(matrix);
     }
-    chain.push_str(&format!(",format={pixels},setparams=range="));
+    chain.push_str(",format=yuv420p,setparams=range=");
     chain.push_str(range);
     for (key, name) in [
         ("colorspace", matrix_name(color.matrix)),
@@ -749,19 +761,22 @@ mod tests {
         assert!(!args.contains("=pc"), "{args}");
     }
 
-    /// Full colour only changes how the colour is stored: the same
-    /// conversion and tags, at every pixel.
+    /// A 4K video keeps to the level its hardware decoders have: left to
+    /// itself, x264 goes past it for the animation tune's reference
+    /// frames. Smaller videos are left as they were, and so is one no
+    /// frame of which fits the level.
     #[test]
-    fn full_chroma_keeps_every_pixels_color() {
-        let mut settings = video_settings(H264Quality::Crf(18), 2);
-        settings.color = Some(ColorInfo::BT709_LIMITED);
-        let half = video_encode_args(&settings).join(" ");
-        settings.h264.full_chroma = true;
-        let full = video_encode_args(&settings).join(" ");
-        assert!(half.contains("format=yuv420p,"), "{half}");
-        assert_eq!(full, half.replace("yuv420p", "yuv444p"));
-        settings.color = None;
-        assert!(video_encode_args(&settings).join(" ").contains("format=yuv444p"));
+    fn a_4k_video_stays_at_level_5_2() {
+        let args = |width, height, scale| {
+            let mut settings = video_settings(H264Quality::Crf(18), scale);
+            (settings.width, settings.height) = (width, height);
+            video_encode_args(&settings).join(" ")
+        };
+        assert!(args(1920, 1080, 2).contains("-level 5.2"));
+        assert!(args(3840, 2160, 1).contains("-level 5.2"));
+        assert!(args(1080, 1920, 2).contains("-level 5.2"));
+        assert!(!args(1920, 1080, 1).contains("-level"));
+        assert!(!args(2560, 1440, 2).contains("-level"));
     }
 
     /// No preset picked keeps what each mode always used; a picked one
@@ -778,7 +793,6 @@ mod tests {
         settings.h264 = crate::H264Tuning {
             preset: Some(crate::H264Preset::Slow),
             animation: true,
-            ..Default::default()
         };
         let args = video_encode_args(&settings).join(" ");
         assert!(args.contains("-preset slow"), "{args}");

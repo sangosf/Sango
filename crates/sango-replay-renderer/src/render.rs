@@ -8,7 +8,7 @@ use sango_match::screens::Arrangement;
 use crate::audio::{audio_converter, audio_track_count, AudioConverter};
 use crate::compose::readback_scale;
 use crate::cut::OkSeen;
-use crate::encoder::{encoder_settings, AUDIO_CHANNELS, LOSSY_SAMPLE_RATE};
+use crate::encoder::{encoder_settings, sharp_scale, AUDIO_CHANNELS, LOSSY_SAMPLE_RATE};
 use crate::pump::Phase;
 use crate::speedup::Fast;
 use crate::{Canceller, Canvas, Chapter, Clip, Cut, Error, ExportAudio, Overlay, Request, Result, SeatPlacement};
@@ -220,6 +220,7 @@ impl<W: Writer> Render<W> {
         let (compose_scale, encoder_scale) = compose_scale(scale, internal);
         let side_size = (native_side.0 * compose_scale, native_side.1 * compose_scale);
         let (width, height, encoder_scale) = frame_size(side_size, twosided, canvas.as_ref(), encoder_scale);
+        let encoder_scale = sharp_scale(encoder_scale, encoding, width, height);
 
         // A raw render copies the emulator's PCM into Matroska and
         // describes its hardware clock exactly. Encoded AAC stays at

@@ -205,7 +205,7 @@ fn main() {
                 quality: Quality::Small,
                 speed: Speed::Faster,
                 color: ColorMode::Editing,
-                full_color: false,
+                sharp_colors: true,
             },
             renderer: sango_match::DisplayRenderer {
                 kind: sango_match::DisplayRendererKind::OpenGl,
