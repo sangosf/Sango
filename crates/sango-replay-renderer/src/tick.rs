@@ -1,7 +1,7 @@
 //! One re-simulated tick: whether it is written, its sound drained and
 //! its frame composed, and the chapters it opens and closes.
 
-use crate::audio::drain_seat_audio;
+use crate::audio::{drain_seat_audio, muted_until};
 use crate::compose::{draw_on_canvas, place_in_column, read_seat_frame};
 use crate::render::seat_order;
 use crate::{Chapter, Error, Placement, Render, Result, Writer};
@@ -10,14 +10,17 @@ impl<W: Writer> Render<W> {
     /// One re-simulated tick: gate it, blit and drain what it produced,
     /// and pass the encoders' output on to the sink.
     pub(super) fn write_tick(&mut self, tick: u32, cur_round: usize) -> Result<()> {
-        let should_write = tick >= self.clip_start && self.rounds_mask.get(cur_round).copied().unwrap_or(false);
+        let should_write = self.in_render(tick, cur_round);
         self.follow_chapter(should_write, cur_round);
         let (should_write, fade_in) = self.gate_cut(tick, should_write);
-        self.begin_written_span(should_write);
+        // A span opening mid-sound fades in, as after a cut.
+        let fade_in = self.begin_written_span(should_write, cur_round) || fade_in;
 
-        // The tick before a cut ends any sped-up stretch, so its faded
-        // sound is written as it is rather than held back in one.
-        let fade_out = should_write && self.cut_at(tick.saturating_add(1));
+        // The tick before a cut (or before the render leaves off) ends
+        // any sped-up stretch, so its faded sound is written as it is
+        // rather than held back in one.
+        let next = tick.saturating_add(1);
+        let fade_out = should_write && (self.cut_at(next) || !self.in_render(next, self.round_at(next)));
         self.faded_out = fade_out;
         let (fast, write_frame) = self.speed_up(tick, should_write, fade_out);
 
@@ -71,6 +74,12 @@ impl<W: Writer> Render<W> {
             }
         }
         if should_write {
+            if tick < self.muted_until {
+                // Silence of the same length, so the sound stays in step.
+                for pending in &mut self.pending {
+                    pending.fill(0);
+                }
+            }
             self.write_tick_audio(fade_in, fade_out, fast, write_frame)?;
         }
         if fast && write_frame {
@@ -96,18 +105,34 @@ impl<W: Writer> Render<W> {
         }
     }
 
+    /// Whether `tick`, in round `round`, is in the clip and a round the
+    /// render was asked for (a cut can still leave it out).
+    fn in_render(&self, tick: u32, round: usize) -> bool {
+        (self.clip_start..=self.clip_end).contains(&tick) && self.rounds_mask.get(round).copied().unwrap_or(false)
+    }
+
+    /// The round `tick` falls in, as the recording's marks count them.
+    pub(super) fn round_at(&self, tick: u32) -> usize {
+        self.round_marks.partition_point(|&m| m <= tick)
+    }
+
     /// Where a written span begins, each seat's conversion and waiting
-    /// sound start over.
-    fn begin_written_span(&mut self, should_write: bool) {
-        if should_write && !self.prev_should_write {
+    /// sound start over, and a round it opens on starts without the
+    /// round before's sound. Whether one begins here.
+    fn begin_written_span(&mut self, should_write: bool, cur_round: usize) -> bool {
+        let begins = should_write && !self.prev_should_write;
+        if begins {
             for converter in &mut self.audio_converters {
                 converter.reset();
             }
             for pending in &mut self.pending {
                 pending.clear();
             }
+            let round_start = cur_round.checked_sub(1).and_then(|i| self.round_marks.get(i)).copied();
+            self.muted_until = muted_until(round_start);
         }
         self.prev_should_write = should_write;
+        begins
     }
 
     /// A sped-up stretch (an open custom screen): every other frame, and

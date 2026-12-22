@@ -263,6 +263,18 @@ fn keyframes_are_two_seconds_apart() {
     assert_eq!(raw.video.keyframe_interval, RAW_KEYFRAME_INTERVAL);
 }
 
+/// A video opening on a later round leaves out what is still playing of
+/// the round before; the recording's first round and a clip from the
+/// middle of one have their sound from the start.
+#[test]
+fn a_later_round_opens_without_the_one_befores_sound() {
+    use crate::audio::{muted_until, OLD_ROUND_SOUND};
+    assert_eq!(muted_until(None), 0);
+    assert_eq!(muted_until(Some(23_043)), 23_043 + OLD_ROUND_SOUND);
+    // A clip that starts 100 ticks into the round.
+    assert!(23_143 >= muted_until(Some(23_043)));
+}
+
 /// The default encoding is what every render used before there was
 /// a choice — CRF 18 at x264's default preset — tuned for animation
 /// and tagged share-safe; lossless stays RGB with no colour tags.

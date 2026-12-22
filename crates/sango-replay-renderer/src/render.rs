@@ -111,6 +111,9 @@ pub struct Render<W: Writer> {
     pub(super) samples: Vec<i16>,
     pub(super) audio_converters: [Box<dyn AudioConverter>; 2],
     pub(super) prev_should_write: bool,
+    /// The tick from which a span opened on a round's start has its
+    /// sound (see [`OLD_ROUND_SOUND`](crate::audio::OLD_ROUND_SOUND)).
+    pub(super) muted_until: u32,
 
     /// Chapter bookkeeping, in output frames: the open chapter's
     /// (round, first written frame), closed when the written round
@@ -286,6 +289,7 @@ impl<W: Writer> Render<W> {
             samples: Vec::new(),
             audio_converters: std::array::from_fn(|_| audio_converter(raw_output)),
             prev_should_write: false,
+            muted_until: 0,
             frames_written: 0,
             chapters: vec![],
             open_chapter: None,

@@ -172,6 +172,19 @@ pub(super) fn drain_seat_audio(
     }
 }
 
+/// How long the round before may still be heard into a new one, in
+/// ticks. Star Force 3 stops its music 3 ticks after the round starts
+/// (a white screen) and says nothing for about 30 more; a video that
+/// opens on the round would start with those 3 ticks, a loud pop.
+pub(super) const OLD_ROUND_SOUND: u32 = 12;
+
+/// The tick from which a span opened in a round has its sound: past
+/// what is left of the round before, when `round_start` says there was
+/// one (`None` in a recording's first, which opens with its own sound).
+pub(super) fn muted_until(round_start: Option<u32>) -> u32 {
+    round_start.map_or(0, |start| start.saturating_add(OLD_ROUND_SOUND))
+}
+
 /// Fade a tick's interleaved stereo sound in from silence (`up`) or out
 /// to it, along its whole length: a cut's edge without a click.
 pub(super) fn fade(samples: &mut [i16], up: bool) {

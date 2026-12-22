@@ -85,7 +85,7 @@ impl<W: Writer> Render<W> {
                 return Ok(false);
             }
             let tick = self.playback.cursor();
-            let cur_round = self.round_marks.partition_point(|&m| m <= tick);
+            let cur_round = self.round_at(tick);
             if tick > self.clip_end || self.last_selected.is_none_or(|last| cur_round > last) {
                 return Ok(false);
             }
