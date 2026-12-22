@@ -67,6 +67,7 @@ pub(super) fn encoder_settings(
             h264: encoder_facade::H264Tuning {
                 preset: Some(encoding.speed.preset()),
                 animation: true,
+                full_chroma: encoding.full_color,
             },
         },
         audio: encoder_facade::AudioSettings {

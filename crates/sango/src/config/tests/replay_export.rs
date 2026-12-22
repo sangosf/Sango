@@ -157,7 +157,8 @@ fn replay_export_encoding_is_kept_and_defaults_to_standard() {
         Encoding {
             quality: Quality::Standard,
             speed: Speed::Balanced,
-            color: ColorMode::ShareSafe
+            color: ColorMode::ShareSafe,
+            full_color: false,
         }
     );
     let config: Config =

@@ -92,7 +92,12 @@ fn every_key() -> serde_json::Value {
             "pip_made_in": [1920.0, 1000.0],
         },
         "replay_export_scale": 2,
-        "replay_export_encoding": { "quality": "Lossless", "speed": "SmallerFile", "color": "Editing" },
+        "replay_export_encoding": {
+            "quality": "Lossless",
+            "speed": "SmallerFile",
+            "color": "Editing",
+            "full_color": true,
+        },
         "replay_export_inputs": true,
         "replay_export_input_players": [false, true],
         "replay_export_custom_speedup": true,

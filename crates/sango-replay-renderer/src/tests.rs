@@ -294,11 +294,19 @@ fn encoding_choices_reach_the_encoder() {
     assert_eq!(standard.h264.preset, Some(encoder_facade::H264Preset::Medium));
     assert!(standard.h264.animation);
     assert_eq!(standard.color, Some(encoder_facade::ColorInfo::BT709_LIMITED));
+    assert!(!standard.h264.full_chroma);
+    let full = settings(Encoding {
+        full_color: true,
+        ..Encoding::default()
+    });
+    assert!(full.h264.full_chroma);
+    assert_eq!(full.color, standard.color);
 
     let editing = settings(Encoding {
         quality: Quality::High,
         speed: Speed::SmallerFile,
         color: ColorMode::Editing,
+        full_color: false,
     });
     assert_eq!(
         editing.codec,

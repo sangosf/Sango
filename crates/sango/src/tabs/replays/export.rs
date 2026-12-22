@@ -1151,7 +1151,21 @@ pub(super) fn encoding_rows<'a>(
         };
         col = col
             .push(form_row(t!(lang, "replays-export-color"), color))
-            .push(text(hint).size(TEXT_CAPTION).style(widgets::muted_text_style));
+            .push(text(hint).size(TEXT_CAPTION).style(widgets::muted_text_style))
+            .push(
+                iced::widget::checkbox(e.full_color)
+                    .label(t!(lang, "replays-export-full-color"))
+                    .on_toggle(move |on| {
+                        Message::Export(ExportMessage::SetEncoding(crate::replay_render::Encoding { full_color: on, ..e }))
+                    })
+                    .text_size(TEXT_CAPTION)
+                    .style(widgets::chunky_checkbox),
+            )
+            .push(
+                text(t!(lang, "replays-export-full-color-hint"))
+                    .size(TEXT_CAPTION)
+                    .style(widgets::muted_text_style),
+            );
     }
     col.into()
 }
@@ -1760,6 +1774,7 @@ mod tests {
             quality: Quality::High,
             speed: Speed::Faster,
             color: ColorMode::Editing,
+            full_color: true,
         };
         config.replay_export_encoding = picked;
         let mut state = ReplaysState::with_export_settings(&config);

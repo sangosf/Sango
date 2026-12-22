@@ -105,4 +105,11 @@ pub struct Encoding {
     pub quality: Quality,
     pub speed: Speed,
     pub color: ColorMode,
+    /// Every pixel's own colour (4:4:4). Off, a video keeps the colour
+    /// of each 2 x 2 pixels as one, as nearly every video does: a DS
+    /// pixel drawn an odd number of video pixels wide then has edges in
+    /// the middle of one, and shows a fringe of the wrong colour there.
+    /// Some phones, browsers and editors can't play it. Lossless and raw
+    /// renders keep every colour either way.
+    pub full_color: bool,
 }
