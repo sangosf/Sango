@@ -80,6 +80,20 @@ impl Resampler {
         (self.source.len() / NUM_CHANNELS).saturating_sub(self.cursor as usize)
     }
 
+    /// See [`AudioOut::set_speed`], [`AudioOut::can_stretch`] and
+    /// [`AudioOut::stretch`].
+    pub fn set_speed(&self, speed: f64) {
+        self.out.set_speed(speed);
+    }
+
+    pub fn can_stretch(&self) -> bool {
+        self.out.can_stretch()
+    }
+
+    pub fn stretch(&self) -> f64 {
+        self.out.stretch()
+    }
+
     /// The rate the console truly produces at, in Hz.
     pub fn sample_rate(&self) -> f64 {
         self.out.sample_rate()

@@ -143,6 +143,19 @@ fn main() {
     let rng_seed: [u8; 16] = *b"sango-sf3-test01";
     let rtc = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_790_000_000);
     let start = std::time::Instant::now();
+    // HEADLESS_SOUND=<file.raw>: peer 0's sound as a host plays it, with
+    // 3 ticks queued (so a rollback finds part of it heard), at the
+    // match speed HEADLESS_SPEED (0.97) for 5 s of every 10: s16 stereo.
+    let sound_path = std::env::var_os("HEADLESS_SOUND");
+    let slow: f64 = std::env::var("HEADLESS_SPEED").map_or(0.97, |s| s.parse().unwrap());
+    let (mut sound_in, mut sound_out) = match &sound_path {
+        Some(_) => {
+            let (into, out) = sango_match::audio::channel(1 << 16);
+            (Some(into), Some(out))
+        }
+        None => (None, None),
+    };
+    let mut sound: Vec<i16> = Vec::new();
     let mut matches: Vec<sango_match::Match> = (0..2)
         .map(|local_player| {
             let t = std::time::Instant::now();
@@ -164,7 +177,7 @@ fn main() {
                     },
                     local_player,
                     present_delay: 0,
-                    audio: None,
+                    audio: if local_player == 0 { sound_in.take() } else { None },
                     cancel: None,
                 })
                 .unwrap_or_else(|e| panic!("peer {local_player}: start failed: {e}"));
@@ -212,6 +225,16 @@ fn main() {
             m.advance(t).expect("advance");
         }
         advance_time += t0.elapsed();
+        if let Some(out) = &sound_out {
+            let speed = if tick % 600 >= 300 { slow } else { 1.0 };
+            out.set_speed(speed);
+        }
+        if let Some(out) = sound_out.as_mut().filter(|_| tick >= 3) {
+            let n = out.available().saturating_sub((out.sample_rate() * 0.05) as usize);
+            let at = sound.len();
+            sound.resize(at + n * 2, 0);
+            out.read(&mut sound[at..]);
+        }
         rollback_max = rollback_max.max(matches[0].last_rollback_depth().max(matches[1].last_rollback_depth()));
         if tick % 300 == 299 {
             println!(
@@ -256,6 +279,10 @@ fn main() {
         if ended_at.is_some_and(|e| tick >= e + 120) {
             break;
         }
+    }
+
+    if let Some(path) = &sound_path {
+        std::fs::write(path, sound.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
     }
 
     let records: Vec<Vec<(u32, Event)>> = matches

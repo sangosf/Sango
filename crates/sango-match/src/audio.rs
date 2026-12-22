@@ -55,9 +55,21 @@
 //! milliseconds ([`FADE_SECS`]) and the corrected sound fades in over it
 //! ([`Ring::fade`]). Only what is played changes: the emulator never sees
 //! this ring, so nothing about the simulation does.
+//!
+//! # Another speed at the same pitch
+//!
+//! A tick makes the same sound however long it lasts, so a match running
+//! a little slow makes too little of it for the time it has to fill, and
+//! playing it slower would lower the pitch. A console whose sound chip
+//! can do it ([`Side::stretch_start`](crate::Side::stretch_start)) makes
+//! each tick's sound as long as the tick instead: its notes simply last
+//! longer, as if the music were played slower. The host says how fast
+//! the game runs ([`AudioOut::set_speed`]), [`Pump`] has the ticks'
+//! sound made at that length, and what is queued carries how much longer
+//! it is than the console's own ([`AudioOut::stretch`]).
 
 use num_traits::ToPrimitive;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Interleaved stereo, everywhere audio crosses this seam.
@@ -76,6 +88,22 @@ const FADE_SECS: f64 = 0.004;
 /// The longest fade, in frames: [`FADE_SECS`] at 128 kHz. Its buffer is
 /// allocated once, with the ring.
 const FADE_MAX: usize = 512;
+
+/// The speeds a console's sound chip stretches the sound to: a match
+/// easing off or held back by a slow PC, and a live viewer catching up.
+/// Past them (a replay's own speed setting) the host's
+/// [`stretch`](crate::stretch) does it.
+pub const STRETCH_SPEEDS: std::ops::RangeInclusive<f64> = 0.55..=1.3;
+
+/// How far off native speed the stretching starts, and how close it
+/// counts as native again: the first is 9 cents of pitch, which is what
+/// the host's rate control may bend anyway.
+const STRETCH_FROM: f64 = 0.005;
+const STRETCH_UNTIL: f64 = 0.0025;
+
+/// Ticks whose stretch is remembered, for a rollback to make them again
+/// at the same length: more than one ever goes back.
+const FACTORS_KEPT: usize = 256;
 
 /// A ring of interleaved stereo frames with one producer and one
 /// consumer, holding what has been published and not yet played.
@@ -109,9 +137,19 @@ struct Ring {
     /// The last frame the listener took: what a seam fades from when the
     /// speculation had nothing queued past it.
     last: [i16; CHANNELS],
+    /// How many times its console's length what is queued is: from each
+    /// coordinate on, oldest first. The front one is what plays now.
+    stretches: std::collections::VecDeque<(u64, f64)>,
 }
 
 impl Ring {
+    /// Forget the stretches played past.
+    fn settle_stretches(&mut self) {
+        while self.stretches.get(1).is_some_and(|(at, _)| *at <= self.head) {
+            self.stretches.pop_front();
+        }
+    }
+
     /// Frames queued.
     fn queued(&self) -> usize {
         self.frames.len() / CHANNELS
@@ -131,6 +169,7 @@ impl Ring {
         }
         self.frames.drain(..frames * CHANNELS);
         self.head += frames as u64;
+        self.settle_stretches();
     }
 
     /// Frames a seam's fade lasts at the current rate.
@@ -208,15 +247,38 @@ pub fn channel(capacity: usize) -> (AudioIn, AudioOut) {
         fade: Vec::with_capacity(FADE_MAX * CHANNELS),
         fade_at: 0,
         last: [0; CHANNELS],
+        stretches: Default::default(),
     }));
     let sustain = Arc::new(Mutex::new(None));
+    let dial = Arc::new(Dial {
+        speed: AtomicU32::new(1.0f32.to_bits()),
+        stretches: AtomicBool::new(false),
+    });
     (
         AudioIn {
             ring: ring.clone(),
             sustain: sustain.clone(),
+            dial: dial.clone(),
         },
-        AudioOut { ring, sustain },
+        AudioOut { ring, sustain, dial },
     )
+}
+
+/// What the two ends tell each other about the speed.
+struct Dial {
+    /// The game's speed over native, as f32 bits, as the playing end
+    /// last had it; 0 where the pitch is to follow the speed.
+    speed: AtomicU32,
+    /// The console heard can stretch its own sound.
+    stretches: AtomicBool,
+}
+
+/// A console's sound chip kept playing at another speed than its game
+/// (see [`Side::stretch_start`](crate::Side::stretch_start)).
+pub trait Stretched: Send {
+    /// A copy, for a rollback to come back to.
+    fn boxed(&self) -> Box<dyn Stretched>;
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
 }
 
 /// A console's sound chip playing on by itself, as a real DS's does when
@@ -241,6 +303,7 @@ type SustainSlot = Arc<Mutex<Option<Box<dyn Sustain>>>>;
 pub struct AudioIn {
     ring: Arc<Mutex<Ring>>,
     sustain: SustainSlot,
+    dial: Arc<Dial>,
 }
 
 impl AudioIn {
@@ -260,6 +323,12 @@ impl AudioIn {
     /// Racing it from this end would drop audio out of the middle of
     /// what is about to play.
     pub fn push(&mut self, frames: &[i16]) -> usize {
+        self.push_stretched(frames, 1.0)
+    }
+
+    /// [`push`](Self::push) sound made `stretch` times as long as the
+    /// console's own.
+    pub fn push_stretched(&mut self, frames: &[i16], stretch: f64) -> usize {
         let mut ring = self.ring.lock().unwrap();
         // Never underflows: this is the only thing that grows the queue,
         // and it is what holds it to the capacity reserved up front — so
@@ -268,7 +337,22 @@ impl AudioIn {
         let from = ring.published();
         ring.frames.extend_from_slice(&frames[..n * CHANNELS]);
         ring.blend(from);
+        if n > 0 && ring.stretches.back().map_or(1.0, |(_, s)| *s) != stretch {
+            ring.stretches.push_back((from, stretch));
+            ring.settle_stretches();
+        }
         n
+    }
+
+    /// The game's speed over native, as the playing end has it
+    /// ([`AudioOut::set_speed`]).
+    pub fn speed(&self) -> f64 {
+        f32::from_bits(self.dial.speed.load(Ordering::Relaxed)) as f64
+    }
+
+    /// Say whether the console heard can stretch its own sound.
+    pub fn set_can_stretch(&mut self, can: bool) {
+        self.dial.stretches.store(can, Ordering::Relaxed);
     }
 
     /// Frames ever published — the coordinate a snapshot marks so a
@@ -302,6 +386,9 @@ impl AudioIn {
         let kept = ring.head.max(mark);
         let keeping = (kept - ring.head) as usize * CHANNELS;
         ring.frames.truncate(keeping);
+        while ring.stretches.len() > 1 && ring.stretches.back().is_some_and(|(at, _)| *at >= kept) {
+            ring.stretches.pop_back();
+        }
         kept - mark
     }
 
@@ -332,9 +419,30 @@ impl AudioIn {
 pub struct AudioOut {
     ring: Arc<Mutex<Ring>>,
     sustain: SustainSlot,
+    dial: Arc<Dial>,
 }
 
 impl AudioOut {
+    /// Say how fast the game runs, over native: the ticks to come are
+    /// made as long as they last, where the console can
+    /// ([`can_stretch`](Self::can_stretch)) and the speed is one of
+    /// [`STRETCH_SPEEDS`]. 0: make them as the console does, for a pitch
+    /// that follows the speed.
+    pub fn set_speed(&self, speed: f64) {
+        self.dial.speed.store((speed as f32).to_bits(), Ordering::Relaxed);
+    }
+
+    /// Whether the console heard can stretch its own sound.
+    pub fn can_stretch(&self) -> bool {
+        self.dial.stretches.load(Ordering::Relaxed)
+    }
+
+    /// How many times as long as the console's own sound the oldest
+    /// queued was made: 1, or 1 over the speed it was made for.
+    pub fn stretch(&self) -> f64 {
+        self.ring.lock().unwrap().stretches.front().map_or(1.0, |(_, s)| *s)
+    }
+
     /// The sound chip as it stood at the end of the newest sound
     /// published, if the console offers one: to play where the sound
     /// runs out. Taken: the next tick offers a fresh one.
@@ -421,9 +529,59 @@ pub(crate) struct Pump {
     /// Landing buffer for the drain. Reused because this runs every
     /// tick.
     scratch: Vec<i16>,
+    /// The tick's sound: the console's own, and as the stretched chip
+    /// makes it.
+    plain: Vec<i16>,
+    made: Vec<i16>,
+    /// The sound chip playing at the game's speed, while that is off
+    /// native.
+    chip: Option<Chip>,
+    /// How each tick's sound is made, from tick `first` on: a rollback's
+    /// re-run makes the same lengths again, so the correction meets what
+    /// was heard where it left off.
+    plans: std::collections::VecDeque<Plan>,
+    first: u64,
+    /// Ticks taken: the next one's plan is this far in.
+    ticks: u64,
+    /// Counts the times everything was dropped: a chip marked before one
+    /// is not to be gone back to.
+    dropped: u64,
     /// The sound chip captured after a tick, before it is offered; and
     /// the one offered before, back for the next capture to reuse.
     spare: Option<Box<dyn Sustain>>,
+}
+
+/// How a tick's sound is made.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Plan {
+    /// This many times as long as the console's own.
+    Stretch(f64),
+    /// As the console makes it, for any chip stretching it to give way.
+    Plain,
+}
+
+struct Chip {
+    chip: Box<dyn Stretched>,
+    /// Gives way to the console's own sound over the next tick, whose
+    /// first this many frames are from before it.
+    leaving: Option<usize>,
+}
+
+impl Chip {
+    fn copy(&self) -> Chip {
+        Chip {
+            chip: self.chip.boxed(),
+            leaving: self.leaving,
+        }
+    }
+}
+
+/// Where the sound stood when a snapshot was taken ([`Pump::mark`]).
+pub(crate) struct Mark {
+    produced: u64,
+    ticks: u64,
+    dropped: u64,
+    chip: Option<Chip>,
 }
 
 impl Pump {
@@ -435,6 +593,13 @@ impl Pump {
             playing,
             debt: 0,
             scratch: Vec::new(),
+            plain: Vec::new(),
+            made: Vec::new(),
+            chip: None,
+            plans: Default::default(),
+            first: 0,
+            ticks: 0,
+            dropped: 0,
             spare: None,
         }
     }
@@ -444,21 +609,40 @@ impl Pump {
         Pump::new(into, std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)))
     }
 
-    /// Frames ever published — what a snapshot marks.
-    pub(crate) fn produced(&self) -> u64 {
-        self.into.produced()
+    /// Where the sound stands, for a snapshot to keep.
+    pub(crate) fn mark(&self) -> Mark {
+        Mark {
+            produced: self.into.produced(),
+            ticks: self.ticks,
+            dropped: self.dropped,
+            chip: self.chip.as_ref().map(Chip::copy),
+        }
     }
 
     /// Take back everything published since `mark`, keeping whatever
     /// could not be taken back as debt against the regeneration.
-    pub(crate) fn revoke_to(&mut self, mark: u64) {
-        self.debt += self.into.revoke_to(mark);
+    pub(crate) fn revoke_to(&mut self, mark: &Mark) {
+        self.debt += self.into.revoke_to(mark.produced);
+        if mark.dropped == self.dropped && mark.ticks >= self.first {
+            self.ticks = mark.ticks;
+            self.chip = mark.chip.as_ref().map(Chip::copy);
+        } else {
+            self.forget_stretch();
+        }
+    }
+
+    fn forget_stretch(&mut self) {
+        self.dropped += 1;
+        self.chip = None;
+        self.plans.clear();
+        self.first = self.ticks;
     }
 
     /// Drop everything queued (a seek chase's burst).
     pub(crate) fn clear(&mut self) {
         self.into.clear();
         self.debt = 0;
+        self.forget_stretch();
     }
 
     /// Empty a linked pair's consoles: the seat being listened to into
@@ -503,11 +687,9 @@ impl Pump {
     /// Empty one console, publishing what comes out.
     fn take(&mut self, side: &mut dyn crate::Side) {
         self.into.set_sample_rate(side.audio_sample_rate().to_f64().unwrap());
-        // The chip as it stands now is how the sound about to be
-        // published ends.
-        if side.capture_sustain(&mut self.spare) {
-            self.into.offer_sustain(&mut self.spare);
-        }
+        self.into.set_can_stretch(side.can_stretch());
+
+        self.plain.clear();
         loop {
             self.scratch.resize(DRAIN_CHUNK * CHANNELS, 0);
             // A drain fills as far as it goes and answers with the
@@ -515,17 +697,114 @@ impl Pump {
             // chunk of it and anything over stays for the next pass.
             let total = side.drain_audio(&mut self.scratch);
             let got = total.min(DRAIN_CHUNK);
-            if got == 0 {
-                return;
-            }
-            // The debt comes off the oldest end of the fresh span, so
-            // what is published picks up exactly where the listener left
-            // off.
-            let paid = self.debt.min(got as u64) as usize;
-            self.debt -= paid as u64;
-            self.into.push(&self.scratch[paid * CHANNELS..got * CHANNELS]);
+            self.plain.extend_from_slice(&self.scratch[..got * CHANNELS]);
             if total <= DRAIN_CHUNK {
-                return;
+                break;
+            }
+        }
+
+        let factor = match self.plan(self.ticks) {
+            Some(Plan::Stretch(factor)) => factor,
+            _ => 1.0,
+        };
+        self.ticks += 1;
+        let stretched = self.stretch(side, factor);
+
+        // The chip as it stands now is how the sound about to be
+        // published ends.
+        let offered = match self.chip.as_mut() {
+            Some(chip) => side.capture_stretched_sustain(&mut *chip.chip, &mut self.spare),
+            None => side.capture_sustain(&mut self.spare),
+        };
+        if offered {
+            self.into.offer_sustain(&mut self.spare);
+        }
+
+        let (sound, factor) = if stretched {
+            (&self.made, factor)
+        } else {
+            (&self.plain, 1.0)
+        };
+        // The debt comes off the oldest end of the fresh span, so what
+        // is published picks up exactly where the listener left off.
+        let paid = self.debt.min((sound.len() / CHANNELS) as u64) as usize;
+        self.debt -= paid as u64;
+        self.into.push_stretched(&sound[paid * CHANNELS..], factor);
+
+        self.plan_next(side);
+    }
+
+    fn plan(&self, tick: u64) -> Option<Plan> {
+        self.plans.get(tick.checked_sub(self.first)? as usize).copied()
+    }
+
+    /// Make the tick's sound `factor` times as long into `made`. False
+    /// while the console's own is what plays.
+    fn stretch(&mut self, side: &mut dyn crate::Side, factor: f64) -> bool {
+        let Some(chip) = self.chip.as_mut() else { return false };
+        self.made.clear();
+        if !side.stretch_advance(&mut *chip.chip, factor, &mut self.made) {
+            self.chip = None;
+            return false;
+        }
+        if let Some(before) = chip.leaving {
+            // The console's own sound fades in where this tick starts in
+            // it, and goes on from there.
+            let own = &self.plain[(before * CHANNELS).min(self.plain.len())..];
+            let rate = side.audio_sample_rate().to_f64().unwrap();
+            let len = ((rate * FADE_SECS) as usize).min(own.len() / CHANNELS).min(self.made.len() / CHANNELS);
+            self.made.truncate(len * CHANNELS);
+            for (i, (made, own)) in self.made.iter_mut().zip(own).enumerate() {
+                let w = (i / CHANNELS + 1) as f32 / (len + 1) as f32;
+                *made = (*made as f32 + (*own as f32 - *made as f32) * w).round() as i16;
+            }
+            self.made.extend_from_slice(&own[len * CHANNELS..]);
+            self.chip = None;
+        }
+        true
+    }
+
+    /// Settle how the next tick's sound is made, and have the chip
+    /// stretching it take over or give way here, between the ticks.
+    fn plan_next(&mut self, side: &mut dyn crate::Side) {
+        let plan = match self.plan(self.ticks) {
+            // Being made again after a rollback: as it was.
+            Some(plan) => plan,
+            None => {
+                let speed = self.into.speed();
+                let off = (speed - 1.0).abs();
+                let plan = if !STRETCH_SPEEDS.contains(&speed) {
+                    Plan::Plain
+                } else if off < if self.chip.is_some() { STRETCH_UNTIL } else { STRETCH_FROM } {
+                    Plan::Stretch(1.0)
+                } else {
+                    Plan::Stretch(1.0 / speed)
+                };
+                if self.plans.is_empty() {
+                    self.first = self.ticks;
+                }
+                self.plans.push_back(plan);
+                if self.plans.len() > FACTORS_KEPT {
+                    self.plans.pop_front();
+                    self.first += 1;
+                }
+                plan
+            }
+        };
+        match self.chip.as_mut() {
+            Some(chip) => {
+                // At native speed every note that starts, starts where
+                // the console's own does: once they all have, its sound
+                // takes over with nothing to hear.
+                let leave = plan == Plan::Plain || (plan == Plan::Stretch(1.0) && side.stretch_in_step(&mut *chip.chip));
+                if leave {
+                    chip.leaving = Some(side.stretch_console_behind(&mut *chip.chip));
+                }
+            }
+            None => {
+                if !matches!(plan, Plan::Plain) && plan != Plan::Stretch(1.0) {
+                    self.chip = side.stretch_start().map(|chip| Chip { chip, leaving: None });
+                }
             }
         }
     }
@@ -644,6 +923,129 @@ mod tests {
         }
     }
 
+    /// A console whose sound counts up a frame at a time, and a chip
+    /// that stretches it by saying each frame as many times over.
+    #[derive(Default)]
+    struct Counter {
+        at: i16,
+        queued: Vec<i16>,
+        ticked: usize,
+    }
+
+    #[derive(Clone)]
+    struct Repeats {
+        at: i16,
+    }
+
+    impl Stretched for Repeats {
+        fn boxed(&self) -> Box<dyn Stretched> {
+            Box::new(self.clone())
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    impl Counter {
+        fn tick(&mut self) {
+            self.queued.extend(ramp(self.at, 10));
+            self.at += 10;
+            self.ticked = 10;
+        }
+    }
+
+    impl crate::Side for Counter {
+        fn frame(&mut self) -> Option<Vec<u8>> {
+            None
+        }
+
+        fn audio_sample_rate(&mut self) -> num_rational::Ratio<u32> {
+            num_rational::Ratio::from_integer(1000)
+        }
+
+        fn drain_audio(&mut self, out: &mut [i16]) -> usize {
+            out[..self.queued.len()].copy_from_slice(&self.queued);
+            self.queued.drain(..).count() / CHANNELS
+        }
+
+        fn can_stretch(&self) -> bool {
+            true
+        }
+
+        fn stretch_start(&mut self) -> Option<Box<dyn Stretched>> {
+            Some(Box::new(Repeats { at: self.at }))
+        }
+
+        fn stretch_advance(&mut self, chip: &mut dyn Stretched, factor: f64, out: &mut Vec<i16>) -> bool {
+            let chip = chip.as_any_mut().downcast_mut::<Repeats>().unwrap();
+            let n = (self.ticked as f64 * factor).round() as usize;
+            out.extend((0..n).flat_map(|i| [chip.at + (i as f64 / factor) as i16; CHANNELS]));
+            chip.at += self.ticked as i16;
+            true
+        }
+
+        fn stretch_in_step(&mut self, chip: &mut dyn Stretched) -> bool {
+            chip.as_any_mut().downcast_mut::<Repeats>().unwrap().at == self.at
+        }
+    }
+
+    /// Off native speed the ticks' sound comes as long as the ticks; a
+    /// rollback makes the same sound of them again, whatever the speed
+    /// is by then; and back at native the console's own takes over.
+    #[test]
+    fn the_pump_stretches_the_ticks_and_makes_them_again_the_same() {
+        let (into, mut out) = channel(1 << 12);
+        let mut pump = Pump::lone(into);
+        let mut console = Counter::default();
+        let read = |out: &mut AudioOut| {
+            let mut buf = vec![0i16; out.available() * CHANNELS];
+            out.read(&mut buf);
+            buf
+        };
+
+        out.set_speed(0.75);
+        console.tick();
+        pump.take(&mut console);
+        assert_eq!(read(&mut out), ramp(0, 10));
+        assert_eq!(out.stretch(), 1.0);
+
+        // The next tick lasts 13 frames.
+        console.tick();
+        pump.take(&mut console);
+        assert_eq!(out.available(), 13);
+        read(&mut out);
+
+        let (mark, at) = (pump.mark(), console.at);
+        for _ in 0..2 {
+            console.tick();
+            pump.take(&mut console);
+        }
+        assert_eq!(out.stretch(), 1.0 / 0.75);
+        let mut first = vec![0i16; 20 * CHANNELS];
+        assert_eq!(out.read(&mut first), 20);
+        out.set_speed(1.0);
+        pump.revoke_to(&mark);
+        console.at = at;
+        for _ in 0..2 {
+            console.tick();
+            pump.take(&mut console);
+        }
+        first.extend(read(&mut out));
+        let whole: Vec<i16> = (0..2).flat_map(|t| (0..13).flat_map(move |i| [20 + t * 10 + (i as f64 * 0.75) as i16; CHANNELS])).collect();
+        assert_eq!(first, whole);
+
+        // One more as planned, one to hand over in, then the console's.
+        for _ in 0..3 {
+            console.tick();
+            pump.take(&mut console);
+        }
+        assert!(pump.chip.is_none());
+        let rest = read(&mut out);
+        assert_eq!(rest[rest.len() - 20 * CHANNELS..], ramp(50, 20)[..]);
+        assert_eq!(out.stretch(), 1.0);
+    }
+
     /// A console with more queued than one drain call can carry still
     /// comes out whole — the pump loops until the console says it is
     /// empty.
@@ -673,7 +1075,7 @@ mod tests {
         };
         pump.take(&mut console);
 
-        let mark = pump.produced();
+        let mark = pump.mark();
         console.queued = ramp(100, 10);
         pump.take(&mut console);
         let mut buf = [0i16; 16 * CHANNELS];
@@ -681,7 +1083,7 @@ mod tests {
 
         // Six of the speculated frames played, so six of the corrected
         // ten are owed and only the last four should reach the listener.
-        pump.revoke_to(mark);
+        pump.revoke_to(&mark);
         console.queued = ramp(200, 10);
         pump.take(&mut console);
         assert_eq!(out.available(), 4);

@@ -72,6 +72,129 @@ use sango_match::Side as _;
 #[path = "common/addrs.rs"]
 mod addrs;
 
+/// REPLAY_STRETCH_WAV: the sound played so far, and the ticks it is of.
+struct StretchPlayed {
+    out: sango_match::AudioOut,
+    frames: Vec<i16>,
+    ticks: String,
+}
+
+/// REPLAY_STRETCH: at native speed a stretching chip makes the console's
+/// own sound, sample for sample; and once a slowdown ends, how long until
+/// every note is back in step with the console's.
+#[derive(Default)]
+struct StretchCheck {
+    exact: Option<Box<dyn sango_match::audio::Stretched>>,
+    /// The console's sound and the chip's not yet held against each
+    /// other: the console hands its over in blocks.
+    own: std::collections::VecDeque<i16>,
+    chip: std::collections::VecDeque<i16>,
+    made: Vec<i16>,
+    ticks: u64,
+    refused: u64,
+    same: u64,
+    differ: u64,
+    out_of_step: u64,
+    slow: Option<(Box<dyn sango_match::audio::Stretched>, u64)>,
+    slow_ns: u128,
+    slow_ticks: u64,
+    back: Vec<u64>,
+    lengths: (u64, u64),
+}
+
+impl StretchCheck {
+    fn tick(&mut self, side: &mut dyn sango_match::Side, own: &[i16]) {
+        self.ticks += 1;
+        // Both chips take the console's writes, so only one runs a tick.
+        if self.ticks % 6000 < 3000 {
+            self.slow = None;
+            if self.exact.is_none() {
+                self.exact = side.stretch_start();
+                self.refused += self.exact.is_none() as u64;
+                self.own.clear();
+                self.chip.clear();
+                return;
+            }
+            self.own.extend(own);
+            self.made.clear();
+            let chip = self.exact.as_mut().unwrap();
+            if !side.stretch_advance(&mut **chip, 1.0, &mut self.made) {
+                self.refused += 1;
+                self.exact = None;
+                return;
+            }
+            self.out_of_step += !side.stretch_in_step(&mut **chip) as u64;
+            self.chip.extend(&self.made);
+            while !self.own.is_empty() && !self.chip.is_empty() {
+                if self.own.pop_front() == self.chip.pop_front() {
+                    self.same += 1;
+                } else {
+                    self.differ += 1;
+                }
+            }
+        } else {
+            self.exact = None;
+            if self.slow.is_none() {
+                self.slow = side.stretch_start().map(|c| (c, 0));
+                return;
+            }
+            let (chip, age) = self.slow.as_mut().unwrap();
+            *age += 1;
+            let factor = if *age < 300 { 1.0 / 0.97 } else { 1.0 };
+            self.made.clear();
+            let t0 = std::time::Instant::now();
+            let made = side.stretch_advance(&mut **chip, factor, &mut self.made);
+            self.slow_ns += t0.elapsed().as_nanos();
+            self.slow_ticks += 1;
+            if *age < 300 {
+                self.lengths.0 += own.len() as u64 / 2;
+                self.lengths.1 += self.made.len() as u64 / 2;
+            }
+            if !made {
+                self.refused += 1;
+                self.slow = None;
+            } else if *age >= 300 && side.stretch_in_step(&mut **chip) {
+                self.back.push(*age - 300);
+                self.slow = None;
+            }
+        }
+    }
+
+    fn report(&self) {
+        println!(
+            "stretch: at native speed {} samples the same, {} not, out of step on {} ticks; refused {} times",
+            self.same, self.differ, self.out_of_step, self.refused
+        );
+        println!(
+            "stretch: at 0.97 {:.4} times as long; {:.1} us a tick; back in step after {:?} ticks",
+            self.lengths.1 as f64 / self.lengths.0.max(1) as f64,
+            self.slow_ns as f64 / self.slow_ticks.max(1) as f64 / 1000.0,
+            self.back
+        );
+    }
+}
+
+fn write_wav(path: &std::path::Path, rate: u32, frames: &[i16]) {
+    let data = (frames.len() * 2) as u32;
+    let mut b = Vec::new();
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&rate.to_le_bytes());
+    b.extend_from_slice(&(rate * 4).to_le_bytes());
+    b.extend_from_slice(&4u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data.to_le_bytes());
+    for v in frames {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    std::fs::write(path, b).unwrap();
+}
+
 // ------------------------------------------------------- --music events
 
 /// The pair's tick while a step runs (set before each step).
@@ -852,6 +975,17 @@ fn play(args: &[String]) {
     // REPLAY_SUSTAIN_WAV=<dir>: also writes the match's sound with a gap
     // every 2 s (30, 60, 120, 250, 500 ms) filled by the chip playing on,
     // and the same without gaps.
+    // REPLAY_STRETCH=1: a second sound chip follows console 0's
+    // (`Side::stretch_start`): see `StretchCheck`.
+    // REPLAY_STRETCH_WAV=<dir>: writes the match's sound as a match whose
+    // speed keeps changing a little plays it, and each tick's speed.
+    let mut stretch_check = std::env::var_os("REPLAY_STRETCH").map(|_| StretchCheck::default());
+    let mut stretch_wav = std::env::var_os("REPLAY_STRETCH_WAV").map(|dir| {
+        let (into, out) = sango_match::audio::channel(1 << 16);
+        pb.play_audio(Default::default(), into);
+        let played = StretchPlayed { out, frames: Vec::new(), ticks: String::new() };
+        (played, std::path::PathBuf::from(dir))
+    });
     let sustain_check = std::env::var_os("REPLAY_SUSTAIN").is_some() || std::env::var_os("REPLAY_SUSTAIN_WAV").is_some();
     let sustain_wav = std::env::var_os("REPLAY_SUSTAIN_WAV").map(std::path::PathBuf::from);
     let mut kit: Option<Box<dyn sango_match::audio::Sustain>> = None;
@@ -1018,6 +1152,32 @@ fn play(args: &[String]) {
                 energy.1 = [0.0; 2];
                 energy.2 = [0; 2];
             }
+        } else if let Some(check) = stretch_check.as_mut() {
+            if !pb.step() {
+                break;
+            }
+            let own = drain0(&mut pb, &mut abuf);
+            check.tick(&mut *pb.side(0), &own);
+        } else if let Some((played, dir)) = stretch_wav.as_mut() {
+            // The match's speed over its time, each held 10 s: native,
+            // then a little slow, and so on.
+            let speeds = [1.0, 0.97, 1.0, 0.985, 1.0, 0.94, 1.0, 0.8, 1.0, 1.05];
+            let speed = speeds[(tick / 600) as usize % speeds.len()];
+            played.out.set_speed(speed);
+            if !pb.step() {
+                break;
+            }
+            let at = played.frames.len();
+            let n = played.out.available();
+            let stretch = played.out.stretch();
+            played.frames.resize(at + n * 2, 0);
+            played.out.read(&mut played.frames[at..]);
+            played.ticks.push_str(&format!("{tick},{speed},{n},{stretch}\n"));
+            if tick + 1 == total {
+                std::fs::create_dir_all(&dir).unwrap();
+                write_wav(&dir.join("stretched.wav"), played.out.sample_rate().round() as u32, &played.frames);
+                std::fs::write(dir.join("ticks.csv"), &played.ticks).unwrap();
+            }
         } else if sustain_check {
             let t0 = std::time::Instant::now();
             let have = pb.side(0).capture_sustain(&mut kit);
@@ -1094,6 +1254,9 @@ fn play(args: &[String]) {
             "recycle: {recycled_same} recycled captures equal a fresh export, {recycled_differ} differ ({recycled_masked_same} of them only in what the hashes mask)"
         );
     }
+    if let Some(check) = &stretch_check {
+        check.report();
+    }
     if sustain_check {
         println!(
             "sustain: {sus_ticks} ticks, {sus_exact} played on exactly as the console did, {:.1} ms matched on average; capture {:.1} us mean, {:.1} us max",
@@ -1104,30 +1267,8 @@ fn play(args: &[String]) {
         if let Some(dir) = &sustain_wav {
             std::fs::create_dir_all(dir).unwrap();
             let rate = kit.as_ref().map(|k| k.rate()).unwrap_or(32728.5) as u32;
-            let write = |name: &str, frames: &[i16]| {
-                let data = (frames.len() * 2) as u32;
-                let mut b = Vec::new();
-                b.extend_from_slice(b"RIFF");
-                b.extend_from_slice(&(36 + data).to_le_bytes());
-                b.extend_from_slice(b"WAVEfmt ");
-                for v in [16u32] {
-                    b.extend_from_slice(&v.to_le_bytes());
-                }
-                b.extend_from_slice(&1u16.to_le_bytes());
-                b.extend_from_slice(&2u16.to_le_bytes());
-                b.extend_from_slice(&rate.to_le_bytes());
-                b.extend_from_slice(&(rate * 4).to_le_bytes());
-                b.extend_from_slice(&4u16.to_le_bytes());
-                b.extend_from_slice(&16u16.to_le_bytes());
-                b.extend_from_slice(b"data");
-                b.extend_from_slice(&data.to_le_bytes());
-                for v in frames {
-                    b.extend_from_slice(&v.to_le_bytes());
-                }
-                std::fs::write(dir.join(name), b).unwrap();
-            };
-            write("plain.wav", &wav_plain);
-            write("extend_notes.wav", &wav_gaps);
+            write_wav(&dir.join("plain.wav"), rate, &wav_plain);
+            write_wav(&dir.join("extend_notes.wav"), rate, &wav_gaps);
         }
     }
     if split_check {

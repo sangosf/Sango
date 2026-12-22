@@ -393,6 +393,51 @@ pub trait Side {
     fn capture_sustain(&mut self, _into: &mut Option<Box<dyn crate::audio::Sustain>>) -> bool {
         false
     }
+
+    /// The console's sound can be made at another speed than its game's
+    /// with every note at its own pitch ([`stretch_start`](Self::stretch_start)).
+    fn can_stretch(&self) -> bool {
+        false
+    }
+
+    /// A second sound chip, going on from where the console's sound is
+    /// now. After each tick, [`stretch_advance`](Self::stretch_advance)
+    /// has it play what the game played, at another speed: the notes
+    /// last longer or shorter, and nothing is cut or repeated. `None`
+    /// where it can't be done (now, or on this console).
+    fn stretch_start(&mut self) -> Option<Box<dyn crate::audio::Stretched>> {
+        None
+    }
+
+    /// The sound of what the console ran since `chip` was started or
+    /// last advanced, `factor` times as long, onto the end of `out`.
+    /// False, with nothing added, if it can't be made: `chip` is no use
+    /// any more.
+    fn stretch_advance(&mut self, _chip: &mut dyn crate::audio::Stretched, _factor: f64, _out: &mut Vec<i16>) -> bool {
+        false
+    }
+
+    /// Every note `chip` plays stands exactly where the console's own
+    /// does.
+    fn stretch_in_step(&mut self, _chip: &mut dyn crate::audio::Stretched) -> bool {
+        false
+    }
+
+    /// Frames of the console's own sound, up to the end of the last
+    /// tick, that [`drain_audio`](Self::drain_audio) has yet to give.
+    fn stretch_console_behind(&mut self, _chip: &mut dyn crate::audio::Stretched) -> usize {
+        0
+    }
+
+    /// [`capture_sustain`](Self::capture_sustain) from where `chip`'s
+    /// sound is.
+    fn capture_stretched_sustain(
+        &mut self,
+        _chip: &mut dyn crate::audio::Stretched,
+        _into: &mut Option<Box<dyn crate::audio::Sustain>>,
+    ) -> bool {
+        false
+    }
 }
 
 /// One screen a console presents.

@@ -25,11 +25,11 @@ use crate::HostInput;
 struct SnapshotAt {
     snapshot: Snapshot,
     tick: u32,
-    /// What the session's audio ring had published at save time, so a
-    /// load knows how much its speculation voiced past this point. Not
-    /// part of the snapshot itself: audio is playback state, and no
-    /// savestate carries it.
-    audio_mark: u64,
+    /// Where the session's sound stood at save time, so a load knows how
+    /// much its speculation voiced past this point. Not part of the
+    /// snapshot itself: audio is playback state, and no savestate
+    /// carries it.
+    audio_mark: Option<crate::audio::Mark>,
 }
 
 /// What the simulation spent, by kind, since a host last asked
@@ -238,7 +238,7 @@ impl getgud::World for World {
         let started = std::time::Instant::now();
         let mut link = self.link.lock().unwrap();
         let state = SnapshotAt {
-            audio_mark: self.audio.as_ref().map_or(0, |a| a.produced()),
+            audio_mark: self.audio.as_ref().map(|a| a.mark()),
             snapshot: link.snapshot(self.pool.pop())?,
             tick: self.live_tick,
         };
@@ -260,8 +260,8 @@ impl getgud::World for World {
         // no savestate carries a frontend's buffer — so that comes back
         // by hand, or the re-simulation queues the same span a second
         // time.
-        if let Some(audio) = self.audio.as_mut() {
-            audio.revoke_to(state.audio_mark);
+        if let (Some(audio), Some(mark)) = (self.audio.as_mut(), state.audio_mark.as_ref()) {
+            audio.revoke_to(mark);
         }
         self.live_tick = state.tick;
         drop(link);

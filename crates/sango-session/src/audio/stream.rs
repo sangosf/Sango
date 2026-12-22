@@ -12,11 +12,13 @@
 //!   pacing): a throttled sim stretches playback by the same ratio and
 //!   a fast-forwarded one compresses into it, instead of starving or
 //!   flooding the device. With the pitch kept ([`super::KEEP_PITCH`],
-//!   the default) a small change, such as the leading side of a match
-//!   easing off by a frame or two a second, is made up in rare joins
-//!   ([`super::nudge`]) and a large one goes through the time stretcher
-//!   ([`sango_match::stretch`]). Otherwise it folds into the resample
-//!   ratio, so it reads as pitch.
+//!   the default) the console's own sound chip makes up a moderate
+//!   change, such as the leading side of a match easing off: it plays
+//!   the notes longer or shorter
+//!   ([`AudioOut::set_speed`](sango_match::AudioOut::set_speed)), so
+//!   what is queued already fits the speed. A larger one goes through
+//!   the time stretcher ([`sango_match::stretch`]). What is left folds
+//!   into the resample ratio, so it reads as pitch.
 //! - The occupancy servo. A bare rate match leaves the queue level only
 //!   neutrally stable — production minus consumption integrates into
 //!   the level, so any perturbation (a stall draining the queue, a
@@ -119,23 +121,6 @@ const STRETCH_AFTER_SECS: f64 = 0.4;
 /// the servo carry the stretch depth's extra latency for seconds.
 const LEAVE_STRETCH_DISCARD_FACTOR: f64 = 1.25;
 
-/// How far the sound may get ahead of or behind the game's speed before
-/// a join makes it up, as shares of the base queue: from the first (5 ms)
-/// at the first good place, at the second (10 ms) wherever it is.
-const NUDGE_AT: f64 = 0.1;
-const NUDGE_BY: f64 = 0.2;
-
-/// Time constants, in seconds: how long the queue is averaged over to
-/// tell where it stands under the ticks' lumps, and how fast time still
-/// to be made up is forgotten (the servo settles what is that slow).
-const QUEUE_AVERAGE_SECS: f64 = 0.15;
-const NUDGE_FORGET_SECS: f64 = 5.0;
-
-/// The furthest off native speed joins can follow. Past it they would
-/// come at nearly every fill; the stretcher is about to take over (or
-/// the change was a passing one), and the pitch bends until it does.
-const NUDGE_MAX_OFF: f64 = 0.25;
-
 pub struct Stream {
     /// The console's audio on its way to the device rate. Owned
     /// outright: the ring underneath it is the only thing shared with
@@ -175,13 +160,6 @@ pub struct Stream {
     /// way into it.
     stretch: sango_match::stretch::Stretcher,
     stretching: bool,
-    /// What the pitch-keeping sound goes through while not stretching.
-    nudge: super::nudge::Nudger,
-    /// Seconds of the game's sound still to skip (above zero: the game
-    /// runs fast) or repeat (below).
-    owed: f64,
-    /// The queue's running average, in source frames, while nudging.
-    queue_average: Option<f64>,
     /// Seconds of playback the speed has been off native while not
     /// stretching ([`STRETCH_AFTER_SECS`]).
     off_secs: f64,
@@ -223,9 +201,6 @@ impl Stream {
             starved_fills: 0,
             stretch: sango_match::stretch::Stretcher::new(if out_rate == 0 { 48000 } else { out_rate }),
             stretching: false,
-            nudge: super::nudge::Nudger::new(if out_rate == 0 { 48000 } else { out_rate }),
-            owed: 0.0,
-            queue_average: None,
             off_secs: 0.0,
             low_latency: false,
             hold: None,
@@ -327,6 +302,16 @@ impl super::Source for Stream {
             faux_clock = 1.0;
         }
 
+        // The console's sound chip takes a moderate speed on itself: the
+        // ticks from here on are made as long as they last. What is
+        // queued now was made for the speed of its own ticks, and only
+        // the difference is left to do here.
+        let keep_pitch = super::KEEP_PITCH.load(Ordering::Relaxed);
+        let game_speed = 1.0 / faux_clock;
+        pull.set_speed(if keep_pitch { game_speed } else { 0.0 });
+        let by_chip = keep_pitch && pull.can_stretch() && sango_match::audio::STRETCH_SPEEDS.contains(&game_speed);
+        faux_clock /= pull.stretch();
+
         // The faux clock folds into the target too: consumption scales
         // by 1/faux_clock, so this is what keeps the queue's depth *in
         // fills* — the margin that actually rides out jitter — constant
@@ -346,10 +331,12 @@ impl super::Source for Stream {
             if now != self.seen_epoch {
                 // Asked for: no waiting to see whether it lasts.
                 self.seen_epoch = now;
-                self.off_secs = STRETCH_AFTER_SECS;
+                if !by_chip {
+                    self.off_secs = STRETCH_AFTER_SECS;
+                }
             }
         }
-        let want = super::KEEP_PITCH.load(Ordering::Relaxed)
+        let want = keep_pitch
             && if self.stretching { off > 0.01 } else { off > 0.05 };
         let stretch = if want && !self.stretching {
             self.off_secs += frame_count as f64 / self.out_rate as f64;
@@ -361,10 +348,6 @@ impl super::Source for Stream {
         let leaving_stretch = self.stretching && !stretch;
         if stretch != self.stretching {
             self.stretch.reset();
-            if stretch {
-                self.stretch.push(bytemuck::cast_slice(self.nudge.pending_frames()));
-            }
-            self.nudge.reset();
             self.stretching = stretch;
             super::glitches::count(&super::glitches::STRETCH_SWITCHES, 1);
             super::glitches::count(&super::glitches::SPLICES, 1);
@@ -374,10 +357,7 @@ impl super::Source for Stream {
         } else {
             AUDIO_TARGET_QUEUED_SECS
         };
-        let nudging = !self.stretching && off <= NUDGE_MAX_OFF && super::KEEP_PITCH.load(Ordering::Relaxed);
-        // Nudging, the queue empties at native speed between joins, so
-        // the depth it needs is native too.
-        let target = if nudging { source_rate * base } else { source_rate * base / faux_clock };
+        let target = source_rate * base / faux_clock;
         // The stretcher reads ahead of what it plays (two crossfades and
         // its search window before the first one), more than a slowed
         // target holds: at 0.5x the queue never reached it and the
@@ -398,8 +378,7 @@ impl super::Source for Stream {
         }
         self.last_target = target;
 
-        // What a join left converted and unplayed is still queue.
-        let mut queued = pull.source_available() as f64 + self.nudge.pending() as f64 * source_rate / self.out_rate as f64;
+        let mut queued = pull.source_available() as f64;
 
         let discard_factor = if leaving_stretch {
             LEAVE_STRETCH_DISCARD_FACTOR
@@ -415,8 +394,6 @@ impl super::Source for Stream {
             super::glitches::count(&super::glitches::SPLICES, 1);
             queued = target;
             self.stretch.reset();
-            self.nudge.reset();
-            self.queue_average = None;
         }
 
         if self.seeking.as_ref().is_some_and(|s| s()) {
@@ -425,7 +402,6 @@ impl super::Source for Stream {
             // plays on meanwhile.
             pull.discard_all();
             self.stretch.reset();
-            self.nudge.reset();
             self.priming = true;
             self.reopening = true;
             return 0;
@@ -437,7 +413,6 @@ impl super::Source for Stream {
             // newest of it, what leads into the frame shown.
             if queued > target {
                 pull.discard_source((queued - target) as usize);
-                self.nudge.reset();
             }
             return 0;
         }
@@ -446,11 +421,8 @@ impl super::Source for Stream {
         // at target, instead of riding near-empty at the servo's slow
         // refill.
         if self.priming {
-            self.owed = 0.0;
-            self.queue_average = None;
             if queued < target {
                 self.stretch.reset();
-                self.nudge.reset();
                 super::glitches::count(&super::glitches::SILENT_FILLS, 1);
                 return 0;
             }
@@ -463,6 +435,11 @@ impl super::Source for Stream {
         // makes each output frame consume more of it (drains); slower,
         // less (refills).
         let trim = AUDIO_MAX_TRIM * ((queued - target) / target).clamp(-1.0, 1.0);
+        // The faux clock folds into the destination claim: a
+        // fast-forwarded sim asks for fewer device frames per second of
+        // production, which plays it back faster (and higher). Pitch is
+        // the artifact; continuity is what it buys.
+        let linear_buf: &mut [i16] = bytemuck::cast_slice_mut(buf);
         let delivered = if self.stretching {
             // Resample at the music's own pitch, then stretch to the
             // speed: the same source consumed per device frame as the
@@ -484,66 +461,16 @@ impl super::Source for Stream {
                 }
             }
             self.stretch
-                .read(bytemuck::cast_slice_mut(buf), frame_count)
-        } else if nudging {
-            let mut convert = |nudge: &mut super::nudge::Nudger, frames: usize| {
-                let need = frames.saturating_sub(nudge.pending());
-                pull.process(source_rate * (1.0 + trim), self.out_rate as f64, need);
-                let got = pull.available().min(need);
-                self.scratch.resize(got * super::NUM_CHANNELS, 0);
-                pull.read(&mut self.scratch, got);
-                nudge.push(bytemuck::cast_slice(&self.scratch));
-            };
-            convert(&mut self.nudge, frame_count);
-
-            // Played at its own pitch, the sound drifts from a game off
-            // native speed. A join makes that up once it is worth one
-            // and the queue shows it: a measured pace also reads a
-            // little slow from the pacer's jitter alone, with the queue
-            // staying where it is.
-            let secs = frame_count as f64 / self.out_rate as f64;
-            let average = self.queue_average.get_or_insert(queued);
-            *average += (queued - *average) * (secs / QUEUE_AVERAGE_SECS).min(1.0);
-            let (at, by) = (base * NUDGE_AT, base * NUDGE_BY);
-            self.owed = (self.owed * (1.0 - secs / NUDGE_FORGET_SECS) + (speed - 1.0) * secs).clamp(-by, by);
-            let off_target = (*average - target) / source_rate;
-            let jump = if self.owed <= -at && off_target < -at / 2.0 {
-                Some(super::nudge::Jump::Back)
-            } else if self.owed >= at && off_target > at / 2.0 {
-                Some(super::nudge::Jump::Ahead)
-            } else {
-                None
-            };
-            if let Some(jump) = jump {
-                let reach = self.nudge.reach(jump).max(frame_count);
-                convert(&mut self.nudge, reach);
-                if let Some(frames) = self.nudge.join(jump, self.owed.abs() >= by) {
-                    let moved = frames as f64 / self.out_rate as f64;
-                    let moved = if jump == super::nudge::Jump::Back { moved } else { -moved };
-                    self.owed += moved;
-                    *average += moved * source_rate;
-                }
-            }
-            self.nudge.read(buf)
+                .read(&mut linear_buf[..frame_count * super::NUM_CHANNELS], frame_count)
         } else {
-            // The faux clock folds into the destination claim: a
-            // fast-forwarded sim asks for fewer device frames per second
-            // of production, which plays it back faster (and higher).
-            // What a join left over comes first.
-            let left = self.nudge.read(buf);
-            if self.nudge.pending() == 0 {
-                self.nudge.reset();
-            }
-            self.owed = 0.0;
-            self.queue_average = None;
             pull.process(
                 source_rate * (1.0 + trim),
                 self.out_rate as f64 * faux_clock,
-                frame_count - left,
+                frame_count,
             );
-            let rest = pull.available().min(frame_count - left);
-            pull.read(bytemuck::cast_slice_mut(&mut buf[left..left + rest]), rest);
-            left + rest
+            let delivered = pull.available().min(frame_count);
+            pull.read(&mut linear_buf[..delivered * super::NUM_CHANNELS], delivered);
+            delivered
         };
 
         // A fill with nothing at all to give AND nothing queued is the
@@ -690,8 +617,7 @@ mod tests {
             // the servo steers. Sampled where the servo itself sees it —
             // before this fill consumes — since after would read a
             // fill's worth low and make a settled queue look starved.
-            run.queued
-                .push(stream.pull.source_available() as f64 + stream.nudge.pending() as f64 * RATE / OUT_RATE as f64);
+            run.queued.push(stream.pull.source_available() as f64);
             let delivered = stream.fill(&mut buf);
             if delivered < FILL {
                 run.short.push(i);
@@ -967,109 +893,48 @@ mod tests {
         }
     }
 
-    /// What a stream plays of a 440 Hz tone made at `speed` of native, a
-    /// tick at a time, and the fills that came up short.
-    fn tone_at(speed: f64, fills: usize) -> (Vec<i16>, usize) {
-        let (mut into, out) = super::super::ring();
-        into.set_sample_rate(RATE);
-        let fps = NATIVE_FPS * speed;
-        let mut stream = Stream::new(out, NATIVE_FPS as f32, move || fps as f32, OUT_RATE);
-        let (mut made, mut ticks) = (0u64, 0u64);
-        let (mut played, mut short) = (Vec::new(), 0);
-        let mut buf = vec![[0i16; NUM_CHANNELS]; FILL];
-        for i in 0..fills {
-            let now = i as f64 * FILL as f64 / OUT_RATE as f64;
-            while (ticks as f64) < now * fps {
-                ticks += 1;
-                let until = (ticks as f64 * RATE / NATIVE_FPS) as u64;
-                let tick: Vec<i16> = (made..until)
-                    .flat_map(|n| [((n as f64 * 440.0 * std::f64::consts::TAU / RATE).sin() * 10_000.0) as i16; NUM_CHANNELS])
-                    .collect();
-                into.push(&tick);
-                made = until;
-            }
-            let got = stream.fill(&mut buf);
-            if i >= 100 {
-                short += (got < FILL) as usize;
-                played.extend(buf[..got].iter().map(|f| f[0]));
-            }
-        }
-        (played, short)
-    }
-
-    /// A match a little off its speed keeps the pitch, with no gaps and
-    /// no clicks: it used to go flat (sharp) with it, up to 5%.
+    /// A console that stretches its own sound (as [`sango_match`]'s pump
+    /// has it do) keeps the pitch of a match a little off its speed, with
+    /// no gaps, no steps, and the queue where it belongs.
     #[test]
-    fn a_slight_speed_change_keeps_the_pitch() {
-        for speed in [0.952, 0.97, 0.99, 0.997, 1.0, 1.01, 1.03, 1.048] {
-            let (played, short) = tone_at(speed, 3_000);
-            assert_eq!(short, 0, "speed {speed}: short fills");
-            // Between joins: the middle of the periods heard, measured
-            // from one upward crossing to the next.
-            let mut ups = Vec::new();
-            for (i, w) in played.windows(2).enumerate() {
-                if w[0] < 0 && w[1] >= 0 {
-                    ups.push(i as f64 + -(w[0] as f64) / (w[1] as f64 - w[0] as f64));
+    fn a_console_stretching_its_sound_keeps_the_pitch() {
+        for speed in [0.6, 0.952, 0.97, 0.99, 1.0, 1.01, 1.03, 1.25] {
+            let (mut into, out) = super::super::ring();
+            into.set_sample_rate(RATE);
+            into.set_can_stretch(true);
+            let fps = NATIVE_FPS * speed;
+            let mut stream = Stream::new(out, NATIVE_FPS as f32, move || fps as f32, OUT_RATE);
+            let (mut made, mut ticks) = (0.0f64, 0u64);
+            let mut played = Vec::new();
+            let mut buf = vec![[0i16; NUM_CHANNELS]; FILL];
+            for i in 0..3_000 {
+                let now = i as f64 * FILL as f64 / OUT_RATE as f64;
+                while (ticks as f64) < now * fps {
+                    ticks += 1;
+                    let stretch = 1.0 / into.speed();
+                    let until = made + RATE / NATIVE_FPS * stretch;
+                    let tick: Vec<i16> = (made as u64..until as u64)
+                        .flat_map(|n| [((n as f64 * 440.0 * std::f64::consts::TAU / RATE).sin() * 10_000.0) as i16; NUM_CHANNELS])
+                        .collect();
+                    into.push_stretched(&tick, stretch);
+                    made = until;
+                }
+                let queued = stream.pull.source_available() as f64 / RATE;
+                let got = stream.fill(&mut buf);
+                if i >= 100 {
+                    assert_eq!(got, FILL, "speed {speed}: fill {i} came up short");
+                    assert!((0.02..0.09).contains(&queued), "speed {speed}: {queued} s queued at fill {i}");
+                    assert!(!stream.stretching);
+                    played.extend(buf[..got].iter().map(|f| f[0]));
                 }
             }
-            let mut periods: Vec<f64> = ups.windows(2).map(|w| w[1] - w[0]).collect();
-            periods.sort_by(f64::total_cmp);
-            let hz = |share: f64| OUT_RATE as f64 / periods[(periods.len() as f64 * share) as usize];
-            for share in [0.05, 0.5, 0.95] {
-                let cents = 1200.0 * (hz(share) / 440.0).log2();
-                assert!(cents.abs() < 6.0, "speed {speed}: {cents:.1} cents off at {share}");
-            }
+            let ups = played.windows(2).filter(|w| w[0] < 0 && w[1] >= 0).count();
+            let hz = ups as f64 * OUT_RATE as f64 / played.len() as f64;
+            let cents = 1200.0 * (hz / 440.0).log2();
+            assert!(cents.abs() < 5.0, "speed {speed}: {cents:.1} cents off");
             let own = (10_000.0 * 440.0 * std::f64::consts::TAU / OUT_RATE as f64) as i32;
             let step = played.windows(2).map(|w| (w[1] as i32 - w[0] as i32).abs()).max().unwrap();
             assert!(step < own * 5 / 4, "speed {speed}: a {step} step, the tone's own is {own}");
-        }
-    }
-
-    /// Rollbacks at a slight slowdown, as the leading side of a match
-    /// has them, starve no fill either.
-    #[test]
-    fn a_rollback_at_a_slight_slowdown_does_not_break_the_stream() {
-        let run = run(6000, |_| NATIVE_FPS * 0.97, |i, produced, feed| match i % 40 {
-            19 => {
-                feed.push(produced);
-                feed.mark();
-                feed.push(produced * 4.0);
-            }
-            20..=22 => {}
-            23 => {
-                feed.revoke();
-                feed.push(produced * 4.0);
-            }
-            _ => feed.push(produced),
-        });
-        assert!(run.short.is_empty(), "a rollback starved fills: {:?}", run.short);
-        assert_settled(&run, 0.4, AUDIO_DISCARD_FACTOR);
-    }
-
-    /// The queue stays near its target at a slight slowdown: no added
-    /// latency, and no draining toward a gap.
-    #[test]
-    fn a_slight_slowdown_holds_the_queue() {
-        let run = run(6000, |_| NATIVE_FPS * 0.97, promptly);
-        assert!(run.short.is_empty(), "fills went short: {:?}", run.short);
-        assert_settled(&run, 0.6, 1.4);
-    }
-
-    /// A pace that only reads slow, with the sound coming at native
-    /// speed, moves nothing.
-    #[test]
-    fn a_misread_pace_makes_no_joins() {
-        let (mut into, out) = super::super::ring();
-        into.set_sample_rate(RATE);
-        let mut stream = Stream::new(out, NATIVE_FPS as f32, || (NATIVE_FPS * 0.995) as f32, OUT_RATE);
-        let mut buf = vec![[0i16; NUM_CHANNELS]; FILL];
-        let (mut fed, mut read) = (0.0f64, 0usize);
-        for _ in 0..3_000 {
-            let before = fed as usize;
-            fed += RATE * FILL as f64 / OUT_RATE as f64;
-            into.push(&vec![1i16; (fed as usize - before) * NUM_CHANNELS]);
-            read += stream.fill(&mut buf);
-            assert_eq!(stream.nudge.pending(), 0, "a join after {read} frames");
         }
     }
 

@@ -798,16 +798,66 @@ impl sango_match::Side for DsSide<'_> {
     }
 
     fn capture_sustain(&mut self, into: &mut Option<Box<dyn sango_match::audio::Sustain>>) -> bool {
-        let fresh = match into.as_mut().and_then(|s| s.as_any_mut().downcast_mut::<DsSustain>()) {
-            Some(_) => false,
-            None => true,
-        };
-        if fresh {
-            *into = Some(Box::new(DsSustain(melonds::Sustain::new())));
-        }
-        let kit = into.as_mut().unwrap().as_any_mut().downcast_mut::<DsSustain>().unwrap();
-        self.0.console().capture_sustain(&mut kit.0);
+        self.0.console().capture_sustain(ds_sustain(into));
         true
+    }
+
+    fn can_stretch(&self) -> bool {
+        true
+    }
+
+    fn stretch_start(&mut self) -> Option<Box<dyn sango_match::audio::Stretched>> {
+        let mut chip = melonds::Stretch::new();
+        chip.start(self.0.console()).then(|| Box::new(DsStretch(chip)) as _)
+    }
+
+    fn stretch_advance(&mut self, chip: &mut dyn sango_match::audio::Stretched, factor: f64, out: &mut Vec<i16>) -> bool {
+        ds_stretch(chip).is_some_and(|c| c.advance(self.0.console(), factor, out))
+    }
+
+    fn stretch_in_step(&mut self, chip: &mut dyn sango_match::audio::Stretched) -> bool {
+        ds_stretch(chip).is_some_and(|c| c.in_step(self.0.console()))
+    }
+
+    fn stretch_console_behind(&mut self, chip: &mut dyn sango_match::audio::Stretched) -> usize {
+        ds_stretch(chip).map_or(0, |c| c.console_behind(self.0.console()).round() as usize)
+    }
+
+    fn capture_stretched_sustain(
+        &mut self,
+        chip: &mut dyn sango_match::audio::Stretched,
+        into: &mut Option<Box<dyn sango_match::audio::Sustain>>,
+    ) -> bool {
+        let Some(chip) = ds_stretch(chip) else { return false };
+        chip.capture_sustain(self.0.console(), ds_sustain(into));
+        true
+    }
+}
+
+/// `into`'s sound chip, made first if it holds none of this console's.
+fn ds_sustain(into: &mut Option<Box<dyn sango_match::audio::Sustain>>) -> &mut melonds::Sustain {
+    if !into.as_mut().is_some_and(|s| s.as_any_mut().is::<DsSustain>()) {
+        *into = Some(Box::new(DsSustain(melonds::Sustain::new())));
+    }
+    &mut into.as_mut().unwrap().as_any_mut().downcast_mut::<DsSustain>().unwrap().0
+}
+
+/// The DS sound chip playing at another speed: see [`melonds::Stretch`].
+struct DsStretch(melonds::Stretch);
+
+fn ds_stretch(chip: &mut dyn sango_match::audio::Stretched) -> Option<&mut melonds::Stretch> {
+    chip.as_any_mut().downcast_mut::<DsStretch>().map(|c| &mut c.0)
+}
+
+impl sango_match::audio::Stretched for DsStretch {
+    fn boxed(&self) -> Box<dyn sango_match::audio::Stretched> {
+        let mut copy = melonds::Stretch::new();
+        copy.copy_from(&self.0);
+        Box::new(DsStretch(copy))
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
     }
 }
 
