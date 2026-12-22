@@ -221,6 +221,22 @@ fn roll(n: u64, salt: u64) -> f32 {
     ((z ^ (z >> 31)) >> 11) as f32 / (1u64 << 53) as f32
 }
 
+/// The skew at tick `at` of a second `len` ticks long whose skew ran from
+/// `range.0` to `range.1` (second `sec`): a match's moves in steps it
+/// holds, not tick by tick. Level at the value nearest 0, it steps out to
+/// the second's lowest and its highest once each, for a few ticks to a
+/// fifth of the second.
+fn steady_skew(sec: u64, at: u32, len: u32, range: (i32, i32)) -> i32 {
+    let (lo, hi) = (range.0.min(range.1), range.0.max(range.1));
+    let level = 0.clamp(lo, hi);
+    let step = |value: i32, salt: u64| {
+        let width = (4.0 + roll(sec, salt) * len as f32 * 0.2) as u32;
+        let from = (roll(sec, salt + 1) * len.saturating_sub(width) as f32) as u32;
+        (value != level && at >= from && at < from + width).then_some(value)
+    };
+    step(hi, 12).or_else(|| step(lo, 14)).unwrap_or(level)
+}
+
 /// One tick as the match read it before the tester's own.
 #[derive(Clone, Copy)]
 struct Base {
@@ -280,7 +296,8 @@ impl MadeUpNet {
             return Base {
                 ping: 1.0 + roll(n, 0) * 2.0,
                 lead: 1 + (roll(n, 2) < 0.3) as i32,
-                skew: if roll(n, 6) < 0.1 { if roll(n, 7) < 0.5 { -1 } else { 1 } } else { 0 },
+                // Level, but for a short step off it now and then.
+                skew: steady_skew(n / 120, (t % 120) as u32, 120, if roll(n / 120, 15) < 0.3 { (-1, 1) } else { (0, 0) }),
                 tps: FPS + (roll(n, 8) - 0.5) * 0.2,
                 depth_max: None,
             };
@@ -315,18 +332,7 @@ impl MadeUpNet {
         } else {
             floor as i32
         };
-        let (skew_lo, skew_hi) = s.skew;
-        let r = roll(n, 6);
-        let skew = if r < 0.03 {
-            skew_lo
-        } else if r < 0.06 {
-            skew_hi
-        } else if r < 0.2 {
-            if roll(n, 7) < 0.5 { -1 } else { 1 }
-        } else {
-            0
-        }
-        .clamp(skew_lo.min(skew_hi), skew_hi.max(skew_lo));
+        let skew = steady_skew(sec, at, len, s.skew);
         Base {
             ping,
             lead,
