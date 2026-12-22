@@ -423,11 +423,12 @@ pub enum TabLook {
 impl TabLook {
     pub const ALL: [TabLook; 2] = [TabLook::Glow, TabLook::GlowSize];
 
-    /// The shipped value.
+    /// The shipped value (the owner's picks from the sliders,
+    /// 2026-12-22; 0.65 and 18 before).
     pub const fn default_value(self) -> f32 {
         match self {
-            TabLook::Glow => 0.65,
-            TabLook::GlowSize => 18.0,
+            TabLook::Glow => 0.52,
+            TabLook::GlowSize => 14.0,
         }
     }
 
@@ -454,10 +455,15 @@ impl TabLook {
         TAB_LOOK[self as usize].store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// `at_default` (what a state draws at the shipped value), moved in
-    /// proportion to where the slider is.
-    fn scaled(self, at_default: f32) -> f32 {
-        at_default * (self.get() / self.default_value())
+    /// `drawn` (a state's number in [`pill_tab_style`], where the
+    /// selected tab at rest has 0.65 and 18), moved in proportion to the
+    /// value in use.
+    fn scaled(self, drawn: f32) -> f32 {
+        let selected = match self {
+            TabLook::Glow => 0.65,
+            TabLook::GlowSize => 18.0,
+        };
+        drawn * (self.get() / selected)
     }
 }
 
