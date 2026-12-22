@@ -15,6 +15,7 @@
 //! loaded drive loop cannot starve the sound by holding them.
 
 pub mod edges;
+mod nudge;
 pub mod record;
 mod resampler;
 pub mod stream;
