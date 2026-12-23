@@ -138,7 +138,7 @@ impl MatchLog {
     }
 
     /// The netplay log of the match a recording was made of, if it is
-    /// still in `dir`: from the recorder's seat `seat`, as long as the
+    /// still in `dir` (or its `kept` folder): from the recorder's seat `seat`, as long as the
     /// recording's `ticks`, and opened right after the recording was
     /// named (`named`, the local time its file name starts with, both
     /// written as the match starts) or, for a renamed recording, after
@@ -155,7 +155,10 @@ impl MatchLog {
         let suffix = format!("_p{}.log", seat + 1);
         // How far after (false) or before (true) it opened.
         let mut near: Vec<((bool, i64), std::path::PathBuf)> = Vec::new();
-        for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        // `kept/` holds logs put aside by hand: only the newest 40 stay in
+        // `dir` itself.
+        let dirs = [dir.to_path_buf(), dir.join("kept")];
+        for entry in dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten() {
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
             let Some(stamp) = name.strip_prefix("netplay_").and_then(|n| n.strip_suffix(&suffix)) else {
