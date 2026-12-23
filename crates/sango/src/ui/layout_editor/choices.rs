@@ -166,12 +166,14 @@ pub fn aspect_options(lang: &unic_langid::LanguageIdentifier) -> Vec<(ds_layout:
     ]
 }
 
-/// The name a Custom layout goes by in the settings.
-pub fn key_label(lang: &unic_langid::LanguageIdentifier, key: DsLayoutKey) -> String {
+/// The name a Custom layout goes by in the settings. `hide_spectating`:
+/// live spectating kept a secret for trailer footage (Debug tab).
+pub fn key_label(lang: &unic_langid::LanguageIdentifier, key: DsLayoutKey, hide_spectating: bool) -> String {
     use crate::i18n::t;
     let context = match key.context {
         DsLayoutContext::Matches => t(lang, "layout-editor-matches"),
         DsLayoutContext::Replays => t(lang, "layout-editor-replays"),
+        DsLayoutContext::Spectating if hide_spectating => "???? ??????????".to_string(),
         DsLayoutContext::Spectating => t(lang, "layout-editor-spectating"),
     };
     let label = if key.both {
@@ -183,5 +185,24 @@ pub fn key_label(lang: &unic_langid::LanguageIdentifier, key: DsLayoutKey) -> St
         crate::t!(lang, "layout-editor-hidden-of", context = label)
     } else {
         label
+    }
+}
+
+#[cfg(test)]
+mod key_label_tests {
+    use super::*;
+
+    #[test]
+    fn live_spectating_can_be_hidden() {
+        let lang: unic_langid::LanguageIdentifier = "en-US".parse().unwrap();
+        for key in DsLayoutKey::ALL {
+            let (shown, hidden) = (key_label(&lang, key, false), key_label(&lang, key, true));
+            if key.context == DsLayoutContext::Spectating {
+                assert!(hidden.starts_with("???? ??????????"), "{hidden}");
+                assert!(!hidden.to_lowercase().contains("spectat"), "{hidden}");
+            } else {
+                assert_eq!(shown, hidden);
+            }
+        }
     }
 }

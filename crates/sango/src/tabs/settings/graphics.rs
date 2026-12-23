@@ -232,7 +232,7 @@ fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, sta
             let options: Vec<Choice<usize>> = config::DsLayoutKey::ALL
                 .iter()
                 .enumerate()
-                .map(|(i, k)| Choice::new(i, crate::ui::layout_editor::key_label(lang, *k)))
+                .map(|(i, k)| Choice::new(i, crate::ui::layout_editor::key_label(lang, *k, config.hide_spectate_name)))
                 .collect();
             let selected = options.get(state.place_key.min(options.len() - 1)).cloned();
             rows.push(widgets::option_row_noted(

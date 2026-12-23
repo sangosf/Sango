@@ -163,7 +163,8 @@ pub struct Config {
     /// the match screen and netgraph (made up from the network conditions
     /// tester), for trailer footage.
     pub replay_as_match: bool,
-    /// Debug tab: the Spectate tab named "????????" in the top bar, so
+    /// Debug tab: the Spectate tab named "????????" in the top bar, and
+    /// Live spectating "???? ??????????" in the screen settings, so
     /// trailer footage doesn't give the feature away.
     pub hide_spectate_name: bool,
     /// Settings > Netplay: Star Force 3 matches on sim 15 (longer CPU

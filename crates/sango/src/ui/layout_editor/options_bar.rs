@@ -78,6 +78,8 @@ pub fn options_bar<'a>(
     // The settings with Hybrid mode flipped ([`with_hybrid`]); `None`
     // where it does nothing ([`hybrid_applies`]).
     hybrid: Option<DsDisplay>,
+    // Live spectating named "???? ??????????" ([`key_label`]).
+    hide_spectating: bool,
 ) -> iced::Element<'a, Message> {
     use crate::i18n::t;
     use crate::ui::style::{TEXT_BODY, TEXT_CAPTION};
@@ -115,7 +117,7 @@ pub fn options_bar<'a>(
     top = top.push(text(t(lang, "layout-editor-title")).size(TEXT_BODY)).push(gap(8));
     if let Some(view) = pick {
         for c in [DsLayoutContext::Matches, DsLayoutContext::Replays, DsLayoutContext::Spectating] {
-            top = top.push(chip(key_label(lang, DsLayoutKey::one(c)), c == key.context, Message::Context(c)));
+            top = top.push(chip(key_label(lang, DsLayoutKey::one(c), hide_spectating), c == key.context, Message::Context(c)));
         }
         if key.context == DsLayoutContext::Spectating {
             top = top.push(gap(12));
@@ -130,7 +132,7 @@ pub fn options_bar<'a>(
             }
         }
     } else {
-        top = top.push(text(key_label(lang, key)).size(TEXT_CAPTION).style(widgets::muted_text_style));
+        top = top.push(text(key_label(lang, key, hide_spectating)).size(TEXT_CAPTION).style(widgets::muted_text_style));
     }
     let right = row![
         plain("layout-editor-reset", Message::Reset),

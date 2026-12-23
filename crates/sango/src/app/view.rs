@@ -1150,6 +1150,7 @@ impl App {
             Some(view),
             ui.collapsed,
             layout_editor::hybrid_applies(key).then(|| layout_editor::with_hybrid(&settings_scene, !display.hybrid)),
+            self.config.hide_spectate_name,
         )
         .map(Message::LayoutEditor);
         let (top_label, bottom_label) = (t(lang, "layout-editor-top-screen"), t(lang, "layout-editor-bottom-screen"));
