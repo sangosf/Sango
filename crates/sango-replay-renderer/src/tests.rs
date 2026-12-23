@@ -300,6 +300,11 @@ fn sharp_colors_double_the_video_up_to_4k() {
         ..on
     };
     assert_eq!(sharp_scale(1, lossless, 1920, 1080), 1);
+    let full = Encoding {
+        color: ColorMode::FullDetail,
+        ..on
+    };
+    assert_eq!(sharp_scale(1, full, 1920, 1080), 1);
 }
 
 /// The default encoding is what every render used before there was
@@ -321,6 +326,15 @@ fn encoding_choices_reach_the_encoder() {
     assert_eq!(standard.h264.preset, Some(encoder_facade::H264Preset::Medium));
     assert!(standard.h264.animation);
     assert_eq!(standard.color, Some(encoder_facade::ColorInfo::BT709_LIMITED));
+
+    // Full detail: share-safe's colours, at every pixel.
+    assert!(!standard.h264.full_chroma);
+    let full = settings(Encoding {
+        color: ColorMode::FullDetail,
+        ..Encoding::default()
+    });
+    assert!(full.h264.full_chroma);
+    assert_eq!(full.color, standard.color);
 
     let editing = settings(Encoding {
         quality: Quality::High,

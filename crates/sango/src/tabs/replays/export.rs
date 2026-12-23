@@ -943,14 +943,17 @@ impl ExportSettings {
         (canvas.width, canvas.height)
     }
 
+    /// The video's size once "Sharp colors" has doubled it, when it does.
+    pub fn doubled_size(&self) -> Option<(u32, u32)> {
+        let (w, h) = self.laid_out_size();
+        (self.scale != 0 && self.encoding.doubles(w, h)).then_some((w * 2, h * 2))
+    }
+
     /// What a video rendered with these settings comes out as, for the
     /// clip strip's one-line summary.
     pub fn summary(&self) -> ExportSummary {
-        let (w, h) = self.laid_out_size();
-        let doubled = self.scale != 0 && self.encoding.doubles(w, h);
-        let times = if doubled { 2 } else { 1 };
         ExportSummary {
-            size: (w * times, h * times),
+            size: self.doubled_size().unwrap_or_else(|| self.laid_out_size()),
             both_consoles: self.layout.opponent != crate::config::OpponentView::Off,
             inputs: self.input_display && self.input_players.iter().any(|&p| p),
             raw: self.scale == 0,
@@ -1151,6 +1154,7 @@ pub(super) fn encoding_rows<'a>(
             vec![
                 (C::ShareSafe, t!(lang, "replays-export-color-share")),
                 (C::Editing, t!(lang, "replays-export-color-editing")),
+                (C::FullDetail, t!(lang, "replays-export-color-full")),
             ],
             |e, v| e.color = v,
         );
@@ -1158,32 +1162,37 @@ pub(super) fn encoding_rows<'a>(
         let hint = match e.color {
             C::ShareSafe => t!(lang, "replays-export-color-share-hint"),
             C::Editing => t!(lang, "replays-export-color-editing-hint"),
-        };
-        let sharp = if e.sharp_colors && !e.doubles(size.0, size.1) {
-            t!(lang, "replays-export-sharp-colors-too-large")
-        } else {
-            t!(
-                lang,
-                "replays-export-sharp-colors-hint",
-                size = format!("{}×{}", size.0 * 2, size.1 * 2)
-            )
+            C::FullDetail => t!(lang, "replays-export-color-full-hint"),
         };
         col = col
             .push(form_row(t!(lang, "replays-export-color"), color))
-            .push(text(hint).size(TEXT_CAPTION).style(widgets::muted_text_style))
-            .push(
-                iced::widget::checkbox(e.sharp_colors)
-                    .label(t!(lang, "replays-export-sharp-colors"))
-                    .on_toggle(move |on| {
-                        Message::Export(ExportMessage::SetEncoding(crate::replay_render::Encoding {
-                            sharp_colors: on,
-                            ..e
-                        }))
-                    })
-                    .text_size(TEXT_CAPTION)
-                    .style(widgets::chunky_checkbox),
-            )
-            .push(text(sharp).size(TEXT_CAPTION).style(widgets::muted_text_style));
+            .push(text(hint).size(TEXT_CAPTION).style(widgets::muted_text_style));
+        // Full color detail has what the tick is for already.
+        if e.color != C::FullDetail {
+            let sharp = if e.sharp_colors && !e.doubles(size.0, size.1) {
+                t!(lang, "replays-export-sharp-colors-too-large")
+            } else {
+                t!(
+                    lang,
+                    "replays-export-sharp-colors-hint",
+                    size = format!("{}×{}", size.0 * 2, size.1 * 2)
+                )
+            };
+            col = col
+                .push(
+                    iced::widget::checkbox(e.sharp_colors)
+                        .label(t!(lang, "replays-export-sharp-colors"))
+                        .on_toggle(move |on| {
+                            Message::Export(ExportMessage::SetEncoding(crate::replay_render::Encoding {
+                                sharp_colors: on,
+                                ..e
+                            }))
+                        })
+                        .text_size(TEXT_CAPTION)
+                        .style(widgets::chunky_checkbox),
+                )
+                .push(text(sharp).size(TEXT_CAPTION).style(widgets::muted_text_style));
+        }
     }
     col.into()
 }
@@ -1448,11 +1457,12 @@ fn parse_custom_side(s: &str) -> Option<u32> {
 }
 
 /// The video's size: fit, a preset, or custom with its two fields
-/// under the picker.
+/// under the picker, then the size "Sharp colors" makes of it.
 pub(super) fn size_rows<'a>(
     lang: &'a LanguageIdentifier,
     l: crate::config::ReplayExportLayout,
     custom_size: Option<&'a (String, String)>,
+    doubled: Option<(u32, u32)>,
 ) -> Element<'a, Message> {
     /// An output resolution choice: a preset, or custom.
     #[derive(Clone, Copy, PartialEq, Debug)]
@@ -1490,7 +1500,17 @@ pub(super) fn size_rows<'a>(
         STANDARD_PADDING,
         widgets::neutral,
     );
-    let mut col = column![form_row(t!(lang, "replays-export-size"), size_pick), fit].spacing(6);
+    let mut col = column![form_row(t!(lang, "replays-export-size"), size_pick)].spacing(6);
+    // The file isn't the size picked: said here, as "Sharp colors" itself
+    // is only shown in Advanced mode.
+    if let Some((w, h)) = doubled {
+        col = col.push(
+            text(t!(lang, "replays-export-size-doubled", size = format!("{w}×{h}")))
+                .size(TEXT_CAPTION)
+                .style(widgets::muted_text_style),
+        );
+    }
+    col = col.push(fit);
     if let Some((w, h)) = custom_size {
         let field = |value: &'a str, height: bool| {
             text_input("", value)
@@ -1981,6 +2001,9 @@ mod tests {
         settings.encoding.sharp_colors = false;
         assert_eq!(settings.summary().size, (1920, 1080));
         settings.encoding.sharp_colors = true;
+        settings.encoding.color = crate::replay_render::ColorMode::FullDetail;
+        assert_eq!(settings.summary().size, (1920, 1080));
+        settings.encoding.color = Default::default();
         settings.layout.size = Some((2560, 1440));
         assert_eq!(settings.summary().size, (2560, 1440));
         // A video that fits its screens is sized from them.

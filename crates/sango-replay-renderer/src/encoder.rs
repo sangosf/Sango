@@ -4,7 +4,7 @@
 use num_rational::Ratio;
 use num_traits::ToPrimitive;
 
-use crate::Encoding;
+use crate::{ColorMode, Encoding};
 
 /// Which container a render lands in, and so which extension a save
 /// dialog should offer. Raw output is uncompressed RGB24 with PCM, which
@@ -67,6 +67,7 @@ pub(super) fn encoder_settings(
             h264: encoder_facade::H264Tuning {
                 preset: Some(encoding.speed.preset()),
                 animation: true,
+                full_chroma: encoding.color == ColorMode::FullDetail,
             },
         },
         audio: encoder_facade::AudioSettings {

@@ -632,7 +632,8 @@ fn matrix_name(code: u8) -> Option<&'static str> {
 }
 
 /// Scale (nearest-neighbor, to keep pixel art crisp) and convert to
-/// 4:2:0, tagging the result as what it is.
+/// 4:2:0 (4:4:4 with [`full_chroma`](crate::H264Tuning::full_chroma)),
+/// tagging the result as what it is.
 ///
 /// The tags matter: converted without them, a decoder assumes a video
 /// gamma and the export comes out looking more saturated than the
@@ -644,11 +645,12 @@ fn yuv_filter_chain(scale: u32, settings: &VideoSettings) -> String {
     if scale > 1 {
         chain.push_str(&format!("scale=iw*{scale}:ih*{scale}:flags=neighbor"));
     }
+    let pixels = if settings.h264.full_chroma { "yuv444p" } else { "yuv420p" };
     let Some(color) = settings.color else {
         if !chain.is_empty() {
             chain.push(',');
         }
-        chain.push_str("format=yuv420p");
+        chain.push_str(&format!("format={pixels}"));
         return chain;
     };
     // sango: an unscaled export needs the scale filter too. Without it
@@ -667,7 +669,7 @@ fn yuv_filter_chain(scale: u32, settings: &VideoSettings) -> String {
         chain.push_str(":out_color_matrix=");
         chain.push_str(matrix);
     }
-    chain.push_str(",format=yuv420p,setparams=range=");
+    chain.push_str(&format!(",format={pixels},setparams=range="));
     chain.push_str(range);
     for (key, name) in [
         ("colorspace", matrix_name(color.matrix)),
@@ -761,6 +763,21 @@ mod tests {
         assert!(!args.contains("=pc"), "{args}");
     }
 
+    /// Full colour only changes how the colour is stored: the same
+    /// conversion and tags, at every pixel.
+    #[test]
+    fn full_chroma_keeps_every_pixels_color() {
+        let mut settings = video_settings(H264Quality::Crf(18), 2);
+        settings.color = Some(ColorInfo::BT709_LIMITED);
+        let half = video_encode_args(&settings).join(" ");
+        settings.h264.full_chroma = true;
+        let full = video_encode_args(&settings).join(" ");
+        assert!(half.contains("format=yuv420p,"), "{half}");
+        assert_eq!(full, half.replace("yuv420p", "yuv444p"));
+        settings.color = None;
+        assert!(video_encode_args(&settings).join(" ").contains("format=yuv444p"));
+    }
+
     /// A 4K video keeps to the level its hardware decoders have: left to
     /// itself, x264 goes past it for the animation tune's reference
     /// frames. Smaller videos are left as they were, and so is one no
@@ -793,6 +810,7 @@ mod tests {
         settings.h264 = crate::H264Tuning {
             preset: Some(crate::H264Preset::Slow),
             animation: true,
+            ..Default::default()
         };
         let args = video_encode_args(&settings).join(" ");
         assert!(args.contains("-preset slow"), "{args}");

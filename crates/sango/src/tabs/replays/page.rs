@@ -240,7 +240,12 @@ pub(super) fn export_page<'a>(
     // The settings, in folding sections.
     let video_rows = || -> Element<'a, Message> {
         column![
-            size_rows(lang, settings.layout, state.export_custom_size.as_ref()),
+            size_rows(
+                lang,
+                settings.layout,
+                state.export_custom_size.as_ref(),
+                settings.doubled_size(),
+            ),
             // The clip strip uses this exact picker and state too, so
             // changing either surface updates the other.
             widgets::replay_export_scale_picker(
@@ -323,7 +328,12 @@ pub(super) fn export_page<'a>(
     // the rest kept as they are.
     let simple = || -> Element<'a, Message> {
         column![
-            size_rows(lang, settings.layout, state.export_custom_size.as_ref()),
+            size_rows(
+                lang,
+                settings.layout,
+                state.export_custom_size.as_ref(),
+                settings.doubled_size(),
+            ),
             perspective_row(lang, &path, swap, &player_labels, recorder),
             super::export::simple_screen_rows(lang, settings.layout),
             input_players_row(

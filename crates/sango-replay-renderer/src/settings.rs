@@ -69,6 +69,11 @@ pub enum ColorMode {
     /// Every level the emulator drew (full range), tagged as such: for
     /// an editor that reads the tags, before an upload re-encodes it.
     Editing,
+    /// [`Self::ShareSafe`]'s range and tags with every pixel's own colour
+    /// (4:4:4): the colours of [`Encoding::sharp_colors`] at the video's
+    /// own size. For a PC's video player: some browsers, phones and
+    /// editors can't play it, and a video site halves the colour again.
+    FullDetail,
 }
 
 impl ColorMode {
@@ -76,6 +81,7 @@ impl ColorMode {
         match self {
             ColorMode::ShareSafe => encoder_facade::ColorInfo::BT709_LIMITED,
             ColorMode::Editing => encoder_facade::ColorInfo::SRGB_FULL,
+            ColorMode::FullDetail => encoder_facade::ColorInfo::BT709_LIMITED,
         }
     }
 }
@@ -128,13 +134,15 @@ impl Default for Encoding {
 
 impl Encoding {
     /// Whether an MP4 laid out at `width` x `height` is written at twice
-    /// that: asked for, of use (a lossless one keeps every colour), and
+    /// that: asked for, of use (a lossless one keeps every colour, and so
+    /// does [`ColorMode::FullDetail`]), and
     /// no larger than 4K (H.264's level 5.2, 4096 x 2304), past which
     /// few phones and graphics cards decode it.
     pub fn doubles(&self, width: u32, height: u32) -> bool {
         let blocks = |side: u32| (side * 2).div_ceil(16);
         self.sharp_colors
             && self.quality != Quality::Lossless
+            && self.color != ColorMode::FullDetail
             && width.max(height) <= 2048
             && blocks(width) * blocks(height) <= 36_864
     }

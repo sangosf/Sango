@@ -76,6 +76,10 @@ pub struct H264Tuning {
     /// deblocking and psychovisual settings, suited to flat-coloured
     /// sprites and hard edges rather than camera footage.
     pub animation: bool,
+    /// Store colour at full resolution (4:4:4) instead of the usual
+    /// half in each direction (4:2:0), for a CRF or bitrate target. Far
+    /// fewer players decode it.
+    pub full_chroma: bool,
 }
 
 /// Audio codecs a backend can produce and a muxer can carry: one lossy,
