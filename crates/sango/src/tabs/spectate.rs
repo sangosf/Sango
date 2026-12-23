@@ -763,18 +763,25 @@ impl State {
 
         // --- watch by link or code ---
         let parsed = crate::spectate_link::parse(&self.code_input);
-        let status: Element<'a, Message> = match &self.joining {
-            Joining::Joining => note(t!(lang, "spectate-watch-joining")).into(),
-            Joining::Failed(why) => text(t!(lang, "spectate-watch-failed", error = why.clone()))
-                .size(TEXT_CAPTION)
-                .style(widgets::danger_text_style)
-                .into(),
-            Joining::Idle if self.code_input.trim().is_empty() => note(t!(lang, "spectate-watch-tip")).into(),
-            Joining::Idle if parsed.is_some() => note(t!(lang, "spectate-watch-ready")).into(),
-            Joining::Idle => text(t!(lang, "spectate-watch-not-a-code"))
-                .size(TEXT_CAPTION)
-                .style(widgets::danger_text_style)
-                .into(),
+        let status: Option<Element<'a, Message>> = match &self.joining {
+            Joining::Joining => Some(note(t!(lang, "spectate-watch-joining")).into()),
+            Joining::Failed(why) => Some(
+                text(t!(lang, "spectate-watch-failed", error = why.clone()))
+                    .size(TEXT_CAPTION)
+                    .style(widgets::danger_text_style)
+                    .into(),
+            ),
+            // The tip speaks of the list: only beside it.
+            Joining::Idle if self.code_input.trim().is_empty() => {
+                (self.section == Section::LiveMatches).then(|| note(t!(lang, "spectate-watch-tip")).into())
+            }
+            Joining::Idle if parsed.is_some() => Some(note(t!(lang, "spectate-watch-ready")).into()),
+            Joining::Idle => Some(
+                text(t!(lang, "spectate-watch-not-a-code"))
+                    .size(TEXT_CAPTION)
+                    .style(widgets::danger_text_style)
+                    .into(),
+            ),
         };
         // The link field takes the slack beside Watch, as in the Play tab.
         const BAR_SIZE: f32 = 15.0;
@@ -809,7 +816,7 @@ impl State {
         )
         .width(Fill)
         .style(widgets::hud_bar);
-        let watch_hint = container(status).padding([3.5, 12.0]).width(Fill);
+        let watch_hint = status.map(|s| container(s).padding([3.5, 12.0]).width(Fill));
 
         // --- the public list ---
         let refresh = widgets::icon_button_maybe(
@@ -882,13 +889,15 @@ impl State {
         .height(pane_height)
         .clip(true)
         .style(widgets::pane);
+        // The hint below brings its own gap.
+        let bottom = if watch_hint.is_some() { 0.0 } else { style::PANE_GAP };
         let content = column![tabs, pane]
             .spacing(style::PANE_GAP)
-            .padding(iced::Padding { bottom: 0.0, ..iced::Padding::new(style::PANE_GAP) })
+            .padding(iced::Padding { bottom, ..iced::Padding::new(style::PANE_GAP) })
             .width(Fill)
             .height(Fill);
 
-        column![content, watch_hint, widgets::hud_scanline_bottom(), bar].width(Fill).into()
+        column![content].push(watch_hint).push(widgets::hud_scanline_bottom()).push(bar).width(Fill).into()
     }
 }
 
