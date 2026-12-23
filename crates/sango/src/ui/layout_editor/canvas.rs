@@ -7,11 +7,11 @@ use iced::{Color, Point, Rectangle, Size};
 
 use crate::config::DsDisplay;
 use crate::platform::video::ds_layout::{LayoutType, Placement, Screen, Sizing, Spot};
-use crate::ui::screen_layout::{kept_sizing, Scene, SceneScreen};
+use crate::ui::screen_layout::{key_params, kept_sizing, Scene, SceneScreen};
 
 use super::drag::{
-    has_line, hit, line, line_dragged, matching_layout, moved, pip_dragged, resized, with_custom_sizes, Grab, GRAB,
-    HANDLE, SNAP,
+    has_line, hit, line, line_dropped, matching_layout, moved, pip_dragged, resized, with_custom_sizes,
+    with_matching_sizing, Grab, GRAB, HANDLE, SNAP,
 };
 
 /// A drag in progress.
@@ -64,13 +64,10 @@ impl<M> Editor<M> {
         let scene = drag.scene;
         let integer = scene.params.integer;
         match drag.grab {
-            Grab::Line(console, l) => line_dragged(
-                &scene,
-                console,
-                l,
-                l.at + if l.vertical { delta.1 } else { delta.0 },
-                integer,
-            ),
+            Grab::Line(console, l) => {
+                let to = l.at + if l.vertical { delta.1 } else { delta.0 };
+                line_dropped(&scene, console, l, to, integer, SNAP * scale)
+            }
             Grab::Move(console, spot) | Grab::Resize(console, spot) => {
                 let places = match drag.grab {
                     Grab::Move(..) => moved(
@@ -209,7 +206,8 @@ impl<M> canvas::Program<M> for Editor<M> {
                 Some(Action::capture())
             }
             mouse::Event::ButtonReleased(mouse::Button::Left) if state.drag.is_some() => {
-                let before = state.drag.take().map(|d| d.scene.display.layout);
+                let start = state.drag.take().map(|d| d.scene.display);
+                let before = start.map(|d| d.layout);
                 // Screens dropped exactly where a built-in layout draws
                 // them are that layout again, with what it does (sizing,
                 // swaps) rather than places that only look like it.
@@ -217,6 +215,15 @@ impl<M> canvas::Program<M> for Editor<M> {
                     if let Some(named) = matching_layout(&self.scene, before) {
                         let mut display = self.scene.display;
                         display.layout = named;
+                        // Resized to a Screen sizing's own sizes: that
+                        // sizing too.
+                        let mut scene = self.scene;
+                        scene.display = DsDisplay {
+                            sizing: start.map_or(display.sizing, |d| d.sizing),
+                            ..display
+                        };
+                        scene.params = key_params(scene.display, scene.key, scene.view, !scene.params.integer);
+                        display = with_matching_sizing(&scene, display);
                         return Some(Action::publish((self.on_change)(display)).and_capture());
                     }
                 }

@@ -368,6 +368,18 @@ pub fn line_dragged(scene: &Scene, console: usize, l: Line, target: f32, integer
     best.map(|(_, _, d)| d).unwrap_or(scene.display)
 }
 
+/// Whether both draw the same screens in the same places.
+fn same_screens(a: &[SceneScreen], b: &[SceneScreen]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(a, b)| {
+            a.console == b.console
+                && a.spot == b.spot
+                && [a.rect.0 - b.rect.0, a.rect.1 - b.rect.1, a.rect.2 - b.rect.2, a.rect.3 - b.rect.3]
+                    .iter()
+                    .all(|d| d.abs() < 0.5)
+        })
+}
+
 /// The built-in layout that draws every screen of `scene` (a Custom
 /// layout) exactly where it is, the one it was made from (`before`)
 /// first; `None` when none does. Hybrid mode's large copies have no
@@ -377,13 +389,6 @@ pub fn matching_layout(scene: &Scene, before: Option<LayoutType>) -> Option<Layo
         return None;
     }
     let screens = scene.screens();
-    let same = |a: &SceneScreen, b: &SceneScreen| {
-        a.console == b.console
-            && a.spot == b.spot
-            && [a.rect.0 - b.rect.0, a.rect.1 - b.rect.1, a.rect.2 - b.rect.2, a.rect.3 - b.rect.3]
-                .iter()
-                .all(|d| d.abs() < 0.5)
-    };
     let candidates = before
         .filter(|&l| l != LayoutType::Custom)
         .into_iter()
@@ -393,11 +398,75 @@ pub fn matching_layout(scene: &Scene, before: Option<LayoutType>) -> Option<Layo
         named.display.layout = layout;
         named.params = key_params(named.display, scene.key, scene.view, !scene.params.integer);
         let theirs = named.screens();
-        if theirs.len() == screens.len() && screens.iter().zip(&theirs).all(|(a, b)| same(a, b)) {
+        if same_screens(&screens, &theirs) {
             return Some(layout);
         }
     }
     None
+}
+
+/// `start`'s screens with `display`'s settings and this sizing.
+fn screens_sized(start: &Scene, display: DsDisplay, sizing: Sizing) -> Vec<SceneScreen> {
+    let (sizing, custom) = display.resolve(sizing);
+    Scene {
+        display,
+        params: ds_layout::Params {
+            sizing,
+            custom,
+            ..start.params
+        },
+        ..*start
+    }
+    .screens()
+}
+
+/// The Screen sizings a drag can land on, each with the screens as it
+/// draws them: `start`'s own first (as it was drawn: Auto's guess is the
+/// scene's), then the ones that size both screens.
+fn landing_sizings(start: &Scene, display: DsDisplay) -> Vec<(Sizing, Vec<SceneScreen>)> {
+    let before = start.display.sizing;
+    let own = (!matches!(before, Sizing::Custom | Sizing::TopOnly | Sizing::BottomOnly)).then(|| (before, start.screens()));
+    own.into_iter()
+        .chain(
+            [Sizing::Even, Sizing::EmphasizeTop, Sizing::EmphasizeBottom]
+                .map(|sizing| (sizing, screens_sized(start, DsDisplay { sizing, ..display }, sizing))),
+        )
+        .collect()
+}
+
+/// `display` (`start`'s layout with Custom sizes) with the Screen sizing
+/// that draws every screen exactly where its sizes do, `start`'s own
+/// first; as it is when none does.
+pub(super) fn with_matching_sizing(start: &Scene, display: DsDisplay) -> DsDisplay {
+    if display.sizing != Sizing::Custom || display.layout == LayoutType::Custom || start.params.hybrid {
+        return display;
+    }
+    let ours = screens_sized(start, display, Sizing::Custom);
+    landing_sizings(start, display)
+        .into_iter()
+        .find(|(_, theirs)| same_screens(&ours, theirs))
+        .map_or(display, |(sizing, _)| DsDisplay { sizing, ..display })
+}
+
+/// [`line_dragged`], the line stopping at the Screen sizings' own places
+/// too (whole sizes: Even may leave room no pair of sizes would): the
+/// settings are that sizing there, not Custom sizes that look like it.
+/// `slack`: how far (physical) the line is pulled onto one, for sizes to
+/// the hundredth, which hardly ever land on it.
+pub(super) fn line_dropped(scene: &Scene, console: usize, l: Line, target: f32, integer: bool, slack: f32) -> DsDisplay {
+    let display = line_dragged(scene, console, l, target, integer);
+    let off = |screens: &[SceneScreen]| {
+        line(screens, console)
+            .filter(|n| n.vertical == l.vertical && n.first == l.first)
+            .map(|n| (n.at - target).abs())
+    };
+    let ours = off(&screens_sized(scene, display, Sizing::Custom)).unwrap_or(f32::MAX);
+    let slack = if integer { ours + 0.5 } else { slack.max(ours + 0.5) };
+    landing_sizings(scene, display)
+        .into_iter()
+        .filter_map(|(sizing, theirs)| off(&theirs).filter(|&d| d <= slack).map(|d| (sizing, d)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map_or(display, |(sizing, _)| DsDisplay { sizing, ..display })
 }
 
 /// The picture-in-picture's place after its body (`resize` false) or

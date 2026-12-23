@@ -557,6 +557,73 @@ fn reset_goes_back_to_each_configurations_new_setup_settings() {
     assert!(d.placements_of(MATCHES).is_some());
 }
 
+/// The line dragged to where a Screen sizing puts it is that sizing
+/// again, from Custom's sizes too, and Custom's anywhere else.
+#[test]
+fn a_line_dragged_onto_a_sizing_is_that_sizing() {
+    let joint = JOINT;
+    for (layout, area, key, fractional, emphasis) in [
+        (LayoutType::Natural, (1024.0, 1152.0), MATCHES, false, false),
+        (LayoutType::Natural, (1920.0, 1080.0), MATCHES, false, false),
+        (LayoutType::Horizontal, (1920.0, 1080.0), MATCHES, false, false),
+        (LayoutType::Horizontal, (2560.0, 1440.0), MATCHES, false, true),
+        (LayoutType::Horizontal, (1920.0, 1080.0), MATCHES, true, false),
+        (LayoutType::Natural, (1300.0, 1100.0), MATCHES, true, true),
+        (LayoutType::Natural, (2560.0, 1440.0), REPLAYS_BOTH, false, false),
+        (LayoutType::Horizontal, (1920.0, 1080.0), joint, false, false),
+    ] {
+        let with = |sizing: Sizing, custom: (f32, f32)| {
+            let mut s = scene(layout, area, key);
+            s.display.sizing = sizing;
+            s.display.swap_emphasis = emphasis;
+            (s.display.custom_top, s.display.custom_bottom) = custom;
+            s.params = key_params(s.display, key, s.view, fractional);
+            s
+        };
+        let sizings = [Sizing::Even, Sizing::EmphasizeTop, Sizing::EmphasizeBottom];
+        let custom = with(Sizing::Custom, (1.0, 1.0));
+        for from in sizings.map(|s| with(s, (5.0, 2.0))).into_iter().chain([custom]) {
+            let l = line(&from.screens(), 0).unwrap();
+            let along = |d: f32| if l.vertical { (0.0, d) } else { (d, 0.0) };
+            for to in sizings {
+                let there = line(&with(to, (5.0, 2.0)).screens(), 0).unwrap().at;
+                let d = drag(&from, Grab::Line(0, l), along(there - l.at));
+                let what = format!("{layout:?} {area:?} {key:?} {fractional} {:?} -> {to:?}", from.display.sizing);
+                let drawn = with(d.sizing, (d.custom_top, d.custom_bottom));
+                // (Two sizings may draw the same in a small room.)
+                assert_ne!(d.sizing, Sizing::Custom, "{what}");
+                near_rects(&drawn.screens(), &with(to, (5.0, 2.0)).screens());
+            }
+        }
+    }
+    // Between two sizings: Custom's.
+    let s = scene(LayoutType::Natural, (1536.0, 1536.0), MATCHES);
+    let l = line(&s.screens(), 0).unwrap();
+    let d = drag(&s, Grab::Line(0, l), (0.0, 192.0));
+    assert_eq!((d.sizing, d.custom_top, d.custom_bottom), (Sizing::Custom, 5.0, 3.0));
+}
+
+/// A screen resized by its corner to a Screen sizing's own sizes, in a
+/// built-in layout's places, is that sizing.
+#[test]
+fn custom_sizes_a_sizing_gives_are_that_sizing() {
+    let mut s = scene(LayoutType::Horizontal, (1920.0, 1080.0), MATCHES);
+    s.display.sizing = Sizing::EmphasizeTop;
+    s.params = key_params(s.display, MATCHES, s.view, false);
+    let screens = s.screens();
+    let size = |screen| ds_layout::down_scale(&find(&screens, 0, screen).unwrap().m);
+    let sizes = DsDisplay {
+        sizing: Sizing::Custom,
+        custom_top: size(Screen::Top),
+        custom_bottom: size(Screen::Bottom),
+        ..s.display
+    };
+    let even = scene(LayoutType::Horizontal, (1920.0, 1080.0), MATCHES);
+    assert_eq!(with_matching_sizing(&even, sizes).sizing, Sizing::EmphasizeTop);
+    let other = DsDisplay { custom_top: sizes.custom_top - 1.0, ..sizes };
+    assert_eq!(with_matching_sizing(&even, other).sizing, Sizing::Custom);
+}
+
 /// Screens dragged away and back where a built-in layout puts them
 /// are that layout, not Custom.
 #[test]
