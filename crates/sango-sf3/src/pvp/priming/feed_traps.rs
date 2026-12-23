@@ -291,19 +291,15 @@ impl Layout {
             if wifi_timer {
                 traps.extend(lays[seat].wifi_timer_traps());
             }
-            // A pair that never walks (a replay's statistics pair, an
-            // export from part way in) still hears what a walked one
-            // does: "No battle music" left it the music.
+            // The listener's too, as every later set has them.
             let (listen, listen7) = Self::listener_traps(link, seat);
             traps.extend(listen);
             link.console(seat).set_traps(merge(traps));
-            // What the walk leaves standing on the ARM7 that changes
-            // the match: a replay's statistics pair (and every seek
-            // that lands on its keyframes) never walks, and without
-            // the steady frame it played another match once fighting
-            // waited on DataSharing (sim 14). A walk replaces this
-            // with its own sets before its first frame and puts it
-            // back when it retires.
+            // A walk and a landing (`Layout::stand`) both replace these
+            // with their own sets before the pair's first frame. The
+            // steady frame changes the match: a pair that landed without
+            // it played another one once fighting waited on DataSharing
+            // (sim 14).
             let mut traps7 = listen7;
             if aligned {
                 traps7.extend(Self::steady_frame_traps7());

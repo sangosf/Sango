@@ -4,7 +4,7 @@
 //!
 //!     replay_hashes play <replay.sangoreplay> <rom dir> <out.txt> [--mods DIR]
 //!                        [--every N] [--to TICK] [--rollback D/K] [--no-render] [--observe] [--music]
-//!                        [--viewer]
+//!                        [--viewer] [--stats]
 //!     replay_hashes diff <a.txt> <b.txt> [--ignore SEC,SEC,...] [--partial]
 //!     replay_hashes info <replay.sangoreplay>...
 //!
@@ -46,6 +46,11 @@
 //! round start, round outcome and music start (read-only traps), so the two
 //! consoles' music can be checked round by round; with `--every` large it
 //! is quick.
+//!
+//! `--stats` works out the match's results instead (HP, rounds, winners,
+//! card uses), both ways the app does: from its own walked pair (a replay
+//! selected in the list) and landed on the viewer's first state (a replay
+//! being watched). They must be the same; it fails when they aren't.
 //!
 //! With `REPLAY_SPLIT=1` (implies `--observe`) the pair also reports its
 //! consoles' views of each battle frame, as a live match's does, and the
@@ -858,10 +863,16 @@ fn play(args: &[String]) {
         }
         with_mods(rom, g, &mods, mods_dir.as_deref(), &clean)
     });
-    let engine = sango_session::replay::EngineReplay::new(games, roms, &replay).expect("engine");
+    let mut engine = sango_session::replay::EngineReplay::new(games, roms, &replay).expect("engine");
+    let stats = args.iter().any(|a| a == "--stats");
+    engine.config.want_stats = stats;
     let sim = engine.config.sim_version;
     println!("sim {sim:#x} (engine {}, game {})", sim >> 16, sim & 0xffff);
     let set = engine.backend.open_replay(engine.config).expect("open");
+    if stats {
+        compare_stats(&set, out_path);
+        return;
+    }
     if args.iter().any(|a| a == "--viewer") {
         play_viewer(&set, out_path, &describe(replay_path, &replay), sim, every, to, rollback);
         return;
@@ -1637,6 +1648,44 @@ fn play_viewer(
             "rollback {d}/{k} (viewer seeks): {seeks} seeks, {misses} landed elsewhere, {rerun_ticks} re-run ticks, {rerun_mismatch} re-run ticks differ"
         );
     }
+}
+
+/// `--stats`: the match's results from the pair that walked and from the
+/// one that landed on the viewer's first state, at the same time.
+fn compare_stats(set: &sango_match::ReplaySet, out_path: &str) {
+    let (walked, landed) = std::thread::scope(|scope| {
+        let walked = scope.spawn(|| {
+            set.analyze(&mut |_, _, _| {}, &std::sync::atomic::AtomicBool::new(false))
+                .expect("analyze")
+        });
+        let landed = scope.spawn(|| {
+            let _viewer = set.playback().expect("viewer boot");
+            let mut pass = set.stats_reusing_playback().expect("stats pass");
+            while pass.step(4096).expect("stats pass") {}
+            pass.finish().expect("a finished pass")
+        });
+        (walked.join().unwrap(), landed.join().unwrap())
+    });
+    let bytes = |s: &sango_match::analysis::MatchStats| {
+        let mut b = Vec::new();
+        s.write(&mut b).unwrap();
+        b
+    };
+    for (name, s) in [("walked", &walked), ("landed", &landed)] {
+        println!(
+            "{name}: {} HP points, {} + {} card uses, rounds {:?}",
+            s.hp.len(),
+            s.chip_uses[0].len(),
+            s.chip_uses[1].len(),
+            s.rounds.iter().map(|r| (r.start, r.outcome)).collect::<Vec<_>>()
+        );
+    }
+    std::fs::write(out_path, bytes(&walked)).expect("out");
+    if bytes(&walked) != bytes(&landed) {
+        println!("the results DIFFER");
+        std::process::exit(1);
+    }
+    println!("the same results both ways");
 }
 
 fn main() {

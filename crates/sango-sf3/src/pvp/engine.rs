@@ -196,6 +196,12 @@ impl sango_backend_melonds::GameSupport for Pvp {
         self.layout.walk(link, match_type, rng_seed, events, cancel, rules)
     }
 
+    /// A pair that skips the walk keeps the traps the walk leaves, the
+    /// card uses', winners' and round starts' among them.
+    fn land(&self, link: &mut Link, events: &sango_match::telemetry::EventSink, sim: u16) {
+        self.layout.stand(link, events, Rules::of(sim).unwrap_or_default());
+    }
+
     /// A live match viewer's pair: the frame edits that hide what the
     /// traps the walk installed can't (see `crate::spectator`).
     fn spectate(&self, link: &mut Link, roms: [&[u8]; 2]) {

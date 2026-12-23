@@ -38,8 +38,27 @@ pub fn compute_and_cache_match_stats(
     // prefetcher takes over the same analysis.
     cancel: &std::sync::atomic::AtomicBool,
 ) -> anyhow::Result<sango_match::analysis::MatchStats> {
-    let (replay, resolved) = open(crate::library::storage(), &scanners.roms, &path)?;
-    let stats = sango_session::replay::analyze(resolved.games, resolved.roms, &replay, on_progress, cancel)?;
+    let analyzed = (|| -> anyhow::Result<_> {
+        let (replay, resolved) = open(crate::library::storage(), &scanners.roms, &path)?;
+        Ok(sango_session::replay::analyze(
+            resolved.games,
+            resolved.roms,
+            &replay,
+            on_progress,
+            cancel,
+        )?)
+    })();
+    let stats = match analyzed {
+        Ok(stats) => stats,
+        Err(e) if cancel.load(std::sync::atomic::Ordering::Relaxed) => return Err(e),
+        // It can't be replayed here (a ROM or package is gone): what an
+        // old entry has, even if it may miss the winner and the cards.
+        Err(e) => {
+            let storage = super::storage();
+            return sango_library::stats::load_match_stats_unchecked(storage, &cache_path, &replays_path, &path)
+                .ok_or(e);
+        }
+    };
     write_match_stats(&stats_path(&cache_path, &replays_path, &path), &stats)?;
     Ok(stats)
 }

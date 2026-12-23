@@ -105,6 +105,15 @@ pub trait GameSupport: Sync {
         sim: u16,
     ) -> Result<(), sango_match::Error>;
 
+    /// Set up a pair that is about to land on a walked pair's capture
+    /// instead of walking itself: whatever [`prime`](Self::prime) leaves
+    /// standing that a capture doesn't carry, reporting into `events` as
+    /// the walk's does. Runs before the pair's first frame. The default
+    /// is nothing, for a game that reports everything from its pollers.
+    fn land(&self, link: &mut Link, events: &sango_match::telemetry::EventSink, sim: u16) {
+        let _ = (link, events, sim);
+    }
+
     /// The telemetry reader for one console running this game. `player`
     /// is which console (and player) this poller answers for. Pure
     /// reads over that console's RAM, `None` while the game has no live
@@ -423,6 +432,7 @@ impl sango_match::ReplayBoot for Boot {
         // `boot_unprimed` does.
         let events = sango_match::telemetry::EventSink::new();
         events.round_started();
+        self.support.land(&mut link, &events, self.sim);
         let handle = want_stats.then(|| observe(&mut link, self.support, events));
         Ok(sango_match::BootedReplay {
             link: Box::new(link),

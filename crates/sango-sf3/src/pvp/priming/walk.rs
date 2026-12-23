@@ -200,27 +200,6 @@ impl Layout {
         // Each console walks its own cart's addresses: the pair may
         // be Red Joker and Black Ace.
         let lays = self.pair(link);
-        // The direct feed's and the timer's traps ride along in every
-        // set the walk installs, since a set replaces whatever stood
-        // before.
-        let feed = |seat: usize, traps: Vec<Trap>| {
-            let mut traps = traps;
-            if rules.direct {
-                let whole = Layout::whole_pair(lays, rules.whole_all);
-                traps.extend(lays[seat].feed_traps(whole, rules));
-                // The consoles' views of the fight, for checking the
-                // pair's two consoles against each other: on the
-                // whole pair's slot fill, a site already trapped, so
-                // the check adds no trap address.
-                if whole {
-                    traps.push(lays[seat].step_view_trap(seat, events.clone()));
-                }
-            }
-            if rules.wifi_timer {
-                traps.extend(lays[seat].wifi_timer_traps());
-            }
-            merge(traps)
-        };
         let row = (match_type.0 as u16) * 2 + match_type.1 as u16;
         let fired = [
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -230,7 +209,8 @@ impl Layout {
             let host = seat == 0;
             let mut traps = lays[seat].traps(host, row, console_rng_seeds(&rng_seed, seat));
             traps.extend(lays[seat].lifecycle_traps(host, events, fired[seat].clone()));
-            link.console(seat).set_traps(feed(seat, traps));
+            let traps = Self::with_feed(lays, seat, traps, events, rules);
+            link.console(seat).set_traps(traps);
             link.console(seat).set_traps7(Self::traps7());
         }
 
@@ -264,24 +244,63 @@ impl Layout {
         }
         let connected = [0, 1].map(|seat| link.console(seat).read8(lays[seat].ram.link_state) == LINK_CONNECTED);
         // Retire the walk, keeping the lifecycle set: ov8 now sits on
-        // the title's, field's and comm module's addresses. A live
-        // match viewer's pair also takes what hides a player's
-        // secrets (display and sound only, see `crate::spectator`).
-        for seat in 0..2 {
-            let mut traps = lays[seat].lifecycle_traps(seat == 0, events, fired[seat].clone());
-            let (hide, mut traps7) = Self::listener_traps(link, seat);
-            traps.extend(hide);
-            if rules.aligned {
-                traps7.extend(Self::steady_frame_traps7());
-            }
-            link.console(seat).set_traps(feed(seat, traps));
-            link.console(seat).set_traps7(traps7);
-        }
+        // the title's, field's and comm module's addresses.
+        self.stand(link, events, rules);
         log::info!(
             "{:?} priming: match type {match_type:?} (row {row}), round 1 after {frames} frames, link {connected:?}",
             lays.map(|l| l.tag)
         );
         Ok(())
+    }
+
+    /// The traps a pair in a match keeps for good: the lifecycle set,
+    /// reporting into `events`, the feed's, the timer's and the
+    /// listener's (a live match viewer's pair also takes what hides a
+    /// player's secrets: display and sound only, see
+    /// `crate::spectator`). What the walk leaves, and what a pair that
+    /// lands on a walked one's state has to install itself: a state
+    /// carries no traps, and without these it reports no card use, no
+    /// winner and no later round.
+    pub(crate) fn stand(&'static self, link: &mut Link, events: &sango_match::telemetry::EventSink, rules: Rules) {
+        let lays = self.pair(link);
+        for seat in 0..2 {
+            // The latch is the walk's; nothing waits on it any more.
+            let mut traps = lays[seat].lifecycle_traps(seat == 0, events, Default::default());
+            let (listen, mut traps7) = Self::listener_traps(link, seat);
+            traps.extend(listen);
+            if rules.aligned {
+                traps7.extend(Self::steady_frame_traps7());
+            }
+            let traps = Self::with_feed(lays, seat, traps, events, rules);
+            link.console(seat).set_traps(traps);
+            link.console(seat).set_traps7(traps7);
+        }
+    }
+
+    /// `traps` with the direct feed's and the timer's, merged: they ride
+    /// along in every set, since a set replaces whatever stood before.
+    fn with_feed(
+        lays: [&'static Layout; 2],
+        seat: usize,
+        mut traps: Vec<Trap>,
+        events: &sango_match::telemetry::EventSink,
+        rules: Rules,
+    ) -> Vec<Trap> {
+        if rules.direct {
+            let whole = Layout::whole_pair(lays, rules.whole_all);
+            traps.extend(lays[seat].feed_traps(whole, rules));
+            // The consoles' views of the fight, for checking the
+            // pair's two consoles against each other: on the
+            // whole pair's slot fill, a site already trapped, so
+            // the check adds no trap address.
+            if whole {
+                traps.push(lays[seat].step_view_trap(seat, events.clone()));
+            }
+        }
+        if rules.wifi_timer {
+            traps.extend(lays[seat].wifi_timer_traps());
+        }
+        merge(traps)
     }
 }
 
