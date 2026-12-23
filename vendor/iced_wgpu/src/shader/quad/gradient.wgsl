@@ -180,5 +180,6 @@ fn gradient_fs_main(input: GradientVertexOutput) -> @location(0) vec4<f32> {
         );
     }
 
-    return mixed_color * clamp(0.5-dist, 0.0, 1.0) * clip_coverage(input.position.xy);
+    // Sango: the smaller coverage, as in solid.wgsl.
+    return mixed_color * min(clamp(0.5-dist, 0.0, 1.0), clip_coverage(input.position.xy, vec2<f32>(0.0)));
 }

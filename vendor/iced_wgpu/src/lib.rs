@@ -357,7 +357,8 @@ impl Renderer {
         self.layers.merge();
 
         for layer in self.layers.iter() {
-            let clip_bounds = layer.bounds * scale_factor;
+            let content_bounds = layer.content_bounds();
+            let clip_bounds = content_bounds * scale_factor;
 
             if physical_bounds
                 .intersection(&clip_bounds)
@@ -379,8 +380,10 @@ impl Renderer {
                     viewport.projection(),
                     scale_factor,
                     layer.rounding.map(|rounding| {
-                        rounding.map(|(rect, radii)| {
-                            (rect * scale_factor, radii.map(|r| r * scale_factor))
+                        rounding.map(|cut| quad::Cut {
+                            bounds: cut.bounds * scale_factor,
+                            radii: cut.radii.map(|r| r * scale_factor),
+                            glow: cut.glow(layer.bounds) * scale_factor,
                         })
                     }),
                 );
@@ -455,7 +458,7 @@ impl Renderer {
                     &self.text_viewport,
                     encoder,
                     &layer.text,
-                    layer.bounds,
+                    content_bounds,
                     Transformation::scale(scale_factor),
                 );
 
@@ -520,8 +523,14 @@ impl Renderer {
         let scale = Transformation::scale(scale_factor);
 
         for layer in self.layers.iter() {
-            let Some(physical_bounds) =
-                physical_bounds.intersection(&(layer.bounds * scale_factor))
+            // Sango: the layer's quads show in all of its bounds, for their
+            // shadows (they are cut themselves), the rest inside its cuts.
+            let quad_rect = physical_bounds
+                .intersection(&(layer.bounds * scale_factor))
+                .and_then(Rectangle::snap);
+
+            let Some(physical_bounds) = physical_bounds
+                .intersection(&(layer.content_bounds() * scale_factor))
             else {
                 continue;
             };
@@ -535,7 +544,7 @@ impl Renderer {
                 self.quad.render(
                     &self.engine.quad_pipeline,
                     quad_layer,
-                    scissor_rect,
+                    quad_rect.unwrap_or(scissor_rect),
                     &layer.quads,
                     &mut render_pass,
                 );

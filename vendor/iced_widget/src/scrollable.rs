@@ -418,7 +418,7 @@ pub fn set_pixel_scale(scale: f32) {
     PIXEL_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 
-fn pixel_scale() -> f32 {
+pub(crate) fn pixel_scale() -> f32 {
     f32::from_bits(PIXEL_SCALE.load(std::sync::atomic::Ordering::Relaxed))
         .max(0.01)
 }
@@ -1307,7 +1307,14 @@ where
                     ..content_bounds
                 };
                 if let Some(cut) = visible_bounds.intersection(&shown) {
-                    crate::graphics::layer::round_next_layer(cut, [radius; 4]);
+                    crate::graphics::layer::round_next_layer(
+                        crate::graphics::layer::Rounding {
+                            bounds: cut,
+                            radii: [radius; 4],
+                            line: 0.0,
+                            pixel: 0.0,
+                        },
+                    );
                 }
             }
             renderer.with_layer(visible_bounds, |renderer| {

@@ -490,7 +490,9 @@ fn bonuses_inline<'a>(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, sav
     } else {
         text(lines.join(", ")).size(TEXT_CAPTION)
     };
-    editor_pane(bonuses_header(lang), container(line).width(Fill).padding([0, 12]))
+    // The last line stays clear of the pane's bottom line.
+    let padding = iced::padding::horizontal(12).bottom(widgets::PANE_RADIUS);
+    editor_pane(bonuses_header(lang), container(line).width(Fill).padding(padding))
 }
 
 /// The bonuses, under their own header: as tall as they need, or with

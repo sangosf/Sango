@@ -53,6 +53,15 @@ pub struct Pipeline {
     constant_layout: wgpu::BindGroupLayout,
 }
 
+/// Sango: a rounded rectangle quads are cut to, in physical pixels, and
+/// how far past it their shadows show.
+#[derive(Debug, Clone, Copy)]
+pub struct Cut {
+    pub bounds: Rectangle,
+    pub radii: [f32; 4],
+    pub glow: f32,
+}
+
 #[derive(Default)]
 pub struct State {
     layers: Vec<Layer>,
@@ -73,7 +82,7 @@ impl State {
         quads: &Batch,
         transformation: Transformation,
         scale: f32,
-        rounding: [Option<(Rectangle, [f32; 4])>; 2],
+        rounding: [Option<Cut>; 2],
     ) {
         if self.layers.len() <= self.prepare_layer {
             self.layers
@@ -217,7 +226,7 @@ impl Layer {
         quads: &Batch,
         transformation: Transformation,
         scale: f32,
-        rounding: [Option<(Rectangle, [f32; 4])>; 2],
+        rounding: [Option<Cut>; 2],
     ) {
         self.update(device, encoder, belt, transformation, scale, rounding);
 
@@ -238,7 +247,7 @@ impl Layer {
         belt: &mut wgpu::util::StagingBelt,
         transformation: Transformation,
         scale: f32,
-        rounding: [Option<(Rectangle, [f32; 4])>; 2],
+        rounding: [Option<Cut>; 2],
     ) {
         let uniforms = Uniforms::new(transformation, scale, rounding);
         let bytes = bytemuck::bytes_of(&uniforms);
@@ -349,7 +358,9 @@ struct Uniforms {
     scale: f32,
     // Uniforms must be aligned to their largest member,
     // this uses a mat4x4<f32> which aligns to 16, so align to that
-    _padding: [f32; 3],
+    _padding: f32,
+    /// Sango: how far past each of the two cuts below shadows show.
+    glow: [f32; 2],
     /// Sango: the rounded rectangle the quads are cut to, in physical
     /// pixels (x, y, width, height); a width of 0 cuts nothing.
     clip: [f32; 4],
@@ -361,27 +372,34 @@ struct Uniforms {
     clip2_radii: [f32; 4],
 }
 
+// Sango: laid out as `Globals` in quad.wgsl.
+const _: () = assert!(
+    std::mem::offset_of!(Uniforms, glow) == 72
+        && std::mem::offset_of!(Uniforms, clip) == 80
+        && std::mem::size_of::<Uniforms>() == 144
+);
+
 impl Uniforms {
     fn new(
         transformation: Transformation,
         scale: f32,
-        rounding: [Option<(Rectangle, [f32; 4])>; 2],
+        rounding: [Option<Cut>; 2],
     ) -> Uniforms {
         // An empty cut hides everything: a width of 1/1000 px keeps it
         // from reading as "no cut".
-        let cut = |rounding: Option<(Rectangle, [f32; 4])>| match rounding {
-            Some((rect, radii)) => (
-                [rect.x, rect.y, rect.width.max(0.001), rect.height.max(0.0)],
-                radii,
-            ),
-            None => ([0.0; 4], [0.0; 4]),
+        let cut = |rounding: Option<Cut>| match rounding {
+            Some(Cut { bounds: b, radii, glow }) => {
+                ([b.x, b.y, b.width.max(0.001), b.height.max(0.0)], radii, glow)
+            }
+            None => ([0.0; 4], [0.0; 4], 0.0),
         };
-        let (clip, clip_radii) = cut(rounding[0]);
-        let (clip2, clip2_radii) = cut(rounding[1]);
+        let (clip, clip_radii, glow) = cut(rounding[0]);
+        let (clip2, clip2_radii, glow2) = cut(rounding[1]);
         Self {
             transform: *transformation.as_ref(),
             scale,
-            _padding: [0.0; 3],
+            _padding: 0.0,
+            glow: [glow, glow2],
             clip,
             clip_radii,
             clip2,

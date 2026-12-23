@@ -57,9 +57,163 @@ pub trait Layer: Default {
 /// it). A cut inside two others replaces the inner one.
 pub type Roundings = [Option<Rounding>; 2];
 
-/// Sango: a rounded rectangle quads are cut to: bounds and corner radii
-/// (top left, top right, bottom right, bottom left).
-pub type Rounding = (Rectangle, [f32; 4]);
+/// Sango: a rounded rectangle a layer's quads are cut to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rounding {
+    /// The rectangle: for a frame, the inside of its border line.
+    pub bounds: Rectangle,
+    /// Its corner radii (top left, top right, bottom right, bottom left).
+    pub radii: [f32; 4],
+    /// The width of a frame's border line, around `bounds`; 0 for a cut
+    /// that is not a frame's (a scroll area's view).
+    pub line: f32,
+    /// The size of a screen pixel, for a frame; 0 for a cut that is not a
+    /// frame's.
+    pub pixel: f32,
+}
+
+/// Sango: the widest bar [`Rounding::fit`] moves instead of squeezing, as
+/// a line less would show.
+const THIN: f32 = 8.0;
+
+/// Sango: further than any shadow goes (see [`Rounding::glow`]).
+const FAR: f32 = 1000.0;
+
+impl Rounding {
+    /// How far outside an edge of `bounds` a quad's side still runs along
+    /// it: a frame's border line, a pixel the frame and the row can round
+    /// apart, and half a unit, as a list scrolls by whole ones.
+    fn reach(&self) -> f32 {
+        if self.pixel > 0.0 {
+            self.line + self.pixel + 0.5
+        } else {
+            0.0
+        }
+    }
+
+    /// The cut where `transformation` puts it. A frame comes as its outer
+    /// bounds and radii (see [`round_next_layer`]), and its cut is the
+    /// inside of its border line, on whole screen pixels as the frame
+    /// itself is drawn, also while it slides.
+    fn placed(self, transformation: Transformation) -> Self {
+        let scale = transformation.scale_factor();
+        let bounds = self.bounds * transformation;
+
+        if self.pixel <= 0.0 {
+            return Self {
+                bounds,
+                radii: self.radii.map(|r| r * scale),
+                line: self.line * scale,
+                pixel: self.pixel,
+            };
+        }
+
+        let whole = |v: f32| (v / self.pixel + 0.001).round() * self.pixel;
+        let line = whole(self.line * scale);
+        let (left, top) = (whole(bounds.x) + line, whole(bounds.y) + line);
+        let right = whole(bounds.x + bounds.width) - line;
+        let bottom = whole(bounds.y + bounds.height) - line;
+
+        Self {
+            bounds: Rectangle {
+                x: left,
+                y: top,
+                width: (right - left).max(0.0),
+                height: (bottom - top).max(0.0),
+            },
+            radii: self.radii.map(|r| (r * scale - line).max(0.0)),
+            line,
+            pixel: self.pixel,
+        }
+    }
+
+    /// Where a quad in the frame is drawn, and its corner radii.
+    ///
+    /// A list row runs the frame's full width, so its sides lie under the
+    /// frame's border line, which the cut keeps clear. Only cut, a row
+    /// with an outline of its own loses its left and right lines and reads
+    /// as two lines instead of a box. So a side running along the line is
+    /// drawn just inside it, and a corner in the frame's corner is rounded
+    /// like it. A side further out (a row scrolled half out of view) stays
+    /// put, and is cut; one inside the frame has nothing to keep clear of.
+    pub fn fit(
+        &self,
+        bounds: Rectangle,
+        radii: [f32; 4],
+    ) -> (Rectangle, [f32; 4]) {
+        // Left, top, right, bottom.
+        let sides = |r: Rectangle| [r.x, r.y, r.x + r.width, r.y + r.height];
+        let (edges, quad) = (sides(self.bounds), sides(bounds));
+        let along: [bool; 4] = std::array::from_fn(|i| {
+            let outside = if i < 2 {
+                edges[i] - quad[i]
+            } else {
+                quad[i] - edges[i]
+            };
+            // Half a pixel inside still rounds onto the edge.
+            self.pixel > 0.0
+                && outside >= -0.51 * self.pixel
+                && outside <= self.reach()
+        });
+
+        if !along.contains(&true) {
+            return (bounds, radii);
+        }
+
+        let [mut left, top, mut right, bottom] = std::array::from_fn(|i| {
+            if !along[i] {
+                quad[i]
+            } else if i < 2 {
+                quad[i].max(edges[i])
+            } else {
+                quad[i].min(edges[i])
+            }
+        });
+
+        // A thin upright bar down one side of the frame (the color stripe
+        // of a card's class) moves inside instead, as wide as it was.
+        if bounds.width <= THIN && bounds.height > THIN {
+            match (along[0], along[2]) {
+                (true, false) => right += left - quad[0],
+                (false, true) => left += right - quad[2],
+                _ => {}
+            }
+        }
+
+        // The two sides that meet in each corner.
+        let corners = [(0, 1), (2, 1), (2, 3), (0, 3)];
+
+        (
+            Rectangle {
+                x: left,
+                y: top,
+                width: (right - left).max(0.0),
+                height: (bottom - top).max(0.0),
+            },
+            std::array::from_fn(|i| {
+                if along[corners[i].0] && along[corners[i].1] {
+                    radii[i].max(self.radii[i])
+                } else {
+                    radii[i]
+                }
+            }),
+        )
+    }
+
+    /// How far past the cut the shadows of a layer with these `bounds`
+    /// show. A hovered row's glow goes out past the frame it is in, but
+    /// ends with the frame's border line in a list that scrolls, whose
+    /// view ends there.
+    pub fn glow(&self, bounds: Rectangle) -> f32 {
+        if self.pixel > 0.0
+            && !bounds.is_within(&self.bounds.expand(self.reach()))
+        {
+            FAR
+        } else {
+            self.line
+        }
+    }
+}
 
 thread_local! {
     static NEXT_ROUNDING: std::cell::Cell<Option<Rounding>> =
@@ -67,12 +221,15 @@ thread_local! {
 }
 
 /// Sango: the next layer pushed (the next `with_layer`) also cuts its
-/// quads, and those of every layer inside it, to `bounds` with rounded
-/// corners of `radii` (top left, top right, bottom right, bottom left),
-/// so square rows in a rounded frame leave its corners round. Text and
-/// pictures are not cut.
-pub fn round_next_layer(bounds: Rectangle, radii: [f32; 4]) {
-    NEXT_ROUNDING.with(|next| next.set(Some((bounds, radii))));
+/// quads, and those of every layer inside it, to `rounding`, so square
+/// rows in a rounded frame leave its corners round and its border line
+/// clear. A quad running along the line is drawn inside it, whole (see
+/// [`Rounding::fit`]). Text and pictures are cut to the square bounds;
+/// shadows may go past them (see [`Rounding::glow`]). A frame (`pixel`
+/// above 0) is given by its outer bounds and radii; the cut is the inside
+/// of its line.
+pub fn round_next_layer(rounding: Rounding) {
+    NEXT_ROUNDING.with(|next| next.set(Some(rounding)));
 }
 
 /// A stack of layers used for drawing.
@@ -120,9 +277,8 @@ impl<T: Layer> Stack<T> {
         let transformation = self.transformation();
         let parent = self.layers[self.current].rounding();
         let rounding = match NEXT_ROUNDING.with(std::cell::Cell::take) {
-            Some((rect, radii)) => {
-                let scale = transformation.scale_factor();
-                let new = Some((rect * transformation, radii.map(|r| r * scale)));
+            Some(rounding) => {
+                let new = Some(rounding.placed(transformation));
                 match parent[0] {
                     None => [new, None],
                     outer => [outer, new],

@@ -139,6 +139,9 @@ needless_lifetimes = "allow"
 [patch.crates-io]
 iced_graphics = { path = "vendor/iced_graphics" }
 iced_wgpu = { path = "vendor/iced_wgpu" }
+# iced_tiny_skia 0.14.0, which draws the window when no graphics driver
+# works, with the same rounded cuts of a frame's contents as iced_wgpu.
+iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
 # wgpu-hal 27.0.4 whose Vulkan acquire no longer loses the device when
 # the presentation engine is slow (the window froze for good after a
 # drag or a system-wide stall): upstream wgpu #9029 / #11000, plus the

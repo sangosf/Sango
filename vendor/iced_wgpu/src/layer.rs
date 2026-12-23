@@ -30,6 +30,22 @@ pub struct Layer {
 }
 
 impl Layer {
+    /// Sango: where the layer's text and pictures show: inside its cuts
+    /// too, so those of a row scrolled half out of a frame don't run over
+    /// its border line. Its quads' shadows may go past them.
+    pub fn content_bounds(&self) -> Rectangle {
+        self.rounding
+            .iter()
+            .flatten()
+            .fold(self.bounds, |bounds, cut| {
+                bounds.intersection(&cut.bounds).unwrap_or(Rectangle {
+                    width: 0.0,
+                    height: 0.0,
+                    ..bounds
+                })
+            })
+    }
+
     pub fn is_empty(&self) -> bool {
         self.quads.is_empty()
             && self.triangles.is_empty()
@@ -46,14 +62,21 @@ impl Layer {
         background: Background,
         transformation: Transformation,
     ) {
-        let bounds = quad.bounds * transformation;
+        let mut bounds = quad.bounds * transformation;
+        let mut border_radius: [f32; 4] =
+            (quad.border.radius * transformation.scale_factor()).into();
+
+        // Sango: a quad running under the border line of the frame it is
+        // in is drawn inside that line, its own outline whole.
+        for frame in self.rounding.iter().flatten() {
+            (bounds, border_radius) = frame.fit(bounds, border_radius);
+        }
 
         let quad = Quad {
             position: [bounds.x, bounds.y],
             size: [bounds.width, bounds.height],
             border_color: color::pack(quad.border.color),
-            border_radius: (quad.border.radius * transformation.scale_factor())
-                .into(),
+            border_radius,
             border_width: quad.border.width * transformation.scale_factor(),
             shadow_color: color::pack(quad.shadow.color),
             shadow_offset: (quad.shadow.offset * transformation.scale_factor())

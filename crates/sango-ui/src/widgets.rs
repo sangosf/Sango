@@ -1444,13 +1444,6 @@ impl<M> iced::advanced::Widget<M, Theme, iced::Renderer> for PixelSnap<'_, M> {
 /// (a row of its pixels doubled). Drawn here, the list moves in whole
 /// screen pixels and keeps its layout's fractions. Only the drawing
 /// moves, by under a screen pixel; layout, events and overlays stay.
-/// A list's rows kept off the side lines of the pane they sit in: a
-/// `.round_clip()` pane cuts its contents to the inside of its 1 px
-/// border, which cut the side lines of a row's hover outline off.
-pub fn inside_pane_border<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    iced::widget::container(content).padding([0.0, 1.0]).width(iced::Length::Fill).into()
-}
-
 pub fn scroll_snap<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     Element::new(ScrollSnap { content: content.into() })
 }

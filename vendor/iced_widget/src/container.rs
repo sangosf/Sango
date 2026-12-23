@@ -215,9 +215,10 @@ where
     /// rounded border, so square rows or backgrounds running to its
     /// edges leave its corners round and its border line showing. Their
     /// quads are cut on the curve; text and pictures to the square
-    /// bounds.
+    /// bounds. A row running along the border line is drawn inside it,
+    /// so an outline of its own keeps all four sides, and its glow goes
+    /// out past the [`Container`].
     pub fn round_clip(mut self) -> Self {
-        self.clip = true;
         self.round_clip = true;
         self
     }
@@ -385,16 +386,15 @@ where
             };
 
             if self.round_clip {
-                // Sango: the inside of the border, its corners rounded
-                // by what is left of the radius.
-                let width = style.border.width.max(0.0);
-                let inside = bounds.shrink(width);
-                let radii: [f32; 4] = style.border.radius.into();
                 crate::graphics::layer::round_next_layer(
-                    inside,
-                    radii.map(|r| (r - width).max(0.0)),
+                    crate::graphics::layer::Rounding {
+                        bounds,
+                        radii: style.border.radius.into(),
+                        line: style.border.width.max(0.0),
+                        pixel: 1.0 / crate::scrollable::pixel_scale(),
+                    },
                 );
-                renderer.with_layer(clipped_viewport, draw_content);
+                renderer.with_layer(*viewport, draw_content);
             } else {
                 draw_content(renderer);
             }
