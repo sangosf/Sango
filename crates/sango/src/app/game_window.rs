@@ -152,7 +152,13 @@ impl App {
     /// A game window's contents, with the session's input.
     pub(super) fn game_window_content(&self, id: iced::window::Id) -> Option<iced::Element<'_, Message>> {
         let screen = self.game_window(id)?.screen;
-        let view = crate::session::view::game_window_view(self.session_ctx(), screen).map(Message::Session);
+        let view = crate::session::view::game_window_view(self.session_ctx(), screen);
+        let view = iced::Element::from(
+            iced::widget::mouse_area(view)
+                .on_move(|_| crate::session::Message::MouseMoved)
+                .interaction(crate::session::view::idle_cursor(&self.session)),
+        )
+        .map(Message::Session);
         let replay_speed = self
             .session
             .active_as::<crate::session::replay::ReplaySession>()

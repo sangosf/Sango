@@ -137,6 +137,7 @@ impl State {
         let replay_paused =
             self.match_look.is_none() && self.active_as::<replay::ReplaySession>().is_some_and(|r| r.is_paused());
         let overlay_open = self.settings.shown() || self.spectator_settings.shown() || self.disconnect.shown();
+        let hide_after = if config.hide_mouse { config.mouse_hide_delay() } else { CONTROLS_HIDE_AFTER };
         let show_controls = self.controls_hovered
             || self.bar_menu_open
             || overlay_open
@@ -146,8 +147,11 @@ impl State {
             || self.scrub.tools_open
             // A right-click off the bar sends it away until the cursor
             // moves again, paused or not.
-            || (!self.controls_dismissed && (replay_paused || self.last_mouse_move.elapsed() < CONTROLS_HIDE_AFTER));
+            || (!self.controls_dismissed && (replay_paused || self.last_mouse_move.elapsed() < hide_after));
         self.controls_anim.set(show_controls, now);
+        // The cursor goes with the controls, except over the rest of the
+        // UI (see `finish_session_stack`).
+        self.cursor_hidden = config.hide_mouse && !show_controls;
         effect
     }
 
@@ -184,6 +188,7 @@ impl State {
         self.session_seq = self.session_seq.wrapping_add(1);
         self.last_mouse_move = std::time::Instant::now();
         self.controls_dismissed = false;
+        self.cursor_hidden = false;
         self.controls_anim = anim::Transition::new(true);
     }
 
@@ -526,11 +531,45 @@ impl State {
 }
 
 /// How long the cursor has to sit still before the floating
-/// controls slide away.
-pub(super) const CONTROLS_HIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(2500);
+/// controls slide away, while the mouse isn't set to hide after a time
+/// of the player's own ([`config::Config::hide_mouse`]).
+pub(super) const CONTROLS_HIDE_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// How long Esc must be held down to quit the active session. The
 /// countdown chip appears the moment the hold arms — no grace
 /// period; it's a compact HUD chip, not a dim, so an Esc tap just
 /// flashes it as feedback that the key registered.
 pub(super) const ESC_QUIT_HOLD: std::time::Duration = std::time::Duration::from_secs(3);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The cursor hides with the controls, once it sat still for the
+    /// player's own time, and shows again when it moves.
+    #[test]
+    fn the_cursor_hides_with_the_controls() {
+        let mut config = config::Config::default();
+        let mut state = State::new();
+        let ago = |s: u64| std::time::Instant::now().checked_sub(std::time::Duration::from_secs(s)).unwrap();
+        state.last_mouse_move = ago(3);
+        state.update(Message::NoOp, &config);
+        assert!(state.cursor_hidden);
+        state.update(Message::MouseMoved, &config);
+        assert!(!state.cursor_hidden);
+        // Resting on the bar keeps both.
+        state.last_mouse_move = ago(3);
+        state.update(Message::ControlsHovered(true), &config);
+        assert!(!state.cursor_hidden);
+        state.update(Message::ControlsHovered(false), &config);
+        assert!(state.cursor_hidden);
+        config.hide_mouse_seconds = 5;
+        state.update(Message::NoOp, &config);
+        assert!(!state.cursor_hidden);
+        // Turned off: the controls still go, the cursor stays.
+        config.hide_mouse = false;
+        state.update(Message::NoOp, &config);
+        assert!(!state.cursor_hidden);
+        assert!(!state.controls_anim.shown());
+    }
+}

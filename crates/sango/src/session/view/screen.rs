@@ -47,6 +47,17 @@ pub fn view(ctx: Ctx<'_>) -> Element<'_, Message> {
     }
 }
 
+/// The cursor where nothing under it asks for one of its own: hidden once
+/// it has sat still. Anything of the UI does ask (a panel's plain parts
+/// for `Idle`), so it stays visible there.
+pub fn idle_cursor(state: &State) -> iced::mouse::Interaction {
+    if state.cursor_hidden {
+        iced::mouse::Interaction::Hidden
+    } else {
+        iced::mouse::Interaction::None
+    }
+}
+
 /// Shared closer for every session screen: the topmost Esc
 /// hold-to-quit chip, then the cursor-wake mouse area.
 /// iced's mouse_area, not sweeten's: sweeten 0.14 gates all its
@@ -70,6 +81,7 @@ pub(super) fn finish_session_stack<'a>(
     iced::widget::mouse_area(stacked)
         .on_move(|_| Message::MouseMoved)
         .on_right_press(Message::RightPressed)
+        .interaction(idle_cursor(state))
         .into()
 }
 

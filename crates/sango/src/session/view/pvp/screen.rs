@@ -146,7 +146,13 @@ fn match_screen<'a>(
     let game = container(game_stack).width(Fill).height(Fill);
     let layout = column![game]
         .push_maybe(
-            show_netgraph.then(|| telemetry_panel(lang, look, state, ctx.net_sim_tester).map(SessionMessage::Pvp)),
+            show_netgraph.then(|| {
+                // Its own `Idle`: the cursor doesn't hide over it.
+                iced::widget::mouse_area(
+                    telemetry_panel(lang, look, state, ctx.net_sim_tester).map(SessionMessage::Pvp),
+                )
+                .interaction(iced::mouse::Interaction::Idle)
+            }),
         )
         .width(Fill)
         .height(Fill);

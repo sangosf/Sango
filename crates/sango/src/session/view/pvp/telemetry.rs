@@ -758,9 +758,12 @@ pub(super) fn frame_delay_overlay<'a>(
     if !state.frame_delay_control.visible(now) {
         return None;
     }
-    let popup = container(frame_delay_control(lang, pvp))
-        .padding(12)
-        .style(widgets::panel);
+    let popup = iced::widget::mouse_area(
+        container(frame_delay_control(lang, pvp))
+            .padding(12)
+            .style(widgets::panel),
+    )
+    .interaction(iced::mouse::Interaction::Idle);
     Some(
         container(anim::pop(popup, state.frame_delay_control.progress(now), 8.0))
             .width(Fill)
@@ -1125,7 +1128,8 @@ pub(super) fn net_sim_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State
             .padding(12)
             .style(widgets::panel),
     )
-    .on_press(Message::Nothing);
+    .on_press(Message::Nothing)
+    .interaction(iced::mouse::Interaction::Idle);
     Some(
         container(anim::pop(popup, state.net_sim_control.progress(now), 8.0))
             .width(Fill)

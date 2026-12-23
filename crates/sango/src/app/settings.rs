@@ -203,6 +203,8 @@ impl App {
             C::ShowFps(b) => self.config.show_fps = b,
             // The game's windows open or close after this message.
             C::GameWindow(g) => self.config.game_window = g,
+            C::HideMouse(b) => self.config.hide_mouse = b,
+            C::HideMouseSeconds(n) => self.config.hide_mouse_seconds = n,
             C::HideNetgraph(b) => {
                 self.config.hide_netgraph = b;
                 if b {

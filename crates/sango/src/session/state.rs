@@ -226,6 +226,9 @@ pub struct State {
     /// it, without waiting for the idle timer: hidden (a paused replay
     /// too) until the cursor next moves.
     pub controls_dismissed: bool,
+    /// The mouse cursor is hidden over the game: it sat still long enough,
+    /// and the floating controls are away too.
+    pub cursor_hidden: bool,
     /// A transport-bar dropdown is open — pins the bar (and its hover
     /// strip) like `controls_hovered` does, which can't cover this
     /// case itself: see [`Message::BarMenuToggled`].
@@ -297,6 +300,7 @@ impl Default for State {
             last_mouse_move: std::time::Instant::now(),
             controls_hovered: false,
             controls_dismissed: false,
+            cursor_hidden: false,
             bar_menu_open: false,
             copied: None,
             esc_hold: None,

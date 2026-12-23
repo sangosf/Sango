@@ -60,6 +60,9 @@ pub struct State {
     /// Graphics, Manual mode: screen place boxes as typed, while what is
     /// typed isn't (yet) a number the place takes.
     pub place_drafts: std::collections::HashMap<PlaceBox, String>,
+    /// Graphics: the seconds before the mouse hides as typed, while that
+    /// isn't a number they take (an emptied box).
+    pub hide_mouse_draft: Option<String>,
 }
 
 /// One screen place box in Graphics' Manual mode: the Custom layout's
@@ -173,6 +176,20 @@ impl State {
             Message::ToggleFastVsync(b) => Some(ConfigChange::FastVsync(b)),
             Message::ToggleNetgraphMovesScreen(b) => Some(ConfigChange::NetgraphMovesScreen(b)),
             Message::ToggleHideNetgraph(b) => Some(ConfigChange::HideNetgraph(b)),
+            Message::ToggleHideMouse(b) => {
+                self.hide_mouse_draft = None;
+                Some(ConfigChange::HideMouse(b))
+            }
+            Message::HideMouseTyped(s) => {
+                let s: String = s.chars().filter(|c| c.is_ascii_digit()).take(2).collect();
+                let seconds = s.parse().ok().filter(|n| *n > 0);
+                self.hide_mouse_draft = seconds.is_none().then_some(s);
+                seconds.map(ConfigChange::HideMouseSeconds)
+            }
+            Message::HideMouseStepped(n) => {
+                self.hide_mouse_draft = None;
+                Some(ConfigChange::HideMouseSeconds(n))
+            }
             Message::ToggleShowFps(b) => Some(ConfigChange::ShowFps(b)),
             Message::GameWindowChanged(g) => Some(ConfigChange::GameWindow(g)),
             Message::ToggleFullscreen(b) => Some(ConfigChange::Fullscreen(b)),

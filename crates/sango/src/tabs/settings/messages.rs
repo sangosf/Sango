@@ -78,6 +78,11 @@ pub enum Message {
     ToggleFastVsync(bool),
     ToggleNetgraphMovesScreen(bool),
     ToggleHideNetgraph(bool),
+    ToggleHideMouse(bool),
+    /// The seconds before the mouse hides, as typed.
+    HideMouseTyped(String),
+    /// The arrows beside them.
+    HideMouseStepped(u32),
     ToggleShowFps(bool),
     GameWindowChanged(crate::config::GameWindow),
     ToggleFullscreen(bool),
@@ -166,6 +171,8 @@ pub enum ConfigChange {
     FastVsync(bool),
     NetgraphMovesScreen(bool),
     HideNetgraph(bool),
+    HideMouse(bool),
+    HideMouseSeconds(u32),
     ShowFps(bool),
     GameWindow(crate::config::GameWindow),
     Fullscreen(bool),

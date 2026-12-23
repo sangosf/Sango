@@ -134,7 +134,9 @@ pub(super) fn unlock_overlay<'a>(lang: &'a LanguageIdentifier, r: &ReplaySession
     // The theme's panel, as the players' spectate card.
     let panel = container(body).padding(14).style(widgets::panel);
     // A press on the card stays on it; anywhere else closes it.
-    let panel = iced::widget::mouse_area(panel).on_press(Message::Nothing);
+    let panel = iced::widget::mouse_area(panel)
+        .on_press(Message::Nothing)
+        .interaction(iced::mouse::Interaction::Idle);
     let away = iced::widget::mouse_area(iced::widget::Space::new().width(Fill).height(Fill)).on_press(Message::ToggleUnlock);
     Some(
         iced::widget::stack![
