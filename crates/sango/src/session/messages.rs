@@ -501,7 +501,8 @@ impl State {
                 }
                 match sample {
                     Some(s) => {
-                        self.metric_history.push_back(s);
+                        let shown = super::update::pvp::SHOWN_DEPTH.load(std::sync::atomic::Ordering::Relaxed);
+                        self.metric_history.push_back(s.with_shown_depth(shown));
                         while self.metric_history.len() > METRIC_HISTORY_LEN {
                             self.metric_history.pop_front();
                         }

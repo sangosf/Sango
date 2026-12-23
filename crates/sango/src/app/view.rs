@@ -869,6 +869,18 @@ fn debug_view<'a>(
                 .on_toggle(Message::DebugReplayAsMatch),
             text(t!(lang, "debug-replay-as-match-tip")).size(13),
             playback.view(lang),
+            text(t!(lang, "debug-shown-depth")).size(14),
+            {
+                use crate::session::update::pvp::{SHOWN_DEPTH, SHOWN_DEPTH_MAX};
+                use widgets::Choice;
+                let shown = SHOWN_DEPTH.load(std::sync::atomic::Ordering::Relaxed);
+                let options: Vec<Choice<u8>> = std::iter::once(Choice::new(0u8, t!(lang, "debug-shown-depth-real")))
+                    .chain((1..=SHOWN_DEPTH_MAX).map(|n| Choice::new(n, n.to_string())))
+                    .collect();
+                let selected = options.iter().find(|c| u32::from(c.value) == shown).cloned();
+                widgets::picker(options, selected, |c: Choice<u8>| Message::DebugShownDepth(c.value))
+            },
+            text(t!(lang, "debug-shown-depth-tip")).size(13),
             checkbox(hold_guessed)
                 .label(t!(lang, "debug-hold-guessed"))
                 .on_toggle(Message::DebugHoldGuessed),

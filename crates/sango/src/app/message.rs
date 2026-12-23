@@ -120,6 +120,8 @@ pub enum Message {
     /// Debug tab: what fills a gap in the sound
     /// ([`GapMode`](sango_session::audio::edges::GapMode)). Not saved.
     DebugGapMode(u8),
+    /// Debug tab: how deep the netgraph shows every rollback (0 = as it is).
+    DebugShownDepth(u8),
     /// Debug tab: record what goes to the speakers; unticking writes
     /// the file.
     DebugRecordSound(bool),

@@ -229,6 +229,10 @@ impl App {
                 sango_session::audio::edges::GAP_MODE.store(m, std::sync::atomic::Ordering::Relaxed);
                 iced::Task::none()
             }
+            Message::DebugShownDepth(n) => {
+                crate::session::update::pvp::SHOWN_DEPTH.store(n.into(), std::sync::atomic::Ordering::Relaxed);
+                iced::Task::none()
+            }
             Message::DebugRunAhead(n) => {
                 let n = u32::from(n).min(sango_session::singleplayer::RUN_AHEAD_MAX);
                 sango_session::singleplayer::RUN_AHEAD.store(n, std::sync::atomic::Ordering::Relaxed);

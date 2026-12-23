@@ -34,7 +34,22 @@ impl MetricSample {
             round: pvp.round_stats().map(|s| (s.skew, s.depth, s.lead)),
         }
     }
+
+    /// With every rollback shown [`SHOWN_DEPTH`] deep, when that is set.
+    pub(in crate::session) fn with_shown_depth(mut self, shown: u32) -> Self {
+        if let Some((_, depth, _)) = self.round.as_mut().filter(|(_, depth, _)| shown > 0 && *depth > 0) {
+            *depth = shown;
+        }
+        self
+    }
 }
+
+/// Debug tab: how deep the netgraph shows every rollback, whatever its real
+/// depth (0 = as it is). For trailer footage: only the graph changes, never
+/// the match. Off at every launch.
+pub static SHOWN_DEPTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// The deepest the Debug tab offers for it.
+pub const SHOWN_DEPTH_MAX: u8 = 10;
 
 /// How many frames of telemetry the sparklines retain (~3 s at 60 fps).
 pub(in crate::session) const METRIC_HISTORY_LEN: usize = 180;
@@ -500,4 +515,19 @@ pub(crate) fn update(state: &mut State, msg: Message, lang: &unic_langid::Langua
         }
     }
     None
+}
+
+#[cfg(test)]
+mod shown_depth_tests {
+    use super::*;
+
+    #[test]
+    fn only_rollbacks_show_the_set_depth() {
+        let sample = |depth| MetricSample { tps: 60.0, fps_target: 60.0, ping_ms: Some(128), round: Some((1, depth, 4)) };
+        assert_eq!(sample(1).with_shown_depth(2).round, Some((1, 2, 4)));
+        assert_eq!(sample(5).with_shown_depth(2).round, Some((1, 2, 4)));
+        // No rollback stays none, and off changes nothing.
+        assert_eq!(sample(0).with_shown_depth(2).round, Some((1, 0, 4)));
+        assert_eq!(sample(3).with_shown_depth(0).round, Some((1, 3, 4)));
+    }
 }
