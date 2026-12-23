@@ -23,6 +23,7 @@ pub mod identity;
 
 mod actions;
 mod components;
+mod keep_state;
 // Shared with the app's reorder lists (the Patches Selection screen).
 use sango_ui::drag_scroll;
 mod smooth_scroll;
@@ -38,6 +39,7 @@ pub use components::{
     reorder_drag_style, reorder_list, sort_controls, sorted_library_header, stat, tooltip_style,
 };
 pub use drag_scroll::drag_scrolling;
+pub use keep_state::keep_state;
 pub use on_top::on_top;
 pub use wrap_bar::{bleed, wrap_bar, WrapBar};
 /// The drag gesture a [`reorder_list`] reports, for a game's editor crate to

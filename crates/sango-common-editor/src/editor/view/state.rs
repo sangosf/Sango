@@ -453,12 +453,14 @@ impl State {
     /// preferences a reader chose, which outlive the save they were
     /// chosen over.
     ///
-    /// Everything else stays this state's own — the scroll ids are
-    /// per-instance identities, the animations belong to the body
-    /// coming in, and an edit session never crosses over (the rebuild
-    /// this exists for is what ends one).
+    /// Everything else stays this state's own — the animations belong
+    /// to the body coming in, and an edit session never crosses over
+    /// (the rebuild this exists for is what ends one).
     pub fn carry_position_from(&mut self, other: &Self) {
         self.active_tab = other.active_tab;
+        // How far down the panes are scrolled is kept under this id while
+        // the editor is off screen (see `keep_state`).
+        self.body_scroll_id = other.body_scroll_id.clone();
         self.reviewing = other.reviewing;
         self.prev_tab = other.prev_tab;
         self.folder_grouped = other.folder_grouped;

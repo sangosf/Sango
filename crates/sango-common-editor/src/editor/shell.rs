@@ -97,17 +97,27 @@ impl<G: GameSaveEditor + 'static> sango_gamesupport::SaveEditor for SaveEditorSh
         inline_actions: bool,
         editable: bool,
     ) -> iced::Element<'a, std::sync::Arc<dyn sango_gamesupport::SaveEditorMessage>> {
-        crate::editor::view::view(
+        let state = view_state(&*data.state);
+        let view = crate::editor::view::view(
             lang,
             loaded::open(data),
-            view_state(&*data.state),
+            state,
             streamer_mode,
             play_button,
             widen_button,
             inline_actions,
             editable,
-        )
-        .map(wrap)
+        );
+        // The Play tab's editor (the only editable one) comes back from
+        // the Patches Selection screen and from the other tabs scrolled
+        // as it was left. The scroll id is this state's own, so a save
+        // loaded meanwhile starts at the top.
+        let view = if editable {
+            crate::editor::view::keep_state(view, state.body_scroll_id.clone())
+        } else {
+            view
+        };
+        view.map(wrap)
     }
 
     fn update(
