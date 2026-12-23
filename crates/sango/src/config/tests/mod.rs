@@ -114,7 +114,7 @@ fn every_key() -> serde_json::Value {
         "netgraph_moves_screen": true,
         "hide_netgraph": true,
         "hide_mouse": false,
-        "hide_mouse_seconds": 5,
+        "hide_mouse_seconds": 1.5,
         "show_fps": true,
         "game_window": "TwoWindows",
         "game_window_places": [{ "position": [-1900.0, 40.0], "size": [800.0, 600.0], "fullscreen": true }, { "position": null, "size": null, "fullscreen": false }],
@@ -235,7 +235,7 @@ fn an_old_config_missing_keys_still_loads() {
     assert!(config.enable_updater);
     assert!(!config.hide_netgraph);
     assert!(config.hide_mouse);
-    assert_eq!(config.hide_mouse_seconds, 2);
+    assert_eq!(config.hide_mouse_seconds, 2.0);
     assert_eq!(config.ui_scale, 1.0);
     assert_eq!(config.volume, 1.0);
     assert_eq!(config.pvp_setup_pane_widths, [0.0; 2]);

@@ -563,7 +563,7 @@ mod tests {
         assert!(!state.cursor_hidden);
         state.update(Message::ControlsHovered(false), &config);
         assert!(state.cursor_hidden);
-        config.hide_mouse_seconds = 5;
+        config.hide_mouse_seconds = 3.5;
         state.update(Message::NoOp, &config);
         assert!(!state.cursor_hidden);
         // Turned off: the controls still go, the cursor stays.

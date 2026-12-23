@@ -143,8 +143,8 @@ pub struct Config {
     /// Hide the mouse cursor over the game once it has sat still for
     /// `hide_mouse_seconds`, along with the floating controls.
     pub hide_mouse: bool,
-    /// 1 to [`MAX_HIDE_MOUSE_SECONDS`].
-    pub hide_mouse_seconds: u32,
+    /// More than 0, up to [`MAX_HIDE_MOUSE_SECONDS`].
+    pub hide_mouse_seconds: f32,
     /// Show the frames per second the game screen gets, in a corner of
     /// every session.
     pub show_fps: bool,
@@ -393,7 +393,7 @@ impl Default for Config {
             netgraph_moves_screen: false,
             hide_netgraph: false,
             hide_mouse: true,
-            hide_mouse_seconds: 2,
+            hide_mouse_seconds: 2.0,
             show_debug_tab: false,
             net_sim_tester: false,
             hide_spectate_name: false,
@@ -477,11 +477,11 @@ impl Config {
 }
 
 /// The longest wait before the mouse hides, melonDS's own.
-pub const MAX_HIDE_MOUSE_SECONDS: u32 = 99;
+pub const MAX_HIDE_MOUSE_SECONDS: f32 = 99.0;
 
 impl Config {
     /// How long the mouse sits still before it hides.
     pub fn mouse_hide_delay(&self) -> std::time::Duration {
-        std::time::Duration::from_secs(self.hide_mouse_seconds.clamp(1, MAX_HIDE_MOUSE_SECONDS) as u64)
+        std::time::Duration::from_secs_f32(self.hide_mouse_seconds.clamp(0.0, MAX_HIDE_MOUSE_SECONDS))
     }
 }

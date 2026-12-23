@@ -60,8 +60,8 @@ pub struct State {
     /// Graphics, Manual mode: screen place boxes as typed, while what is
     /// typed isn't (yet) a number the place takes.
     pub place_drafts: std::collections::HashMap<PlaceBox, String>,
-    /// Graphics: the seconds before the mouse hides as typed, while that
-    /// isn't a number they take (an emptied box).
+    /// Graphics: the seconds before the mouse hides, as typed ("2." on
+    /// the way to "2.5").
     pub hide_mouse_draft: Option<String>,
 }
 
@@ -181,14 +181,21 @@ impl State {
                 Some(ConfigChange::HideMouse(b))
             }
             Message::HideMouseTyped(s) => {
-                let s: String = s.chars().filter(|c| c.is_ascii_digit()).take(2).collect();
-                let seconds = s.parse().ok().filter(|n| *n > 0);
-                self.hide_mouse_draft = seconds.is_none().then_some(s);
+                // Digits and one point (a comma counts as one).
+                let mut point = false;
+                let s: String = s
+                    .chars()
+                    .map(|c| if c == ',' { '.' } else { c })
+                    .filter(|c| c.is_ascii_digit() || (*c == '.' && !std::mem::replace(&mut point, true)))
+                    .take(5)
+                    .collect();
+                // What isn't a time leaves the last one in place.
+                let seconds = s
+                    .parse()
+                    .ok()
+                    .filter(|n| *n > 0.0 && *n <= crate::config::MAX_HIDE_MOUSE_SECONDS);
+                self.hide_mouse_draft = Some(s);
                 seconds.map(ConfigChange::HideMouseSeconds)
-            }
-            Message::HideMouseStepped(n) => {
-                self.hide_mouse_draft = None;
-                Some(ConfigChange::HideMouseSeconds(n))
             }
             Message::ToggleShowFps(b) => Some(ConfigChange::ShowFps(b)),
             Message::GameWindowChanged(g) => Some(ConfigChange::GameWindow(g)),
@@ -230,6 +237,35 @@ impl State {
                 self.held.apply(&ev);
                 None
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The seconds before the mouse hides are typed a character at a
+    /// time: the box keeps what is typed, and only a time is applied.
+    #[test]
+    fn mouse_seconds_take_decimals() {
+        let mut state = State::default();
+        for (typed, shown, applied) in [
+            ("2.", "2.", Some(2.0)),
+            ("2.5", "2.5", Some(2.5)),
+            ("0,5", "0.5", Some(0.5)),
+            ("", "", None),
+            ("0", "0", None),
+            ("1.2.5s", "1.25", Some(1.25)),
+            ("500", "500", None),
+        ] {
+            let got = match state.change(Message::HideMouseTyped(typed.into())) {
+                Some(ConfigChange::HideMouseSeconds(n)) => Some(n),
+                None => None,
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(got, applied, "{typed}");
+            assert_eq!(state.hide_mouse_draft.as_deref(), Some(shown));
         }
     }
 }

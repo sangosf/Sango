@@ -482,37 +482,22 @@ pub(crate) fn ui_scale_choice(scale: f32) -> Choice<f32> {
     Choice::new(scale, format!("{}%", (scale * 100.0).round() as u32))
 }
 
-/// The seconds the mouse sits still before it hides: a number to type,
-/// with arrows. Grayed out while the mouse doesn't hide.
+/// The seconds the mouse sits still before it hides, typed. Grayed out
+/// while the mouse doesn't hide.
 fn hide_mouse_seconds_row<'a>(
     lang: &'a LanguageIdentifier,
     config: &'a config::Config,
     state: &'a State,
 ) -> Element<'a, Message> {
     let on = config.hide_mouse;
-    let seconds = config.hide_mouse_seconds;
-    let shown = state.hide_mouse_draft.clone().unwrap_or_else(|| seconds.to_string());
-    let field = text_input("2", &shown)
+    let seconds = config.hide_mouse_seconds.to_string();
+    let shown = state.hide_mouse_draft.as_ref().unwrap_or(&seconds);
+    let field = text_input(&seconds, shown)
         .on_input_maybe(on.then_some(Message::HideMouseTyped))
         .padding(STANDARD_PADDING)
-        .width(Length::Fixed(48.0))
+        .width(Length::Fixed(80.0))
         .style(widgets::chunky_text_input);
-    let arrow = |icon: Icon, to: u32| {
-        let to = to.clamp(1, config::MAX_HIDE_MOUSE_SECONDS);
-        iced::widget::button(icon.widget().size(14.0))
-            .padding([4.0, 6.0])
-            .style(widgets::neutral)
-            .on_press_maybe((on && to != seconds).then_some(Message::HideMouseStepped(to)))
-    };
-    let content = iced::widget::row![
-        field,
-        arrow(Icon::ChevronUp, seconds.saturating_add(1)),
-        arrow(Icon::ChevronDown, seconds.saturating_sub(1)),
-        text(t!(lang, "settings-hide-mouse-seconds")).size(TEXT_CAPTION),
-    ]
-    .spacing(6)
-    .align_y(Alignment::Center);
-    let row = option_row::<Message>(t!(lang, "settings-hide-mouse-after"), content);
+    let row = option_row::<Message>(t!(lang, "settings-hide-mouse-after"), field);
     container(row)
         .style(move |theme: &iced::Theme| container::Style {
             text_color: (!on).then(|| widgets::muted_color(theme)),
