@@ -3,8 +3,9 @@
 # ($CARGO_TARGET_DIR/release/build.sh: the gnullvm release build with the
 # ref/ melonDS and getgud patches, SF3 only) unless --no-build is given,
 # then packages that same sango.exe instead of rebuilding with MSVC like
-# win/build.sh does. A running release sango.exe is closed first so the
-# build can replace it.
+# win/build.sh does. No running Sango is closed: the installed one doesn't
+# use this build's files. Only a copy started from the release folder
+# would keep the build from replacing it, and has to be closed by hand.
 #
 # Needs: makensis (NSIS 3) and Python with mako, semver and toml.
 # Output: $CARGO_TARGET_DIR/installer/sango-x86_64-windows.exe
@@ -24,7 +25,6 @@ fi
 
 if [ "${1:-}" != "--no-build" ]; then
     [ -f "${release}/build.sh" ] || { echo "missing ${release}/build.sh" >&2; exit 1; }
-    taskkill //IM sango.exe //F >/dev/null 2>&1 || true
     bash "${release}/build.sh"
 fi
 
