@@ -37,5 +37,9 @@ sango-net = { path = "../sango-net" }
 sango-platform = { path = "../sango-platform" }
 tango-signaling.workspace = true
 
+# The tests' lobbies meet over this computer's own network.
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
+
 [lints]
 workspace = true

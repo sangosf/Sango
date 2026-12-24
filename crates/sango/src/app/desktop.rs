@@ -6,6 +6,11 @@ use crate::{discord, netplay, session};
 /// Allow PvP's bounded Goodbye send to finish before the runtime exits.
 const PVP_EXIT_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
 
+/// How long the app stays when it quits from a lobby: its connection says
+/// that it closes once the other side has what it was sent, a round trip
+/// and a little more.
+const LOBBY_CLOSES: std::time::Duration = std::time::Duration::from_millis(400);
+
 pub(super) fn copy_html_to_clipboard(text: String, html: String) {
     tokio::task::spawn_blocking(move || match arboard::Clipboard::new() {
         Ok(mut cb) => {
@@ -237,8 +242,24 @@ impl App {
                 },
                 |_| Message::Exit,
             )
+        } else if self.connecting_or_in_lobby() {
+            // Leave as the Leave button does, and stay until the opponent
+            // has heard it: the connection closes from the runtime's tasks.
+            self.exit_pending = true;
+            self.netplay.disconnect();
+            iced::Task::perform(tokio::time::sleep(LOBBY_CLOSES), |_| Message::Exit)
         } else {
             iced::exit()
         }
+    }
+
+    /// Whether netplay is up or coming up: connecting, in the lobby, or
+    /// making the match.
+    fn connecting_or_in_lobby(&self) -> bool {
+        self.netplay.handoff_pending()
+            || !matches!(
+                self.netplay.phase,
+                netplay::Phase::Idle | netplay::Phase::Failed { .. }
+            )
     }
 }
