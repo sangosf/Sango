@@ -50,8 +50,8 @@ export default (kit) => {
   const RADIO_TOWER = icons.RADIO_TOWER_ICON ?? "";
   const LINK = icons.LINK_ICON ?? "";
 
-  // The play link's host as the address bar shows it.
-  const host = String(baseUrl || "https://sango.f-00.xyz").replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  // The play link in full, so it works when copied and pasted.
+  const site = String(baseUrl || "https://sango.f-00.xyz").replace(/\/+$/, "");
 
   const sections = [
     {
@@ -189,7 +189,7 @@ ${panels}
 <div class="landing-join-item">
 <h3>${LINK}<span>Play with a link code</span></h3>
 <p>Share a link code to match against an opponent or simply start searching to use the default code. You can also just send a play link that opens Sango and starts searching automatically:</p>
-<p class="landing-code-sample"><code>${esc(host)}/play/CODE</code></p>
+<p class="landing-code-sample"><code>${esc(site)}/play/CODE</code></p>
 </div>
 <div class="landing-join-item">
 <h3>${RADIO_TOWER}<span>Watch live matches</span></h3>
