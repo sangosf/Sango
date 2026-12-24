@@ -18,6 +18,16 @@ export default (kit) => {
   const SOURCE_URL = "https://github.com/sangosf/sango";
   const DOWNLOAD_URL = `${SOURCE_URL}/releases/latest/download/sango-x86_64-windows.exe`;
   const VERSION = "1.0.0";
+  // When Sango comes out: until then the download button is grayed out,
+  // its tooltip "Coming soon" while this is null, then "Releasing in
+  // <time left>" once a date is set; from that moment it downloads. Set
+  // it here, as an ISO time with its zone, e.g. "2027-01-31T18:00:00+01:00".
+  const RELEASE_AT = null;
+  const releaseMs = RELEASE_AT ? Date.parse(RELEASE_AT) : NaN;
+  const released = Number.isFinite(releaseMs) && releaseMs <= Date.now();
+  const download = released
+    ? `<a class="open landing-download" href="${DOWNLOAD_URL}">`
+    : `<a class="open landing-download" role="link" tabindex="0" aria-disabled="true" data-href="${DOWNLOAD_URL}" data-tip="Coming soon"${Number.isFinite(releaseMs) ? ` data-release-at="${releaseMs}"` : ""}>`;
   const make = icons.icon ?? ((paths) => `<svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`);
 
   // Lucide (ISC) path data. The app's own icons for its tabs: Gamepad,
@@ -150,7 +160,7 @@ ${iconUrl ? `<div class="landing-logo"><img src="${esc(iconUrl)}" width="512" he
 <h1 id="landing-title"><span class="landing-wordmark">Sango</span> <span class="landing-headline">A rollback netcode solution for the Mega Man Star Force series of games.</span></h1>
 <p class="landing-sub">Free and open-source, based on <a href="https://tango.n1gp.net/" target="_blank" rel="noopener">Tango</a> and the <a href="https://github.com/tangobattle/getgud" target="_blank" rel="noopener">getgud</a> library.</p>
 <div class="landing-actions">
-<a class="open landing-download" href="${DOWNLOAD_URL}"><canvas class="open-plate" aria-hidden="true" hidden></canvas>${DOWNLOAD}<span class="open-label">Download ${VERSION}</span></a>
+${download}<canvas class="open-plate" aria-hidden="true" hidden></canvas>${DOWNLOAD}<span class="open-label">Download ${VERSION}</span></a>
 <a class="copy-code landing-button" href="${SOURCE_URL}" data-tip="Free and open source under GPL-3.0">${CODE}<span>Source code</span></a>
 </div>
 <p class="landing-legal">To be able to play, you need your own copies of the games, dumped from your own cartridges. Sango ships none of the games' data.</p>
@@ -949,6 +959,36 @@ body.landing .landing-sub a:hover {
   // a block so nothing clashes with the site script's top-level names.
   const script = String.raw`
 {
+  // The download button before the release: the time left in its tooltip,
+  // counted down live, and the button turns on when it reaches zero.
+  const download = document.querySelector(".landing-download[aria-disabled]");
+  const releaseAt = Number(download?.dataset.releaseAt);
+  if (download) download.addEventListener("click", (event) => {
+    if (download.hasAttribute("aria-disabled")) event.preventDefault();
+  });
+  if (download && Number.isFinite(releaseAt)) {
+    const left = (ms) => {
+      const s = Math.ceil(ms / 1000);
+      const parts = [[Math.floor(s / 86400), "d"], [Math.floor(s / 3600) % 24, "h"], [Math.floor(s / 60) % 60, "m"], [s % 60, "s"]];
+      const first = parts.findIndex(([n]) => n > 0);
+      return parts.slice(Math.max(0, Math.min(first, 3))).map(([n, u]) => n + u).join(" ");
+    };
+    const tick = () => {
+      const ms = releaseAt - Date.now();
+      if (ms <= 0) {
+        clearInterval(timer);
+        download.href = download.dataset.href;
+        for (const name of ["aria-disabled", "role", "tabindex", "data-tip", "data-release-at", "data-href"]) download.removeAttribute(name);
+        if (tipAnchor === download) showTooltip(null);
+        paintOpenButton(download);
+        return;
+      }
+      download.dataset.tip = "Releasing in " + left(ms);
+      if (tipAnchor === download) { tipText.textContent = download.dataset.tip; placeTooltip(); }
+    };
+    const timer = setInterval(tick, 1000);
+    tick();
+  }
   const tourWindow = document.querySelector(".landing-window");
   const tourList = tourWindow?.querySelector('[role="tablist"]');
   const tourTabs = [...(tourList?.querySelectorAll('[role="tab"]') ?? [])];
