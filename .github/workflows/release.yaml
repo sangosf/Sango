@@ -50,7 +50,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          draft: true
           # Every release starts as a draft: nothing is public (or offered
           # by the updater) until it is published by hand on GitHub.
           draft: true
@@ -134,6 +133,17 @@ jobs:
         shell: bash
         run: ./win/build.sh
 
+      # Public builds ship the built-in Patches only: nothing from a
+      # tester bundle (SANGO_BUNDLE_MODS is never set here).
+      - name: No bundled Mods or Patches
+        shell: bash
+        run: |
+          7z l dist/sango-x86_64-windows.exe > contents.txt
+          if grep -i -E '\.sangomod|[\\/]mods[\\/]' contents.txt; then
+            echo "the installer carries packages" >&2
+            exit 1
+          fi
+
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
@@ -141,98 +151,3 @@ jobs:
           files: |
             ./dist/sango-x86_64-windows.exe
             ./dist/sango-x86_64-windows.pdb
-
-  release-mac-universal:
-    runs-on: macos-15
-    needs: create-release
-    env:
-      CMAKE_POLICY_VERSION_MINIMUM: 3.5
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - run: git fetch --tags --force
-
-      - name: Install Protoc
-        uses: arduino/setup-protoc@v3
-        with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-          targets: x86_64-apple-darwin, aarch64-apple-darwin
-
-      # See the note in release-win32-x64: after the toolchain, and it
-      # restores both target/aarch64-apple-darwin and
-      # target/x86_64-apple-darwin for the lipo'd universal build.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: release-dist
-          save-if: false
-
-      # using venv to avoid: "The directory '/Users/runner/Library/Caches/pip' or its parent directory is not owned or is not writable by the current user"
-      - name: Build
-        run: |
-          python3 -m venv ./macos/venv
-          source ./macos/venv/bin/activate
-          python3 -m pip install semver==3.0.0-dev3 toml dmgbuild pyobjc-framework-Quartz mako
-          ./macos/build.sh
-
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          draft: true
-          files: |
-            ./dist/sango-macos.dmg
-
-  release-linux-x86_64:
-    # Pin to Ubuntu 22.04 so the produced binary links against an older glibc
-    # and stays runnable on the broadest spread of user distributions.
-    runs-on: ubuntu-22.04
-    needs: create-release
-    env:
-      CMAKE_POLICY_VERSION_MINIMUM: 3.5
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - run: git fetch --tags --force
-
-      - name: Install Protoc
-        uses: arduino/setup-protoc@v3
-        with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-          targets: x86_64-unknown-linux-gnu
-
-      # See the note in release-win32-x64.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: release-dist
-          save-if: false
-
-      - name: Install Python build deps
-        run: sudo pip3 install semver==3.0.0-dev3 toml mako
-
-      - name: Install system packages
-        run: |
-          sudo apt-get update -y
-          sudo apt-get upgrade -y
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y alsa build-essential clang cmake curl fuse git libnss3 librust-atk-dev librust-gdk-pixbuf-dev librust-gdk-sys-dev librust-pango-dev libsdl2-dev pkgconf sudo wget
-
-      - name: Build
-        run: ./linux/build.sh
-
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          draft: true
-          # The .debug sidecar is the split-out DWARF, published for
-          # offline crash symbolication like the Windows .pdb.
-          files: |
-            ./dist/sango-x86_64-linux.AppImage
-            ./dist/sango-x86_64-linux.debug

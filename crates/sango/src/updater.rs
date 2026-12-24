@@ -2,7 +2,7 @@
 //!
 //! Lifecycle:
 //!
-//!   1. Query GitHub for the latest tango release.
+//!   1. Query GitHub for the latest Sango release.
 //!   2. If newer than the current build, stream the platform's
 //!      installer asset to `<data>/updater/incomplete`.
 //!   3. On clean download, rename → `pending.<ext>`.
@@ -23,14 +23,14 @@ use tokio::io::AsyncWriteExt;
 // only ever act on the newest release we can run (the page would have
 // to be all-prereleases-newer-than-latest-stable to hide anything
 // from a stable-channel user, and then only until the next stable).
-/// Off until Sango has a release feed of its own: the URL below is
-/// upstream Tango's, so updating would replace Sango with Tango. While
-/// false the updater never starts and a downloaded installer is never
-/// run; Settings still shows the setting, saying this build doesn't
-/// update, and About shows no updater status.
-pub const AVAILABLE: bool = false;
+/// Whether this build has an updater at all. While false the updater
+/// never starts, a downloaded installer is never run and Settings/About
+/// don't show updater controls.
+pub const AVAILABLE: bool = true;
 
-const GITHUB_RELEASES_URL: &str = "https://api.github.com/repos/tangobattle/tango/releases?per_page=10";
+/// Sango's own releases. Drafts aren't listed, so a release is offered
+/// only once it is published, and nothing is while the repo is private.
+const GITHUB_RELEASES_URL: &str = "https://api.github.com/repos/sangosf/sango/releases?per_page=10";
 
 /// Debug tab: About and the update pop-up show a made-up update, one
 /// patch version ahead of this build. Nothing is downloaded, and Update

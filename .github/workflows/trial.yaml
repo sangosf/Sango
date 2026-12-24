@@ -1,0 +1,119 @@
+name: trial
+
+# A private trial of the release build: the same Windows installer
+# release.yaml makes, from a push to the `release` branch (or by hand),
+# kept as a workflow artifact for 7 days. No tag, no GitHub release,
+# nothing the updater can see.
+on:
+  push:
+    branches: ["release"]
+  workflow_dispatch:
+
+# melonds-rs (with its melonDS submodule), melonds-rollback and getgud
+# are private repos in the sangosf org, which this run's GITHUB_TOKEN
+# can't read. SANGOSF_READ_TOKEN is a fine-grained token with read-only
+# Contents on those four; each URL is rewritten to carry it, through git
+# config set in the environment (GIT_CONFIG_*), and Cargo fetches with
+# the git CLI so the rewrite applies. Only those four URLs: the checkout
+# of this repo keeps its own token.
+env:
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  GIT_CONFIG_COUNT: "4"
+  GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.SANGOSF_READ_TOKEN }}@github.com/sangosf/melonds-rs.insteadOf
+  GIT_CONFIG_VALUE_0: https://github.com/sangosf/melonds-rs
+  GIT_CONFIG_KEY_1: url.https://x-access-token:${{ secrets.SANGOSF_READ_TOKEN }}@github.com/sangosf/melonDS.insteadOf
+  GIT_CONFIG_VALUE_1: https://github.com/sangosf/melonDS
+  GIT_CONFIG_KEY_2: url.https://x-access-token:${{ secrets.SANGOSF_READ_TOKEN }}@github.com/sangosf/melonds-rollback.insteadOf
+  GIT_CONFIG_VALUE_2: https://github.com/sangosf/melonds-rollback
+  GIT_CONFIG_KEY_3: url.https://x-access-token:${{ secrets.SANGOSF_READ_TOKEN }}@github.com/sangosf/getgud.insteadOf
+  GIT_CONFIG_VALUE_3: https://github.com/sangosf/getgud
+
+jobs:
+  trial-win32-x64:
+    runs-on: windows-2022
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: 3.5
+
+    steps:
+      # Windows caps paths at 260 characters, and libgit2 (what cargo
+      # checks git dependencies out with) refuses to write past that
+      # unless core.longpaths says otherwise. datachannel-facade nests
+      # libdatachannel two crates deep, and libdatachannel vendors
+      # nlohmann/json, whose benchmark-report fixtures have very long
+      # names — the worst lands at 266 characters under ~/.cargo/git and
+      # failed the checkout outright ("path too long; class=Filesystem").
+      # First step so the repo's own submodule checkout is covered too.
+      - name: Allow long paths
+        shell: bash
+        run: |
+          git config --global core.longpaths true
+          git config --system core.longpaths true || true
+
+      - uses: actions/checkout@v4
+
+      - name: Install Protoc
+        uses: arduino/setup-protoc@v3
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Source MSVC vcvars (cl.exe / link.exe / nmake.exe / Windows SDK)
+      # into the rest of the workflow so cmake + cc-rs all pick up the
+      # same MSVC toolset.
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # melonDS's JIT is GCC/Clang-only code — a GAS-syntax linkage stub,
+      # inline asm, VLAs — that cl.exe rejects, so melonds-sys builds the
+      # DS core with clang targeting the MSVC ABI and links it statically
+      # into sango.exe (see its build.rs). The runner image already ships
+      # LLVM at C:\Program Files\LLVM, which is where the build script
+      # looks; only the CMake generator has to be added.
+      - name: Install Ninja (CMake generator for the melonDS core)
+        run: choco install ninja -y
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+
+      # rust-cache keys on the installed rustc, so it has to come after
+      # the toolchain step. It caches ~/.cargo plus the dependency half
+      # of target/, dropping this workspace's own crates — which a
+      # tagged release build recompiles anyway.
+      #
+      # Restore-only, and off ci.yaml's key. A cache written from a tag
+      # is readable by nothing but a re-run of that same tag, so saving
+      # one here would only spend the repository's 10 GB on entries no
+      # later release can reach; ci.yaml fills the default branch's
+      # scope instead, which is the one a tag run can read.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-dist
+          save-if: false
+
+      - name: Install Python build deps
+        run: pip install semver==3.0.0-dev3 toml mako
+
+      - name: Build
+        shell: bash
+        run: ./win/build.sh
+
+      # Public builds ship the built-in Patches only: nothing from a
+      # tester bundle (SANGO_BUNDLE_MODS is never set here).
+      - name: No bundled Mods or Patches
+        shell: bash
+        run: |
+          7z l dist/sango-x86_64-windows.exe > contents.txt
+          if grep -i -E '\.sangomod|[\\/]mods[\\/]' contents.txt; then
+            echo "the installer carries packages" >&2
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sango-x86_64-windows
+          path: |
+            ./dist/sango-x86_64-windows.exe
+            ./dist/sango-x86_64-windows.pdb
+          retention-days: 7
