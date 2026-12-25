@@ -100,7 +100,7 @@ lobby-link-code = リンクコード: { $code }
 lobby-direct-host = UDP ポート { $port } でホスト中
 lobby-direct-connect = UDP で { $target } に接続中
 lobby-handshake = 設定交換中…
-lobby-match-type = マッチタイプ
+lobby-match-type = 対戦タイプ
 settings-netplay-frame-delay = フレーム遅延
 settings-use-relay = リレーサーバーを使用
 settings-use-relay-auto = 自動
@@ -234,7 +234,7 @@ replays-queue-up-next = 次に{ $n }件
 playback-queue-autoplay = キューの次を自動再生
 replays-scanning = リプレイをスキャンしています…
 play-opponent = 相手
-replays-match-type = マッチタイプ:
+replays-match-type = 対戦タイプ:
 replays-duration = 再生時間:
 replays-round-count = { $count }ラウンド
 replays-incomplete = 未完了
@@ -462,14 +462,14 @@ save-copy-confirm = コピー
 save-copy-overwrites = コピーすると、セーブの既存 DATA スロットが上書きされます。
 save-delete-file-prompt = { $data } を { $name } から削除しますか？セーブのバックアップは save-backups フォルダに保存されます。
 empty-data-slot-title = { $data } は空です
-empty-data-slot-body = この DATA スロットにはセーブデータがありません。もう一方を選択するか、セーブアクションメニューからコピーしてください。
+empty-data-slot-body = この DATA スロットにはセーブデータがありません。もう一方を選択するか、セーブデータの操作メニューからコピーしてください。
 play-patches-none-selected = パッチが選択されていません
 play-patches-one-selected = 1 つのパッチが選択されています
 play-patches-n-selected = { $count } 個のパッチが選択されています
 play-patches-selection = パッチ選択
 patches-selection-order-hint = 互換性の問題が発生した場合、最も新しいパッチが優先されます
 patches-selection-done = 完了
-patches-selection-clear = すべてをクリア
+patches-selection-clear = ぜんクリア
 patches-selection-available = 利用可能なパッチ
 patches-selection-selected = 選択されたパッチ
 patches-selection-none-available = このバージョンにはパッチがまだありません
@@ -488,8 +488,8 @@ session-copied = コピーしました！
 session-spectate-password = 観戦パスワード
 session-spectate-copy-password = パスワードをコピー
 session-spectate-password-tip = リンクを知っていれば誰でも観戦できます。パスワードを知っている観戦者には、観戦タブで設定した追加の情報が表示されます。
-session-spectate-listed = このマッチは公開マッチリストに表示されています。
-session-spectate-unlisted = このマッチは公開リストにありません: リンクを持つ人だけが観戦できます。
+session-spectate-listed = この対戦は公開対戦リストに表示されています。
+session-spectate-unlisted = この対戦は公開リストにありません: リンクを持つ人だけが観戦できます。
 session-spectate-connecting = 接続中
 session-spectate-connecting-tip = 観戦者を招待しています。
 session-spectate-streaming-tip =
@@ -498,14 +498,14 @@ session-spectate-streaming-tip =
        *[other] { $viewers }人が観戦中
     }
 session-spectate-reconnecting = 再接続中
-session-spectate-reconnecting-tip = 観戦者がマッチとの接続を失いましたが、再接続中です。マッチ自体は影響を受けません。
+session-spectate-reconnecting-tip = 観戦者が対戦との接続を失いましたが、再接続中です。対戦自体は影響を受けません。
 session-spectate-ended = 終了
-session-spectate-ended-tip = 観戦者がマッチを最後まで観戦しました。
+session-spectate-ended-tip = 観戦者が対戦を最後まで観戦しました。
 session-spectate-stopped = 利用不可
-session-spectate-stopped-tip = 観戦者がこのマッチをもう観戦できません。マッチ自体は影響を受けません。
-session-spectate-stopped-tip-error = 観戦者がこのマッチをもう観戦できません ({ $error })。マッチ自体は影響を受けません。
+session-spectate-stopped-tip = 観戦者がこの対戦をもう観戦できません。対戦自体は影響を受けません。
+session-spectate-stopped-tip-error = 観戦者がこの対戦をもう観戦できません ({ $error })。対戦自体は影響を受けません。
 session-results-spectated-winner = { $nickname }が勝ちました！
-session-results-spectated-left = プレイヤーがマッチを離脱しました
+session-results-spectated-left = プレイヤーが対戦を離脱しました
 session-results-spectated-disconnected = { $nickname }が切断されました
 replays-export-size-range = 各プレイヤーは { $min } から { $max } まででなければなりません
 replays-hp-graph-hide = カードとHPグラフを非表示
@@ -577,9 +577,9 @@ playback-speed-custom-screen = カスタム画面中は2×速度
 playback-input-display-show = 入力表示を表示
 playback-input-display-player = プレイヤー { $number }
 playback-input-display-recorder = 録画者
-playback-priming-live = ライブマッチを初期化しています…
-playback-priming-live-loading-detail = 戦闘の状態を読み込み中
-playback-priming-live-catchup-detail = 初期キャッチアップを実行中
+playback-priming-live = 観戦を準備しています…
+playback-priming-live-loading-detail = バトルの状態を読み込んでいます。
+playback-priming-live-catchup-detail = 現在のバトルに追いついています。
 playback-priming-live-catchup-hint = 時間がかかりすぎていますか？3Dレンダラーの設定を下げるのを試してください（右下のボタン）
 settings-keep-audio-pitch = 音楽のピッチを他の速度で維持
 settings-low-latency-audio = シングルプレイの音を速くする(遅いPCでは音が途切れることがあります)
@@ -723,30 +723,30 @@ spectate-dont-allow = 観戦を許可しない
 spectate-dont-allow-tip = 対戦は公開一覧に表示されません。観戦リンクを知っていれば引き続き観戦できるので、観戦を許可する相手にだけリンクを共有してください。対戦中は右上のボタンでリンクのコピーと観戦パスワードの確認ができます。
 spectate-public-preset = 観戦者に表示する内容
 spectate-show-custom-screen = カスタム画面を表示
-spectate-show-custom-done = カスタム画面終了時に表示
-spectate-show-hand-when-done = カスタム画面終了時にカードを表示
-spectate-show-inputs-in-custom = カスタム画面中に入力状態を表示
-spectate-show-setup = 構成を表示
-spectate-setup-overridden = 「構築を公開」がマッチで有効になっている場合、自動的に強制的に表示されます。
+spectate-show-custom-done = カスタム画面でOKを押したことを表示
+spectate-show-hand-when-done = カスタム画面でOKを押したら手札を表示
+spectate-show-inputs-in-custom = カスタム画面中のボタン入力を表示
+spectate-show-setup = 構築を表示
+spectate-setup-overridden = 対戦で「構築を公開」がオンの場合は、必ず表示されます。
 spectate-show-hand-cards = 手札の現在のカードを表示
 spectate-show-hand-count = 手札にあるカードの数を表示
 spectate-hand-when-done-needs = 「手札の現在のカードを表示」または「手札にあるカードの数を表示」が有効になっている必要があります
 spectate-card-class-needs = 「手札にあるカードの数を表示」が有効になっている必要があります
 spectate-show-card-class = カードのクラスを表示
-spectate-show-lock-on = ロックオンレティクルを表示
-spectate-show-lock-on-type = ロックオンインジケーターとタイプを表示
-spectate-show-noise-number = ノイズゲージのパーセンテージを表示
+spectate-show-lock-on = ロックオンサイトを表示
+spectate-show-lock-on-type = ロックオンのマークと種類を表示
+spectate-show-noise-number = ノイズりつを表示
 spectate-group-presets = プリセット
 spectate-group-misc = その他
 spectate-group-custom-screen = カスタム画面
 spectate-group-card-bar = バトルカードバー
 spectate-group-other = その他
 spectate-group-when-spectating = 観戦中
-spectate-hidden-noise = 隠されたノイズゲージタイプ
-spectate-hidden-noise-questions = 質問符
+spectate-hidden-noise = 隠したノイズりつの表示方法
+spectate-hidden-noise-questions = ？で表示
 spectate-hidden-noise-ranges = 範囲
-spectate-hidden-noise-colour = 色のみ
-spectate-hidden-noise-tip = プレイヤーがノイズゲージのパーセンテージを隠した場合、質問符、色によって示される範囲（50%未満、50%〜200%未満、200%以上）を表示するか、色のみを表示するかを選択できます。
+spectate-hidden-noise-colour = 色だけ
+spectate-hidden-noise-tip = プレイヤーがノイズりつを隠しているとき、？、範囲（50%未満、50%以上200%未満、200%以上）、ゲージの色だけのどれで表示するかを選べます。
 spectate-presets-tip = 観戦者に表示する内容を設定できます。パスワードを知っている観戦者には、通常の表示に加え、「パスワードあり」で選んだ項目が表示されます。パスワードは対戦ごとにランダムに生成されます。
 spectate-column-normal = 通常
 spectate-preset-custom = カスタム
@@ -758,14 +758,14 @@ spectate-watch-placeholder = 観戦リンクまたはコード
 spectate-watch-tip = プレイヤーから受け取った観戦リンク（https://sango.f-00.xyz/spectate/...）を貼り付けるか、公開ライブ対戦一覧から対戦を選んでください。
 spectate-watch-ready = 有効な観戦リンクまたはコードです。「観戦する」を押すと観戦できます。
 spectate-watch-button = 観戦する
-spectate-watch-joining = マッチに参加しています...
-spectate-watch-failed = このマッチを観戦できません: { $error }
+spectate-watch-joining = 対戦に参加しています...
+spectate-watch-failed = この対戦を観戦できません: { $error }
 spectate-watch-pair-missing = 観戦するには、このゲームの両方のバージョンが必要です。正規の { $game } のROMを { $folder } に追加してください
-spectate-list = 公開中マッチ
+spectate-list = 公開中の対戦
 spectate-list-refresh = リストを再読み込み
-spectate-list-loading = マッチリストを読み込み中...
-spectate-list-failed = マッチリストを読み込めませんでした: { $error }
-spectate-list-empty = 現在公開中のマッチはありません。隠されたマッチはリンクを使って観戦可能です。
+spectate-list-loading = 対戦リストを読み込み中...
+spectate-list-failed = 対戦リストを読み込めませんでした: { $error }
+spectate-list-empty = 現在公開中の対戦はありません。隠された対戦はリンクを使って観戦可能です。
 spectate-list-patches =
     パッチ：
     { $patches }
@@ -808,7 +808,7 @@ playback-pov-left = 左: { $name }
 playback-pov-right = 右: { $name }
 playback-pov-up = 上: { $name }
 playback-pov-down = 下: { $name }
-session-spectate-setup-of = P{ $seat }：{ $name }の構成
+session-spectate-setup-of = P{ $seat }：{ $name }の構築
 session-spectate-unlock-tip = プレイヤーのパスワードを入力して、設定で設定した追加詳細を解除します。
 session-spectate-unlock-field = パスワード
 session-spectate-unlock-ok = 解除
@@ -820,16 +820,16 @@ session-spectate-unlock-success = { $name }のビューを解除しました！
 session-spectate-unlock-wrong = { $name }のパスワードが違います。
 session-spectate-unlock-too-soon = 少々お待ちください。
 spectate-list-hp-bug = HPバグレベル { $level }: { $seconds }秒ごとに1HP減少
-spectate-list-missing = このマッチを観戦できません。不足: { $missing }
+spectate-list-missing = この対戦を観戦できません。不足: { $missing }
 spectate-missing-game = { $game } (このSangoにはありません)
 spectate-missing-sim = { $game }用のSangoの対応バージョン
 spectate-missing-rom = { $game } ROM
 spectate-missing-pair = { $game } のROM（両方のバージョンが必要です：{ $folder } に追加してください）
 spectate-missing-mod = { $name } { $version }
-spectate-live-waiting = マッチが再開するのを待っています…
-spectate-live-host-reconnecting = このマッチを送信したプレイヤーが接続を失いました。戻ってくるのを待っています…
+spectate-live-waiting = 対戦が再開するのを待っています…
+spectate-live-host-reconnecting = この対戦を送信したプレイヤーが接続を失いました。戻ってくるのを待っています…
 spectate-live-reconnecting = 接続を失いました。再接続中…
-spectate-live-ended = マッチが終了しました。
+spectate-live-ended = 対戦が終了しました。
 spectate-live-badge = ライブ
 spectate-live-catching-up = 追いついています
 spectate-live-catching-up-speed = 追いついています… ({ $speed }x)
@@ -860,7 +860,7 @@ debug-tab-glow-reset = タブの光をリセット
 debug-tab-glow-tip = タブの光り方（上部バー、セーブエディター、設定）。数値は選択中のタブのもので、カーソルを合わせたときの光も同じ比率で変わります。括弧内は既定値です。起動するたびに既定値に戻ります。
 debug-save-editor = セーブエディタ
 debug-ignore-editor-limits = エディタの制限を無視
-debug-ignore-editor-limits-tip = セーブはタブにエラーがある間クリック可能です（赤で表示されます）。能力リストはリンクパワー、1つしか使えない能力、9コピー制限を強制しなくなります。フォルダとブラザーフォルダのエディタは、空きスロットがある限りどのカードでも入れられます（同じカード、もう一方のバージョンのギガ、メガ・ギガの上限超え）。ノイズカードも空きスロットにどのカードでも入れられます（2枚目のジョーカー、同じマークと数字、同じカード）。起動時にオフです。
+debug-ignore-editor-limits-tip = セーブはタブにエラーがある間クリック可能です（赤で表示されます）。アビリティリストでは、キズナリョク、1つまでのアビリティ、同じアビリティ9個までの制限がなくなります。フォルダとブラザーフォルダのエディタは、空きスロットがある限りどのカードでも入れられます（同じカード、もう一方のバージョンのギガ、メガ・ギガの上限超え）。ノイズドカードも空きスロットにどのカードでも入れられます（2枚目のジョーカー、マークとすうじが同じカード、同じカード）。起動時にオフです。
 debug-netplay = 通信対戦
 debug-hide-spectate-name = 観戦タブの名前を隠す
 debug-hide-spectate-name-tip = 上のバーで観戦タブを ???????? と、画面設定と画面エディターで「ライブ観戦」を ???? ?????????? と表示します。トレーラー映像で機能がばれないようにするためです。
@@ -1012,7 +1012,7 @@ make-patch-editor-rules-hint = セーブエディタで許可・表示する内�
 make-patch-any-version-cards = どちらのバージョンのギガカードもフォルダに入れられる
 make-patch-unobtainable-cards = 入手不可能なGXカードをフォルダに入れられる
 make-patch-card-types = カードの種類
-make-patch-card-types-hint = カードの能力値の1バイトでセーブエディタが見分けるカードの種類。それぞれ独自の色、フォルダ上限、DEF/REG・TAGのルールを持ちます。
+make-patch-card-types-hint = カードのステータスの1バイトでセーブエディタが見分けるカードの種類。それぞれ独自の色、フォルダ上限、DEF/REG・TAGのルールを持ちます。
 make-patch-card-type-n = カードの種類 { $n }
 make-patch-card-type-name = 名前
 make-patch-card-type-color = 色
@@ -1073,7 +1073,7 @@ about-sango-credits =
     { "## 開発" }
 
     { "- エミュレーション: [Arisotura](https://github.com/Arisotura) (melonDS), [Claude](https://claude.ai)" }
-    { "- 逆コンピューティング: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) ([Ghidra](http://ghidra.net/))" }
+    { "- リバースエンジニアリング: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) ([Ghidra](http://ghidra.net/))" }
     { "- 100%セーブ: [Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
     { "- ビルドプリセット: [F-00](https://f-00.xyz)" }
     { "- ゲームサポート: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
@@ -1104,7 +1104,7 @@ about-sango-credits =
     { "- The [SSR3 Netplay](https://discord.gg/tW7dxYbgEP) Discordサーバー" }
     { "- 日本コミュニティ" }
     { "- このプロジェクトの基盤: [Tango](https://github.com/tangobattle)" }
-    { "- [CAPCOM](https://www.capcom.com)がMega Man Star Forceを作成してくれたこと" }
+    { "- [CAPCOM](https://www.capcom.com)が流星のロックマンを作ってくれたこと" }
 
     { "数年間このシリーズを維持し、このプロジェクトを可能にしてくれた皆様に感謝します。" }
 
@@ -1115,11 +1115,11 @@ about-tango-credits =
     { "## 開発" }
 
     { "- エミュレーション: [endrift](https://twitter.com/endrift) (mGBA), [Arisotura](https://github.com/Arisotura) (melonDS)" }
-    { "- 逆コンピューティング: [pnw_ssbmars](https://twitter.com/pnw_ssbmars) (BN3), [XKirby](https://github.com/XKirby) (BN3), [luckytyphlosion](https://github.com/luckytyphlosion) (BN6), [LanHikari22](https://github.com/LanHikari22) (BN6), [GreigaMaster](https://twitter.com/GreigaMaster) (BN), [Prof. 9](https://twitter.com/Prof9) (BN), [National Security Agency](https://www.nsa.gov) (Ghidra), [aldelaro5](https://twitter.com/aldelaro5) (Ghidra)" }
+    { "- リバースエンジニアリング: [pnw_ssbmars](https://twitter.com/pnw_ssbmars) (BN3), [XKirby](https://github.com/XKirby) (BN3), [luckytyphlosion](https://github.com/luckytyphlosion) (BN6), [LanHikari22](https://github.com/LanHikari22) (BN6), [GreigaMaster](https://twitter.com/GreigaMaster) (BN), [Prof. 9](https://twitter.com/Prof9) (BN), [National Security Agency](https://www.nsa.gov) (Ghidra), [aldelaro5](https://twitter.com/aldelaro5) (Ghidra)" }
     { "- 100%セーブ: [ore4545](https://github.com/ore4545)" }
     { "- 移植: [ubergeek77](https://github.com/ubergeek77) (Linux), [Akatsuki](https://github.com/Akatsuki) (macOS)" }
     { "- ゲームサポート: [weenie](https://github.com/bigfarts) (BN1-6), [GreigaMaster](https://twitter.com/GreigaMaster) (EXE4.5)" }
-    { "- 雑項: [zachristmas](https://github.com/zachristmas), [Akatsuki](https://github.com/Akatsuki), [sailormoon](https://github.com/sailormoon), [Shiz](https://twitter.com/dev_console), [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- その他: [zachristmas](https://github.com/zachristmas), [Akatsuki](https://github.com/Akatsuki), [sailormoon](https://github.com/sailormoon), [Shiz](https://twitter.com/dev_console), [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
     { "- [オープンソースプロジェクト](https://tango.n1gp.net/licenses)" }
 
     { "## 翻訳" }
@@ -1144,4 +1144,4 @@ about-tango-credits =
     { "- プレイテスト: [N1GP](https://n1gp.net)" }
     { "- #1 ファン: [playerzero](https://twitter.com/Playerzero_exe)" }
 
-    { "そして、もちろん、メガマンバトルネットワークを作った[CAPCOM](https://www.capcom.com)さんに大変な感謝を申し上げます！" }
+    { "そして、もちろん、ロックマンエグゼを作った[CAPCOM](https://www.capcom.com)さんに大変な感謝を申し上げます！" }
