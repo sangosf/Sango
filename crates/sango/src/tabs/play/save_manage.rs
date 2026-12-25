@@ -5,6 +5,7 @@
 //! App runs those for the resulting Effects. Nothing here touches
 //! netplay or the save view.
 
+use super::loadout_strip::STRIP_PADDING;
 use super::*;
 use crate::library::save;
 
@@ -136,7 +137,7 @@ fn copy_save_picker<'a>(
         selected,
         t!(lang, "save-copy-file-pick"),
         loadout_strip::save_file_icon_size(),
-        STANDARD_PADDING,
+        STRIP_PADDING,
     )
 }
 
@@ -482,7 +483,7 @@ impl State {
                     Icon::PencilLine,
                     t!(lang, "save-rename-confirm"),
                     Message::SaveRenameConfirm,
-                    STANDARD_PADDING,
+                    STRIP_PADDING,
                     widgets::primary_button,
                 ),
             ]
@@ -501,7 +502,7 @@ impl State {
                     Icon::Files,
                     t!(lang, "save-duplicate"),
                     Message::SaveDuplicateConfirm,
-                    STANDARD_PADDING,
+                    STRIP_PADDING,
                     widgets::primary_button,
                 ),
             ]
@@ -525,7 +526,7 @@ impl State {
                         Icon::Files,
                         t!(lang, "save-convert-confirm"),
                         Message::SaveConvertConfirm,
-                        STANDARD_PADDING,
+                        STRIP_PADDING,
                         widgets::primary_button,
                     ),
                 ]
@@ -550,7 +551,7 @@ impl State {
                         Icon::Trash,
                         t!(lang, "save-delete-confirm"),
                         Message::SaveDeleteConfirm,
-                        STANDARD_PADDING,
+                        STRIP_PADDING,
                         widgets::danger_button,
                     ),
                 ]
@@ -574,7 +575,7 @@ impl State {
                         Icon::Trash,
                         t!(lang, "save-delete-confirm"),
                         Message::SaveDeleteFileConfirm,
-                        STANDARD_PADDING,
+                        STRIP_PADDING,
                         widgets::danger_button,
                     ),
                 ]
@@ -599,7 +600,7 @@ impl State {
                         Icon::Files,
                         t!(lang, "save-copy-confirm"),
                         (save.is_some() && !onto_itself).then_some(Message::SaveCopyFileConfirm),
-                        STANDARD_PADDING,
+                        STRIP_PADDING,
                         widgets::primary_button,
                     ),
                     widgets::tooltip_bubble(t!(lang, "save-copy-overwrites")),
@@ -621,7 +622,7 @@ impl State {
                 row![
                     text(t!(lang, "save-copy-file-to", data = data)).style(widgets::muted_text_style),
                     copy_save_picker(lang, loadout, scanners, saves, save.as_ref(), *slot),
-                    widgets::picker(slots, picked_slot, Message::SaveCopyFileSlotPicked),
+                    widgets::picker(slots, picked_slot, Message::SaveCopyFileSlotPicked).padding(STRIP_PADDING),
                     save_action_cancel_button(lang),
                     confirm,
                 ]
@@ -651,7 +652,7 @@ impl State {
                         Icon::FilePlus,
                         t!(lang, "save-new-confirm"),
                         Message::SaveNewConfirm,
-                        STANDARD_PADDING,
+                        STRIP_PADDING,
                         widgets::primary_button,
                     )
                 } else {
@@ -659,7 +660,7 @@ impl State {
                         Icon::FilePlus,
                         t!(lang, "save-new-confirm"),
                         None,
-                        STANDARD_PADDING,
+                        STRIP_PADDING,
                         widgets::neutral,
                     )
                 };
@@ -682,7 +683,7 @@ impl State {
                     selected,
                     t!(lang, "save-template-pick"),
                     loadout_strip::save_file_icon_size(),
-                    STANDARD_PADDING,
+                    STRIP_PADDING,
                 );
                 row![
                     container(picker).width(Length::FillPortion(2)),
@@ -716,7 +717,7 @@ impl State {
             Icon::FilePlus,
             t!(lang, "save-new"),
             can_new.then_some(Message::SaveNewStart),
-            loadout_strip::STRIP_PADDING,
+            STRIP_PADDING,
         )
     }
 }
@@ -769,18 +770,19 @@ fn save_actions_menu<'a>(
         t!(lang, "save-actions"),
         items,
         loadout.save().is_some(),
-        loadout_strip::STRIP_PADDING,
+        STRIP_PADDING,
     )
 }
 
-/// The "× Cancel" button that ends every save-action form (rename / duplicate
-/// / delete / new) — identical across all four.
+/// The "× Cancel" button every save-action form has before its confirm,
+/// labeled like the save editor's.
 fn save_action_cancel_button<'a>(lang: &LanguageIdentifier) -> Element<'a, Message> {
-    widgets::icon_button(
+    widgets::labeled_icon_button(
         Icon::X,
         t!(lang, "save-action-cancel"),
         Message::SaveActionCancel,
-        STANDARD_PADDING,
+        STRIP_PADDING,
+        widgets::neutral,
     )
 }
 
@@ -796,7 +798,7 @@ fn save_name_input<'a>(
         .on_input(on_input)
         .on_submit(on_submit)
         .style(widgets::chunky_text_input)
-        .padding(STANDARD_PADDING)
+        .padding(STRIP_PADDING)
         .width(Length::Fill)
         .into()
 }
