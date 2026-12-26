@@ -666,6 +666,8 @@ pub struct Pipeline {
     cpu_stash: Option<FrameTexture>,
     /// The shared frame shown last.
     shown_share: Option<u64>,
+    /// The uploaded frame on offer while it was shown: an older picture.
+    share_over: Option<Arc<Vec<u8>>>,
 }
 
 /// GPU state for a DS frame laid out per screen: the filtered composite,
@@ -730,6 +732,7 @@ impl shader::Pipeline for Pipeline {
             share_off: None,
             cpu_stash: None,
             shown_share: None,
+            share_over: None,
         }
     }
 }
@@ -748,6 +751,7 @@ impl Pipeline {
         // shared image is never written here).
         if self.shown_share.take().is_some() {
             self.texture = self.cpu_stash.take();
+            self.share_over = None;
         }
         let needs_new = match &self.texture {
             Some(t) => t.width != frame.width || t.height != frame.height,
@@ -878,8 +882,14 @@ impl Pipeline {
             return false;
         }
         let Some((slot, number)) = images.share.show() else {
-            return false;
+            // No shared frame just now (the console is back to frames read
+            // back, or the images are new): the last one stays up until an
+            // uploaded frame newer than it is here.
+            return self.shown_share.is_some() && self.share_over.as_ref().is_some_and(|p| Arc::ptr_eq(p, &frame.pixels));
         };
+        if self.share_over.as_ref().is_none_or(|p| !Arc::ptr_eq(p, &frame.pixels)) {
+            self.share_over = Some(frame.pixels.clone());
+        }
         if self.shown_share != Some(number) {
             sango_session::diag::note_drawn();
         }

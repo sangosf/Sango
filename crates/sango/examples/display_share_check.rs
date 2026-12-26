@@ -4,7 +4,15 @@
 //! device (as the window does), the other reading its frames back. Every
 //! shared frame is copied out and compared with the read-back ones.
 //!
-//! Usage: display_share_check <replay.sangoreplay>:<rom> [--from N] [--ticks N] [--scale N] [--compute]
+//! `--resize` checks a size change instead: each set of images is given to
+//! the console and dropped by the window before the console's next frame,
+//! which is when the console imports them.
+//!
+//! `--stale` checks the frames read back when the size shown changes after
+//! a while on shared images: each has to be a frame of now, not one left
+//! from before the images.
+//!
+//! Usage: display_share_check <replay.sangoreplay>:<rom> [--from N] [--ticks N] [--scale N] [--compute] [--resize] [--stale]
 
 #[path = "../src/platform/video/gpu_share.rs"]
 mod gpu_share;
@@ -102,6 +110,72 @@ fn main() {
         a.set_display_share(0, None);
         println!("{ticks} sets of images dropped by the window before the console imported them: no crash");
         return;
+    }
+    if args.iter().any(|x| x == "--stale") {
+        // `b` reads every frame back at the internal resolution. `a` shows
+        // one size smaller, then that one, then smaller again, with a
+        // while on shared images after each change.
+        let mut spare = Vec::new();
+        let mut recent: std::collections::VecDeque<Arc<Vec<u8>>> = Default::default();
+        let (mut looked, mut stale) = (0, 0);
+        for round in 0..4 {
+            let out = if round % 2 == 0 { scale - 1 } else { scale };
+            assert!(a.set_display_renderer(0, DisplayRenderer { output_scale: out, ..renderer }, (512, 192)));
+            let mut old = a.frame_scaled_shared(0, &mut spare).map(|f| f.1);
+            for tick in 0..12 {
+                a.step_bare();
+                b.step_bare();
+                if let Some((_, px)) = b.frame_scaled_shared(0, &mut spare) {
+                    recent.push_back(px);
+                    while recent.len() > 6 {
+                        recent.pop_front();
+                    }
+                }
+                let Some((s, px)) = a.frame_scaled_shared(0, &mut spare) else { continue };
+                let new = old.as_ref().is_some_and(|o| !Arc::ptr_eq(o, &px));
+                old = Some(px.clone());
+                // (Before the first change both consoles start up.)
+                if !new || round == 0 {
+                    continue;
+                }
+                looked += 1;
+                // The middle of each native pixel, against the frames `b`
+                // drew lately (shrinking blends the edges of others).
+                let at = |px: &[u8], s: usize, x: usize, y: usize| {
+                    let i = ((y * s + s / 2) * 512 * s + x * s + s / 2) * 4;
+                    [px[i], px[i + 1], px[i + 2]]
+                };
+                let off = |r: &Arc<Vec<u8>>| {
+                    let far = |x: usize, y: usize| {
+                        let (p, q) = (at(&px, s as usize, x, y), at(r, scale as usize, x, y));
+                        (0..3).any(|c| p[c].abs_diff(q[c]) > 48)
+                    };
+                    (0..192).flat_map(|y| (0..512).map(move |x| (x, y))).filter(|&(x, y)| far(x, y)).count()
+                };
+                let best = recent.iter().map(off).min().unwrap_or(usize::MAX);
+                // Nothing of the size before is on its way: such a frame
+                // was left from before the images.
+                let bad = s != out as u32 || best > 512 * 192 / 20;
+                stale += bad as u32;
+                println!(
+                    "change {round} to {out}x, tick {tick}: a new {s}x frame, {best} pixels off the nearest frame of now{}",
+                    if bad { ": STALE" } else { "" }
+                );
+            }
+            let (w, h) = (512 * out as u32, 192 * out as u32);
+            let images = gpu_share::SharedImages::new(&device, &queue, w, h, wgpu::TextureFormat::Rgba8Unorm).expect("shared images");
+            a.set_display_share(0, Some(images.share.clone()));
+            for _ in 0..ticks {
+                a.step_bare();
+                b.step_bare();
+                let _ = a.frame_scaled_shared(0, &mut spare);
+                let _ = b.frame_scaled_shared(0, &mut spare);
+                images.share.show();
+            }
+            assert!(images.share.show().is_some(), "no frame came shared");
+        }
+        println!("{looked} frames read back after a size change, {stale} stale");
+        std::process::exit((stale > 0) as i32);
     }
     let images = gpu_share::SharedImages::new(&device, &queue, w, h, wgpu::TextureFormat::Rgba8Unorm).expect("shared images");
     a.set_display_share(0, Some(images.share.clone()));
