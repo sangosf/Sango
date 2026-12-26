@@ -955,6 +955,20 @@ fn result_kind(e: &ListEntry, i: usize) -> Option<u8> {
     }
 }
 
+/// The room a player's HP box and what's under it take beside their
+/// portrait, the 4 px gap included; none where nothing shows there (an
+/// ended match that never sent HP and has no result for them), so the
+/// portrait stands alone. The portrait and the name under it are both
+/// placed by this.
+fn gauge_room(e: &ListEntry, i: usize) -> f32 {
+    let finished = e.m.ended_at_ms > 0 && !e.m.error;
+    if finished && e.m.live.get(i).is_none() && result_kind(e, i).is_none() {
+        0.0
+    } else {
+        game_pixels(HP_PIXELS).0 + 4.0
+    }
+}
+
 /// The banner over VS: a live match's turn (none before the first); an
 /// ended one's final score, or DRAW! (none without a score).
 fn top_banner(e: &ListEntry) -> Option<HudPicture> {
@@ -1155,7 +1169,7 @@ fn list_row<'a>(
     let gauges = |i: usize| -> Element<'a, Message> {
         let live = e.m.live.get(i);
         let align = if i == 0 { Alignment::End } else { Alignment::Start };
-        // An ended match that never sent HP: no room kept for it, so
+        // An ended match that never sent HP: no height kept for it, so
         // what goes under it centres by the portrait.
         let gauges = if ended && live.is_none() {
             column![]
@@ -1220,9 +1234,17 @@ fn list_row<'a>(
             ),
             None => iced::widget::Space::new().width(size.0).height(size.1).into(),
         };
-        let gauges = container(gauges(i)).height(size.1).align_y(Alignment::Center);
+        // As wide as the HP box whatever shows (D/C is narrower), so the
+        // portraits stand in the same spot in every box.
+        let room = gauge_room(e, i);
+        let gauges = container(gauges(i))
+            .width((room - 4.0).max(0.0))
+            .height(size.1)
+            .align_x(if i == 0 { Alignment::End } else { Alignment::Start })
+            .align_y(Alignment::Center);
         let block = if i == 0 { row![gauges, face] } else { row![face, gauges] };
-        let block = container(block.spacing(4).align_y(Alignment::Start)).width(side_w).align_x(Alignment::Center);
+        let gap = if room > 0.0 { 4 } else { 0 };
+        let block = container(block.spacing(gap).align_y(Alignment::Start)).width(side_w).align_x(Alignment::Center);
         // Room for the name, drawn over the whole row (`names` below).
         column![block, Space::new().height(name_h)].spacing(4).into()
     };
@@ -1242,9 +1264,8 @@ fn list_row<'a>(
         let ch = text_width("0", TEXT_BODY);
         let score_half = score.as_deref().map_or(0.0, |s| text_width(s, TEXT_CAPTION) / 2.0);
         let centre = |i: usize| {
-            // The HP box (and what's under it) on the outer side; no room
-            // for it when an ended match never sent HP.
-            let gauges_w = if ended && e.m.live.get(i).is_none() { 0.0 } else { game_pixels(HP_PIXELS).0 + 4.0 };
+            // The HP box (and what's under it) on the outer side.
+            let gauges_w = gauge_room(e, i);
             let left = (side_w - (gauges_w + size.0)) / 2.0;
             if i == 0 { left + gauges_w + size.0 / 2.0 } else { inner - side_w + left + size.0 / 2.0 }
         };
@@ -1498,6 +1519,81 @@ mod localization_tests {
                     *reference_count.get_or_insert(count),
                     "{lang} at width {width}: the settings widget count changed"
                 );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod match_box_tests {
+    use super::*;
+    use iced::advanced::{layout, widget::Tree, Layout};
+    use iced::{Pixels, Size};
+    use sango_spectate::proto::{LiveMatch, MatchInfo, Player, PlayerLive};
+
+    fn leaves(at: Layout<'_>, found: &mut Vec<iced::Rectangle>) {
+        if at.children().next().is_none() {
+            found.push(at.bounds());
+        }
+        at.children().for_each(|child| leaves(child, found));
+    }
+
+    /// Whatever shows beside the portraits, each name is centred under
+    /// its own: a match that ended by a disconnect before any HP came
+    /// (WON? and D/C alone) had them off to the outer side.
+    #[test]
+    fn names_are_centred_under_the_portraits() {
+        iced_graphics::text::font_system()
+            .write()
+            .unwrap()
+            .load_font(std::borrow::Cow::Borrowed(crate::FONT_NOTO_SANS));
+        let renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(style::DEFAULT_FONT, Pixels(16.0)));
+        let lang = &crate::i18n::SUPPORTED_LANGS[0];
+        let names = ["F-00", "Geo"];
+        let live = vec![PlayerLive { hp: 100, max_hp: 100, ..Default::default() }; 2];
+        let game = |ended: bool, live: &[PlayerLive]| LiveMatch {
+            match_id: "m".into(),
+            info: Some(MatchInfo {
+                players: names.map(|name| Player { name: name.into(), ..Default::default() }).to_vec(),
+                ..Default::default()
+            }),
+            ended_at_ms: ended as u64,
+            live: live.to_vec(),
+            ..Default::default()
+        };
+        let cases = [
+            ("live, before HP", game(false, &[])),
+            ("live", game(false, &live)),
+            ("ended, no result", game(true, &[])),
+            ("ended, HP only", game(true, &live)),
+            ("P1 disconnected before HP", LiveMatch { disconnected: 1, ..game(true, &[]) }),
+            ("P2 disconnected before HP", LiveMatch { disconnected: 2, ..game(true, &[]) }),
+            ("P2 disconnected", LiveMatch { disconnected: 2, ..game(true, &live) }),
+            ("won before HP", LiveMatch { rounds_won: vec![1, 0], ..game(true, &[]) }),
+            ("error before HP", LiveMatch { error: true, ..game(true, &[]) }),
+        ];
+        let (pictures, hp_rolls) = Default::default();
+        let hud = Hud { pictures: &pictures, hp_rolls: &hp_rolls, hidden_noise: Default::default() };
+        for (case, m) in cases {
+            let entry = ListEntry { m, missing: Vec::new() };
+            let mut view = list_row(lang, &entry, false, false, None, &hud);
+            let mut tree = Tree::new(view.as_widget());
+            let limits = layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0));
+            let node = view.as_widget_mut().layout(&mut tree, &renderer, &limits);
+            let mut found = Vec::new();
+            leaves(Layout::new(&node), &mut found);
+
+            let (w, h) = portrait_size();
+            let faces: Vec<_> = found.iter().filter(|r| (r.width - w).abs() < 0.01 && (r.height - h).abs() < 0.01).collect();
+            assert_eq!(faces.len(), 2, "{case}: {found:?}");
+            for (face, name) in faces.iter().zip(names) {
+                let width = text_width(name, TEXT_BODY);
+                let shown = found
+                    .iter()
+                    .find(|r| (r.width - width - 1.0).abs() < 0.01 && r.y >= face.y + face.height)
+                    .unwrap_or_else(|| panic!("{case}: no name {name} in {found:?}"));
+                let off = shown.x + width / 2.0 - face.center_x();
+                assert!(off.abs() < 0.6, "{case}: {name} is {off} px off its portrait");
             }
         }
     }
