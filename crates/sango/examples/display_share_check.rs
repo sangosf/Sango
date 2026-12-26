@@ -86,6 +86,23 @@ fn main() {
         assert!(pb.set_display_renderer(0, renderer, (512, 192)), "renderer not available");
     }
     let (w, h) = (512 * scale as u32, 192 * scale as u32);
+    if args.iter().any(|a| a == "--resize") {
+        let make = || gpu_share::SharedImages::new(&device, &queue, w, h, wgpu::TextureFormat::Rgba8Unorm).expect("shared images");
+        let mut spare = Vec::new();
+        for i in 0..ticks {
+            let images = make();
+            let share = images.share.clone();
+            a.set_display_share(0, Some(images.share.clone()));
+            drop(images);
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            a.step_bare();
+            let _ = a.frame_scaled_shared(0, &mut spare);
+            assert!(!share.failed(), "set {i}: the driver turned the images down");
+        }
+        a.set_display_share(0, None);
+        println!("{ticks} sets of images dropped by the window before the console imported them: no crash");
+        return;
+    }
     let images = gpu_share::SharedImages::new(&device, &queue, w, h, wgpu::TextureFormat::Rgba8Unorm).expect("shared images");
     a.set_display_share(0, Some(images.share.clone()));
 

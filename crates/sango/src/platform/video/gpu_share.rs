@@ -29,9 +29,19 @@ extern "system" {
     fn CloseHandle(handle: isize) -> i32;
 }
 
+/// An open handle to an image's memory, closed on drop. It keeps the
+/// memory itself alive too, after the image is gone.
+struct Handle(isize);
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
 /// One image: what OpenGL needs to import it, and the `wgpu` texture.
 struct Made {
-    handle: isize,
+    handle: Handle,
     mem_size: u64,
     texture: wgpu::Texture,
 }
@@ -85,14 +95,18 @@ impl SharedImages {
         }
         queue.submit([encoder.finish()]);
 
+        let mem_size = made[0].mem_size;
+        let (handles, textures): (Vec<Handle>, Vec<wgpu::Texture>) = made.into_iter().map(|m| (m.handle, m.texture)).unzip();
+        // The handles go with the share, which the console holds as well,
+        // not with the textures, which are the window's alone.
         let share = Arc::new(DisplayShare::new(
-            made.iter().map(|m| m.handle as u64).collect(),
-            made[0].mem_size,
+            handles.iter().map(|h| h.0 as u64).collect(),
+            mem_size,
             width,
             height,
             srgb,
+            Box::new(handles),
         ));
-        let textures: Vec<wgpu::Texture> = made.into_iter().map(|m| m.texture).collect();
         let views = textures.iter().map(|t| t.create_view(&wgpu::TextureViewDescriptor::default())).collect();
         Some(Self { share, textures, views })
     }
@@ -167,7 +181,7 @@ unsafe fn make_image(device: &wgpu::Device, width: u32, height: u32, format: wgp
                 .handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32),
         )
     } {
-        Ok(h) if h != 0 => h,
+        Ok(h) if h != 0 => Handle(h),
         _ => {
             cleanup(&raw);
             return None;
@@ -193,7 +207,6 @@ unsafe fn make_image(device: &wgpu::Device, width: u32, height: u32, format: wgp
             Some(Box::new(move || unsafe {
                 drop_raw.destroy_image(image, None);
                 drop_raw.free_memory(memory, None);
-                CloseHandle(handle);
             })),
         )
     };

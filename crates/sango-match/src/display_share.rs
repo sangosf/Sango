@@ -27,6 +27,8 @@ pub struct DisplayShare {
     pub height: u32,
     pub srgb: bool,
     slots: Mutex<Slots>,
+    /// What keeps `handles` open (see [`new`](Self::new)).
+    _open: Box<dyn std::any::Any + Send + Sync>,
 }
 
 #[derive(Default)]
@@ -48,7 +50,18 @@ impl DisplayShare {
     /// and one to draw into.
     pub const IMAGES: usize = Self::HELD + 2;
 
-    pub fn new(handles: Vec<u64>, mem_size: u64, width: u32, height: u32, srgb: bool) -> Self {
+    /// `open` closes the handles when it is dropped, with the share: the
+    /// console imports them a frame after it is given them, and by then
+    /// the window may have moved on to images of another size. Importing
+    /// a closed handle crashes AMD's driver, with no OpenGL error first.
+    pub fn new(
+        handles: Vec<u64>,
+        mem_size: u64,
+        width: u32,
+        height: u32,
+        srgb: bool,
+        open: Box<dyn std::any::Any + Send + Sync>,
+    ) -> Self {
         Self {
             handles,
             mem_size,
@@ -56,6 +69,7 @@ impl DisplayShare {
             height,
             srgb,
             slots: Mutex::new(Slots::default()),
+            _open: open,
         }
     }
 
@@ -129,7 +143,7 @@ mod tests {
 
     #[test]
     fn never_draws_over_newest_or_held() {
-        let s = DisplayShare::new(vec![0; DisplayShare::IMAGES], 0, 1, 1, false);
+        let s = DisplayShare::new(vec![0; DisplayShare::IMAGES], 0, 1, 1, false, Box::new(()));
         for _ in 0..50 {
             let img = s.pick().expect("one is always free");
             let held: Vec<usize> = s.slots.lock().unwrap().held.iter().copied().collect();
