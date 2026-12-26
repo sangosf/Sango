@@ -93,7 +93,7 @@ impl App {
         }
         let now = iced::time::Instant::now();
         let screen_after = self.screen_key();
-        // A session starting or ending closes the screen editor: it was
+        // A session starting or ending closes the screens editor: it was
         // showing the other one's screens.
         if screen_before != screen_after && (screen_before == ScreenKey::Session || screen_after == ScreenKey::Session) {
             self.layout_editor = None;

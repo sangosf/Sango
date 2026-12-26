@@ -1027,7 +1027,7 @@ fn pip_scale(state: &State) -> Option<u8> {
 /// The inset's scale before it is first drawn (a live viewer joining
 /// has no opponent picture until caught up), so its console starts at
 /// the size it keeps rather than changing resolution as the inset shows:
-/// the screen editor's size, else the main bottom screen's whole size
+/// the screens editor's size, else the main bottom screen's whole size
 /// (what `ds_layout::pip_rect` gives it in a window big enough). The
 /// other stacked views are as big as the main one.
 fn pip_scale_ahead(ctx: Ctx<'_>) -> Option<u8> {
@@ -1304,7 +1304,7 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
     }
 }
 
-/// The running session's frames for the screen editor, when it is a DS:
+/// The running session's frames for the screens editor, when it is a DS:
 /// the main console's (composed whole, as the editor shows every screen)
 /// and the other console's when there is one, and the Custom layout the
 /// session shows them with.
@@ -1816,7 +1816,7 @@ pub(crate) fn pip_overlay<'a>(
     frame.effect = ctx.effect;
     let fb: Element<'a, Message> = match presentation.ds {
         Some(params) => {
-            // Where the screen editor put it (physical pixels of the
+            // Where the screens editor put it (physical pixels of the
             // pane), else beside the main top screen, at most at the main
             // bottom screen's whole size (see `ds_layout::pip_rect`).
             let place = presentation.display.pip;

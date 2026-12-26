@@ -152,9 +152,9 @@ pub(super) fn export_page<'a>(
         state.hp_pending.contains(&path),
         length,
     );
-    // The screen editor over the preview, on the video's frame: drag a
+    // The screens editor over the preview, on the video's frame: drag a
     // screen (or the picture-in-picture) to move it, its corner to
-    // resize it, as in the viewer's screen editor. Moving one makes the
+    // resize it, as in the viewer's screens editor. Moving one makes the
     // layout Custom, its places set in this video.
     let layout = settings.layout;
     let area = (video.width as f32, video.height as f32);
@@ -651,7 +651,7 @@ fn output_path<'a>(path: String) -> Element<'a, Message> {
 /// The widest a render's output path runs on one line.
 const PATH_MAX_W: f32 = 360.0;
 
-/// The export's layout after the screen editor over the preview gave
+/// The export's layout after the screens editor over the preview gave
 /// `display` for `scene` (laid out in a video of `area`): the editor
 /// works on the scene's settings, which stand Auto in as Emphasize top,
 /// take the export's Hybrid layout as melonDS's and put a

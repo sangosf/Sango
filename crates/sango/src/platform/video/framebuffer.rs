@@ -327,7 +327,7 @@ pub struct DsPresent {
     /// ([`ds_layout::remember_game_pane`]).
     pub game_view: bool,
     /// The game area of a Custom layout (`config::DsLayoutKey::index`)
-    /// this widget covers whole: remembered for the screen editor and
+    /// this widget covers whole: remembered for the screens editor and
     /// the settings' pixel positions ([`ds_layout::remember_game_area`]).
     pub area: Option<(usize, AreaOf)>,
     /// Two consoles' top screens laid out as one console's two, this

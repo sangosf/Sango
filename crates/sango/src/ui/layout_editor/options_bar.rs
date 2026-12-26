@@ -23,7 +23,7 @@ pub fn reset(display: DsDisplay, key: DsLayoutKey, default: DsDisplay) -> DsDisp
     out
 }
 
-/// The screen editor's own UI state.
+/// The screens editor's own UI state.
 #[derive(Clone, Copy, Debug)]
 pub struct EditorUi {
     /// The kind of session whose layout is shown (outside a session; a
@@ -35,7 +35,7 @@ pub struct EditorUi {
     pub collapsed: bool,
 }
 
-/// What the screen editor asks of the app.
+/// What the screens editor asks of the app.
 #[derive(Clone, Debug)]
 pub enum Message {
     /// New screen settings (dragged, picked or ticked).

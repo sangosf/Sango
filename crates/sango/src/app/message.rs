@@ -68,7 +68,7 @@ pub enum Message {
     /// The top bar's logo was clicked (7 in a row arm the Debug tab
     /// switch).
     LogoClicked,
-    /// The screen editor (Settings > Graphics, Interactive mode).
+    /// The screens editor (Settings > Graphics, Interactive mode).
     LayoutEditor(crate::ui::layout_editor::Message),
     /// Debug tab: new random pick of backdrop constellations.
     DebugReroll,

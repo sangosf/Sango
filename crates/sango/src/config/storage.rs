@@ -59,7 +59,7 @@ impl Config {
     }
 
     /// A configuration's screen settings as a new setup has them, on a
-    /// monitor of `monitor` (physical pixels): what the screen editor's
+    /// monitor of `monitor` (physical pixels): what the screens editor's
     /// Reset goes back to.
     pub fn default_display(key: DsLayoutKey, monitor: Option<(u32, u32)>) -> DsDisplay {
         let config = Self {

@@ -71,7 +71,7 @@ pub struct Config {
     pub ds_custom_top: String,
     pub ds_custom_bottom: String,
     /// Settings > Graphics: the screens set up with rows of settings or
-    /// in the screen editor.
+    /// in the screens editor.
     pub ds_edit_mode: DsEditMode,
     /// How a DS's picture is rendered for display (melonDS's video
     /// settings). Applied live to the presented console.

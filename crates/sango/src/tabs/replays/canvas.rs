@@ -120,7 +120,7 @@ fn custom_area(layout: &config::ReplayExportLayout) -> Option<(f32, f32)> {
     d.placements_of(key(layout))?.first()?.made_in.filter(|&(w, h)| w >= 2.0 && h >= 2.0)
 }
 
-/// The export's screens in a `w` × `h` video as the screen editor lays
+/// The export's screens in a `w` × `h` video as the screens editor lays
 /// them out (the same [`layout_editor::Scene`] the viewer's screen
 /// editor edits, as a video: no margins, no bar strip), with Auto
 /// sizing taken as `sizing`. Two consoles one over the other are
@@ -711,7 +711,7 @@ mod tests {
         assert_eq!(a, a.floor());
     }
 
-    /// Moved and sized in the screen editor, the inset keeps its place
+    /// Moved and sized in the screens editor, the inset keeps its place
     /// and grows or shrinks with the video against the viewer's area.
     #[test]
     fn the_picture_in_picture_keeps_the_viewers_place() {

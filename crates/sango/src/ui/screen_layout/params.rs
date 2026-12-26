@@ -5,7 +5,7 @@ use crate::config::{DsDisplay, DsLayoutKey, OpponentView};
 use crate::platform::video::ds_layout::{self, LayoutType, Sizing};
 use crate::platform::video::framebuffer::AreaOf;
 
-/// The layout settings a screen editor or the settings' pixel positions
+/// The layout settings a screens editor or the settings' pixel positions
 /// lay the screens out with: the display settings, Auto's guess as Even.
 pub fn base_params(display: DsDisplay, fractional_scaling: bool) -> ds_layout::Params {
     let (sizing, custom) = display.resolve(match display.sizing {

@@ -355,7 +355,7 @@ impl ReplaysState {
             ExportMessage::MatchViewer => {
                 use crate::config::{DsLayoutContext, DsLayoutKey, OpponentView};
                 // The picture-in-picture's size is measured against the
-                // area the screen editor shows it in.
+                // area the screens editor shows it in.
                 let one = DsLayoutKey::one(DsLayoutContext::Replays);
                 let (area, _) =
                     crate::ui::layout_editor::area_for(one, config.display(one), OpponentView::PictureInPicture);

@@ -22,7 +22,7 @@ impl App {
             Some(E::OpenUrl(url)) => return open_url(&url),
             // A rescan reads the mod list, fetching a remote one first.
             Some(E::ReloadModList) => return self.rescan_off_thread(RescanFollowup::Refresh),
-            // The screen editor, over the whole window: the running
+            // The screens editor, over the whole window: the running
             // session's screens (the settings overlay steps aside), else
             // labeled boxes for a kind of session picked in it.
             Some(E::EditScreenLayout) => {

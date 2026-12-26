@@ -52,9 +52,9 @@ pub enum Message {
     DsDisplayChanged(config::DsDisplay),
     /// A Custom sizing multiplier as typed: the top screen's or not.
     DsCustomSizeChanged(bool, String),
-    /// "Open screen editor": the screen editor, over the whole window.
+    /// "Open screens editor": the screens editor, over the whole window.
     EditScreenLayout,
-    /// Screens set up with rows of settings or in the screen editor.
+    /// Screens set up with rows of settings or in the screens editor.
     DsEditModeChanged(config::DsEditMode),
     /// Manual mode: the Custom layout whose places are typed.
     DsPlaceKeyPicked(usize),

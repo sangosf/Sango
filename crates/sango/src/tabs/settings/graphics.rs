@@ -200,7 +200,7 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, key: co
 }
 
 /// The DS screens' rows: how they're set up (Manual or Interactive),
-/// then Manual's rows of settings, or Interactive's screen editor button
+/// then Manual's rows of settings, or Interactive's screens editor button
 /// (the editor has the rest along its top).
 fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, state: &'a State) -> Vec<Element<'a, Message>> {
     let mode = config.ds_edit_mode;
@@ -228,7 +228,7 @@ fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, sta
         )),
         config::DsEditMode::Manual => {
             // Which configuration: each kind of session keeps its own
-            // screen settings (the screen editor has its own picker).
+            // screen settings (the screens editor has its own picker).
             let options: Vec<Choice<usize>> = config::DsLayoutKey::ALL
                 .iter()
                 .enumerate()

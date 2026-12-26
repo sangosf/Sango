@@ -154,7 +154,7 @@ impl ReplayExportLayout {
     /// consoles one beside or over the other, else the one-console
     /// "Replays" ones, whose picture-in-picture place comes along. The
     /// video takes `view`; its size stays its own. `viewer_area` is the viewer's game area
-    /// (as the screen editor measures it), which the picture-in-
+    /// (as the screens editor measures it), which the picture-in-
     /// picture's size is measured against. Returns what couldn't be
     /// carried over.
     pub fn match_viewer(&mut self, config: &Config, viewer_area: (f32, f32), view: OpponentView) -> Vec<ViewerGap> {

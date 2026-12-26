@@ -271,9 +271,9 @@ const HANDLE: f32 = 12.0;
 const MIN_FACTOR: f32 = 0.25;
 
 /// Drags the overlays (the input display's pads, the POV indicator)
-/// around the preview, over the screen editor: a box's body moves it, its
+/// around the preview, over the screens editor: a box's body moves it, its
 /// bottom-right corner resizes it. Presses anywhere else go on to the
-/// screen editor under it.
+/// screens editor under it.
 pub(super) struct OverlayDrag<M> {
     pub video: (u32, u32),
     /// The draggable boxes, drawn last on top: slot, size factor, box

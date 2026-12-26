@@ -90,7 +90,7 @@ impl App {
             );
         }
 
-        // The screen editor takes the whole window; a running session
+        // The screens editor takes the whole window; a running session
         // keeps its input.
         // Esc closes it (in a session too: it never reaches the session's
         // hold-to-quit, whose countdown isn't shown here).
@@ -1083,7 +1083,7 @@ pub(super) fn session_input(
 }
 
 impl App {
-    /// The configuration the screen editor shows, and how its consoles
+    /// The configuration the screens editor shows, and how its consoles
     /// show: the running session's, else the kind of session picked in
     /// it with its opponent view setting.
     pub(super) fn editor_key(
@@ -1109,7 +1109,7 @@ impl App {
         )
     }
 
-    /// The screen editor shows the running session's own configuration
+    /// The screens editor shows the running session's own configuration
     /// (its screens live), not another one picked in it.
     fn is_live_editor(&self, ui: crate::ui::layout_editor::EditorUi) -> bool {
         self.session.is_active()
@@ -1118,7 +1118,7 @@ impl App {
                 == session::view::live_custom_screens_hidden(&self.session)
     }
 
-    /// The screen editor, over the whole window: the game area of the
+    /// The screens editor, over the whole window: the game area of the
     /// running session (its screens live) or of the kind of session
     /// picked in it (its screens as labeled boxes), at the size it was
     /// last drawn, with the options along the top.

@@ -17,11 +17,11 @@ struct LastDrawn {
     /// the Graphics settings measure the Custom sizing against.
     pane: Option<GamePane>,
     /// The game area each Custom layout was drawn in, by the layout's
-    /// index (`config::DsLayoutKey::index`): what the screen editor and
+    /// index (`config::DsLayoutKey::index`): what the screens editor and
     /// the settings' pixel positions measure against.
     areas: [Option<GameArea>; 7],
     /// The physical pixels per logical one a Custom layout's area was
-    /// drawn at (the screen editor's fallback before the UI has one).
+    /// drawn at (the screens editor's fallback before the UI has one).
     pixel_scale: Option<f32>,
     /// The stacking both top screens as one console's two were drawn
     /// with (a live viewer's window picks it): what Settings lays them

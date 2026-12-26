@@ -8,7 +8,7 @@ use crate::platform::video::framebuffer::AreaOf;
 use super::params::{base_params, lay_out, stacks_vertically};
 use super::places::{hybrid_places, place_rect};
 
-/// One Custom layout's game area, laid out: what the screen editor shows
+/// One Custom layout's game area, laid out: what the screens editor shows
 /// and edits, all in the area's physical pixels.
 #[derive(Clone, Copy, Debug)]
 pub struct Scene {

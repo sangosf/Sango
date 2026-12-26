@@ -57,7 +57,7 @@ pub struct DsDisplay {
 }
 
 /// How the screens are set up in Settings > Graphics: with the rows of
-/// settings, or in the screen editor.
+/// settings, or in the screens editor.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum DsEditMode {
     #[default]

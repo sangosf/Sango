@@ -1,4 +1,4 @@
-//! The DS screen editor (Settings > Graphics, Interactive mode): the
+//! The DS screens editor (Settings > Graphics, Interactive mode): the
 //! whole window shows the game area of one kind of session, its screens
 //! live when that session is running and as labeled boxes when not, with
 //! the settings that resizing leaves alone along the top.
