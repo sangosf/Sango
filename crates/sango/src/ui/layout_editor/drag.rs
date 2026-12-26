@@ -119,13 +119,18 @@ pub fn hit(scene: &Scene, screens: &[SceneScreen], q: (f32, f32), grab: f32, han
     None
 }
 
+fn thousandth(s: f32) -> f32 {
+    (s * 1000.0).round() / 1000.0
+}
+
 /// A size as dragged: whole (at least 1) without Fractional scaling,
-/// else to the hundredth (at least [`MIN_FRACTIONAL`]).
+/// else to the thousandth, finer than a pixel (at least
+/// [`MIN_FRACTIONAL`]).
 fn snap_size(s: f32, integer: bool) -> f32 {
     if integer {
         s.round().max(1.0)
     } else {
-        ((s * 100.0).round() / 100.0).max(MIN_FRACTIONAL)
+        thousandth(s).max(MIN_FRACTIONAL)
     }
 }
 
@@ -201,7 +206,7 @@ pub fn moved(
 /// where the area allows. With Fractional scaling, the dragged edges are
 /// pulled onto the area's edges and middle and the other screens' edges
 /// (short of a screen beside it by the `gap` melonDS would put between
-/// the two) within `snap`.
+/// the two) within `snap`, else follow the cursor pixel by pixel.
 #[allow(clippy::too_many_arguments)]
 pub fn resized(
     start: &[Placement],
@@ -222,7 +227,8 @@ pub fn resized(
     let scale = ds_layout::down_scale(&s.m);
     let (w, h) = (x1 - x0, y1 - y0);
     // The corner follows whichever way the cursor went further.
-    let mut grow = ((w + delta.0) / w).max((h + delta.1) / h);
+    let (across, down) = ((w + delta.0) / w, (h + delta.1) / h);
+    let mut grow = across.max(down);
     if !integer {
         // The gap at the size the screen is growing to: the edge's
         // targets are found for the current size, close enough within
@@ -249,6 +255,11 @@ pub fn resized(
         let ys = edge(y0, h, area.1, &mut others.iter().flat_map(|(r, g)| [r.1 - g, r.1, r.3]));
         if let Some((_, g)) = [xs, ys].into_iter().flatten().min_by(|a, b| a.0.total_cmp(&b.0)) {
             grow = g;
+        } else if across >= down {
+            // The edge that follows the cursor, on a whole pixel.
+            grow = ((x0 + w * grow).round() - x0) / w;
+        } else {
+            grow = ((y0 + h * grow).round() - y0) / h;
         }
     }
     let mut size = snap_size(scale * grow, integer);
@@ -287,7 +298,8 @@ pub(super) fn with_custom_sizes(display: DsDisplay, top: f32, bottom: f32) -> Ds
 /// for each size of the first screen, the biggest second screen that
 /// still fits (kept when the first can't grow beside it either), and of
 /// those the pair whose line lands nearest (the bigger pair on a tie). Every pair that fills the room can be reached
-/// this way, back and forth. Whole sizes, else hundredths.
+/// this way, back and forth. Whole sizes, else thousandths: less than a
+/// pixel.
 pub fn line_dragged(scene: &Scene, console: usize, l: Line, target: f32, integer: bool) -> DsDisplay {
     if scene.panes().len() <= console {
         return scene.display;
@@ -326,15 +338,10 @@ pub fn line_dragged(scene: &Scene, console: usize, l: Line, target: f32, integer
         Some((display, now.at))
     };
     // (A screen under half size is dropped by the layout.)
-    let (lowest, step, most) = if integer { (1.0, 1.0, 16.0) } else { (0.5, 0.02, 16.0) };
-    let mut best: Option<(f32, f32, DsDisplay)> = None;
-    let mut first = lowest;
-    while first <= most + 0.0001 {
-        if at(first, lowest).is_none() {
-            break;
-        }
-        // The biggest second size that still fits beside it.
-        let other = if integer {
+    let (lowest, most) = if integer { (1.0, 16.0) } else { (0.5, 16.0) };
+    // The biggest second size that still fits beside a first.
+    let beside = |first: f32| -> f32 {
+        if integer {
             let mut b = most;
             while b > lowest && at(first, b).is_none() {
                 b -= 1.0;
@@ -342,7 +349,7 @@ pub fn line_dragged(scene: &Scene, console: usize, l: Line, target: f32, integer
             b
         } else {
             let (mut lo, mut hi) = (lowest, most);
-            for _ in 0..16 {
+            for _ in 0..20 {
                 let mid = (lo + hi) / 2.0;
                 if at(first, mid).is_some() {
                     lo = mid;
@@ -350,22 +357,53 @@ pub fn line_dragged(scene: &Scene, console: usize, l: Line, target: f32, integer
                     hi = mid;
                 }
             }
-            (lo * 100.0).floor() / 100.0
-        };
-        // Only pairs where neither screen could grow: the same ends both
-        // ways (a first screen that could still grow beside this second
-        // one is the mirror of a second that could, which is never kept).
-        let grows = at(((first + step) * 100.0).round() / 100.0, other).is_some();
-        if let Some((display, line_at)) = at(first, other).filter(|_| !grows) {
-            let d = (line_at - target).abs();
-            let total = first + other;
-            if best.is_none_or(|(bd, bt, _)| d < bd - 0.5 || ((d - bd).abs() <= 0.5 && total > bt)) {
-                best = Some((d, total, display));
+            // To the thousandth, the one it came up to if that fits.
+            let near = thousandth(lo);
+            if near <= lo || at(first, near).is_some() {
+                near
+            } else {
+                near - 0.001
             }
         }
-        first = ((first + step) * 100.0).round() / 100.0;
-    }
-    best.map(|(_, _, d)| d).unwrap_or(scene.display)
+    };
+    // The best pair with a first size from `from` up to `to`, `step`
+    // apart, its line within `tie` of the nearest: (first, line's
+    // distance, both sizes, the display).
+    type Best = Option<(f32, f32, f32, DsDisplay)>;
+    let search = |from: f32, to: f32, step: f32, tie: f32, mut best: Best| -> Best {
+        let mut first = from;
+        while first <= to + 0.0001 {
+            if at(first, lowest).is_none() {
+                break;
+            }
+            let other = beside(first);
+            // Only pairs where neither screen could grow: the same ends
+            // both ways (a first screen that could still grow beside this
+            // second one is the mirror of a second that could, which is
+            // never kept).
+            let grows = at(thousandth(first + step), other).is_some();
+            if let Some((display, line_at)) = at(first, other).filter(|_| !grows) {
+                let d = (line_at - target).abs();
+                let total = first + other;
+                if best.is_none_or(|(_, bd, bt, _)| d < bd - tie || ((d - bd).abs() <= tie && total > bt)) {
+                    best = Some((first, d, total, display));
+                }
+            }
+            first = thousandth(first + step);
+        }
+        best
+    };
+    let best = if integer {
+        search(lowest, most, 1.0, 0.5, None)
+    } else {
+        // Coarse over them all, then to the pixel around the nearest.
+        let coarse = search(lowest, most, 0.02, 0.5, None);
+        match coarse {
+            Some((near, ..)) => search((near - 0.02).max(lowest), near + 0.02, 0.002, 0.1, coarse),
+            None => None,
+        }
+    };
+    best.map(|(.., d)| d).unwrap_or(scene.display)
 }
 
 /// Whether both draw the same screens in the same places.
@@ -452,7 +490,7 @@ pub(super) fn with_matching_sizing(start: &Scene, display: DsDisplay) -> DsDispl
 /// too (whole sizes: Even may leave room no pair of sizes would): the
 /// settings are that sizing there, not Custom sizes that look like it.
 /// `slack`: how far (physical) the line is pulled onto one, for sizes to
-/// the hundredth, which hardly ever land on it.
+/// the pixel, which hardly ever land on it.
 pub(super) fn line_dropped(scene: &Scene, console: usize, l: Line, target: f32, integer: bool, slack: f32) -> DsDisplay {
     let display = line_dragged(scene, console, l, target, integer);
     let off = |screens: &[SceneScreen]| {

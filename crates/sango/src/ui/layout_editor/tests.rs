@@ -45,7 +45,7 @@ fn dragging_the_line_trades_size_between_the_screens() {
     // As far as the room goes (4x is the widest that fits).
     let d = line_dragged(&s, 0, l, 2000.0, true);
     assert_eq!((d.custom_top, d.custom_bottom), (4.0, 2.0));
-    // Fractional: to the hundredth.
+    // Fractional: to the pixel.
     let mut f = s;
     f.params.integer = false;
     let d = line_dragged(&f, 0, l, 672.0, false);
@@ -330,6 +330,38 @@ fn a_fractional_resize_snaps_its_edge_to_the_area() {
     let after = Scene { display: d, params: base_params(d, true), ..s };
     let now = find(&after.screens(), 0, Screen::Top).unwrap().rect;
     assert!((now.2 - 1000.0).abs() < 3.0, "{now:?}");
+}
+
+/// With Fractional scaling, a corner and a line go where the cursor
+/// does, pixel by pixel.
+#[test]
+fn a_fractional_drag_moves_a_pixel_at_a_time() {
+    let mut s = scene(LayoutType::Custom, (1900.0, 1000.0), MATCHES);
+    s.params = base_params(s.display, true);
+    let screens = s.screens();
+    let from = find(&screens, 0, Screen::Top).unwrap().rect;
+    // (From 1: where it started it is lined up with the bottom screen.)
+    for px in 1..60 {
+        for (dx, dy) in [(-px as f32, -1000.0), (-1000.0, -px as f32)] {
+            let r = resized(&s.places(), &screens, s.area, (0, Screen::Top), (dx, dy), false, 0.0, 0);
+            let mut d = s.display;
+            d.set_placements(MATCHES, Some(&r));
+            let now = Scene { display: d, params: base_params(d, true), ..s }.screens();
+            let now = find(&now, 0, Screen::Top).unwrap().rect;
+            let (at, want) = if dy == -1000.0 { (now.2, (from.2 + dx).round()) } else { (now.3, (from.3 + dy).round()) };
+            assert!((at - want).abs() < 0.2, "{dx} {dy}: at {at}, not {want}");
+        }
+    }
+    let mut s = scene(LayoutType::Natural, (1900.0, 1000.0), MATCHES);
+    s.params = base_params(s.display, true);
+    let l = line(&s.screens(), 0).unwrap();
+    for px in -60..60 {
+        let to = l.at + px as f32;
+        let d = line_dragged(&s, 0, l, to, false);
+        let now = Scene { display: d, params: base_params(d, true), ..s };
+        let at = line(&now.screens(), 0).unwrap().at;
+        assert!((at - to).abs() < 0.6, "the line at {at}, not {to}");
+    }
 }
 
 #[test]
