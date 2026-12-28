@@ -585,7 +585,9 @@ body.landing .landing-points li {
 body.landing .landing-points li::before {
   content: "";
   position: absolute;
-  top: 0.62em;
+  /* Centred on the first line (half a line down, less half the
+     diamond's own height). */
+  top: calc(0.5lh - 3.5px);
   left: 3px;
   width: 7px;
   height: 7px;
