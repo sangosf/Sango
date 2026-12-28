@@ -1101,6 +1101,7 @@ about-sango-credits =
     { "## 謝辞" }
 
     { "- プレイテスト: [F-00](https://f-00.xyz), Darkcross" }
+    { "- 一般情報: [The Rockman EXE Zone](https://www.therockmanexezone.com/wiki/)" }
     { "- The [SSR3 Netplay](https://discord.gg/tW7dxYbgEP) Discordサーバー" }
     { "- 日本コミュニティ" }
     { "- このプロジェクトの基盤: [Tango](https://github.com/tangobattle)" }

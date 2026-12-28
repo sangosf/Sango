@@ -32,6 +32,7 @@
 ## Special thanks
 
 - Playtesting: [F-00](https://f-00.xyz), Darkcross
+- General information: [The Rockman EXE Zone](https://www.therockmanexezone.com/wiki/)
 - The [SSR3 Netplay](https://discord.gg/tW7dxYbgEP) Community Discord server
 - The Japanese community
 - What this project is based on: [Tango](https://github.com/tangobattle)
