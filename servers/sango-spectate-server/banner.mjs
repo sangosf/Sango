@@ -19,7 +19,8 @@
 //   P1 portrait (40x48) at (74, 10)      P2 portrait at (235, 10)
 //   names 16.25 px, centred under the portraits, their line at y 64
 //   "ONGOING" (88x16) at (131, 10), "VS" 22.5 px centred under it at y 27.5
-//   game 16.25 px at (15, 97.6), Mod 13.75 px at (15, 117.75)
+//   game 16.25 px at (15, 97.6), Mod 13.75 px at (15, 117.75); no Mod:
+//   game at (15, 105.1)
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -31,7 +32,7 @@ export const BANNER_H = 54;
 
 /// Goes up with each change to how the picture looks: it is in the
 /// picture's address, which Cloudflare and Discord keep for a day.
-export const PICTURE_STYLE = 7;
+export const PICTURE_STYLE = 8;
 export const PICTURE_W = 350;
 export const PICTURE_H = 146;
 const PANE = "#1b1d1c";
@@ -381,7 +382,10 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
         nameTexts.join("") +
         svgText("VS", 175, 27.5, 22.5, 27, TEXT, "middle") +
         svgText(scoreText, 175, 54.5, CAPTION, 17.875, TEXT, "middle") +
-        svgText(game, GAME_X, 97.63, BODY, 21.125, TEXT) +
+        // With no Mod line the game's name sits centred on the row, as
+        // Sango and the web card place it (105.1 there), not left at the
+        // two-line spot with an empty line under it.
+        svgText(game, GAME_X, mod ? 97.63 : 105.1, BODY, 21.125, TEXT) +
         svgText(mod, GAME_X, 117.75, CAPTION, 17.875, MUTED) +
 
         "</svg>";

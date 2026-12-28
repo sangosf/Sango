@@ -520,7 +520,7 @@ async function webPages() {
   check(
     bdoc.media_attachments.length === 1 &&
       B.startsWith("https://sango.f-00.xyz/banner/1-11-1500-2000.png?") &&
-      bq.get("p1") === evil && bq.get("p2") === "Beta 2029" && bq.get("s") === "7" && bq.get("m") === "Test Mod 1.2.0" &&
+      bq.get("p1") === evil && bq.get("p2") === "Beta 2029" && bq.get("s") === "8" && bq.get("m") === "Test Mod 1.2.0" &&
       bdoc.media_attachments[0].type === "image" &&
       bdoc.media_attachments[0].meta.original.width === 350 &&
       bdoc.media_attachments[0].meta.original.height === 146,
@@ -626,7 +626,10 @@ async function webPages() {
     check(ink(decoded, 104, 128, 297, 321) === 0, "no logo where Copy link is");
     const named = decodePng((await pagesGet("/banner/1-11-1500-2000.png?p1=Alpha&p2=Beta&m=Some%20Mod%201.0.0")).raw);
     check(named && ink(named, 64, 86, 15, 121) > 30 && ink(named, 64, 86, 229, 335) > 30, "the names drawn under the portraits");
-    check(named && ink(named, 121, 136, 15, 270) > 30 && ink(decoded, 121, 136, 15, 270) === 0, "the Mod line only when given");
+    check(named && ink(named, 127, 136, 15, 270) > 30 && ink(decoded, 127, 136, 15, 270) === 0, "the Mod line only when given");
+    // No Mod: the game's name centred on the row (top 105.1), lower than
+    // above a Mod line (top 97.6).
+    check(named && ink(named, 98, 104, 15, 270) > 20 && ink(decoded, 98, 104, 15, 270) === 0, "with no Mod the game's name sits centred, not over an empty line");
   }
   const small = decodePng((await pagesGet("/banner/0-0-640-x.png")).raw);
   check(small && at(small, 29, 25) === "0,0,90,255" && at(small, 37, 25) === "0,6,0,255", "a shorter HP number is right-aligned after blank cells");
