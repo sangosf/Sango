@@ -86,6 +86,7 @@ settings-group-emulator = Trình giả lập
     .light = Sáng
     .dark = Tối
     .system = Theo thiết lập hệ thống
+settings-video-filter-none = Không
 settings-video-filter = Bộ lọc ảnh
     .null = Không
     .hq2x = hq2x

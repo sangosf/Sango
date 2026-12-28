@@ -77,7 +77,7 @@ fn matching_the_viewer_takes_one_console_and_its_pip() {
 
 /// With both consoles one over the other, the both-consoles settings
 /// come over with the one-console places the viewer's split panes
-/// use; four-screen places and the upscale algorithm are said to be
+/// use; four-screen places and the video filter are said to be
 /// left out.
 #[test]
 fn matching_the_viewer_takes_both_consoles_and_says_what_it_leaves() {

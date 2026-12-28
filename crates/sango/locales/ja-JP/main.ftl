@@ -380,6 +380,7 @@ settings-ds-screen-stacking-primary-only = メイン画面のみ
 settings-ds-primary-screen = メイン画面
 settings-ds-primary-screen-upper = 上画面
 settings-ds-primary-screen-touch = タッチ画面
+settings-video-filter-none = なし
 settings-video-filter = ビデオフィルター
 updater-current-version = 現在のバージョン: { $version }
 updater-latest-version = 最新バージョン: { $version }

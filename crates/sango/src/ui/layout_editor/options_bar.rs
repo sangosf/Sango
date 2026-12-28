@@ -5,7 +5,7 @@ use crate::config::{DsDisplay, DsLayoutContext, DsLayoutKey, OpponentView};
 use crate::platform::video::ds_layout::{LayoutType, Sizing};
 use crate::ui::screen_layout::key_params;
 
-use super::choices::{aspect_options, key_label, layout_options_for, rotation_options, shown_layout, swap_labels};
+use super::choices::{aspect_options, key_label, layout_options_for, rotation_options, shown_layout, swap_labels, video_filter_options};
 use super::drag::has_line;
 
 /// The configuration's settings back to a new setup's (`default`, from
@@ -187,10 +187,7 @@ pub fn options_bar<'a>(
             Message::Display(d)
         })
     };
-    let filters: Vec<Choice<String>> = crate::platform::video::effects::EFFECTS
-        .iter()
-        .map(|effect| Choice::new(effect.id.into(), effect.name))
-        .collect();
+    let filters = video_filter_options(lang);
     let filter = filters.iter().find(|c| c.value == video_filter).cloned();
     // One console's top screen alone: no second screen to swap with,
     // put a gap beside or shape.

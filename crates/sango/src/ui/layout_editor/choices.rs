@@ -188,6 +188,22 @@ pub fn key_label(lang: &unic_langid::LanguageIdentifier, key: DsLayoutKey, hide_
     }
 }
 
+/// The Video Filter picker's choices, by `config.video_filter` key: "None"
+/// for the pass-through, the others by their own names.
+pub fn video_filter_options(lang: &unic_langid::LanguageIdentifier) -> Vec<crate::ui::widgets::Choice<String>> {
+    crate::platform::video::effects::EFFECTS
+        .iter()
+        .map(|effect| {
+            let label = if effect.id.is_empty() {
+                crate::i18n::t(lang, "settings-video-filter-none")
+            } else {
+                effect.name.to_string()
+            };
+            crate::ui::widgets::Choice::new(effect.id.into(), label)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod key_label_tests {
     use super::*;

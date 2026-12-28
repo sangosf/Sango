@@ -86,6 +86,7 @@ settings-group-emulator = Emulator
     .light = Hell
     .dark = Dunkel
     .system = Systemeinstellung befolgen
+settings-video-filter-none = Keine
 settings-video-filter = Video-Filter
     .null = Keine
     .hq2x = hq2x

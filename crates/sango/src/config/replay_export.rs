@@ -142,7 +142,7 @@ pub enum ViewerGap {
     /// game area (a Custom layout made for both consoles); a video lays
     /// each console out in its own share, with the one-console places.
     FourScreens,
-    /// The upscale algorithm (hq2x and the like) is only drawn in the
+    /// The video filter (hq2x and the like) is only drawn in the
     /// window.
     Effect,
 }

@@ -388,6 +388,7 @@ settings-show-opponent-setup = 對戰開始時顯示對手的配置
 settings-window-size = 視窗大小
 settings-fullscreen = 全螢幕
 settings-ui-scale = UI 縮放
+settings-video-filter-none = 無
 settings-video-filter = 影片濾鏡
 settings-fractional-scaling = 分數縮放
 settings-group-ds = 任天堂DS

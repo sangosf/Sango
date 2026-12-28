@@ -121,6 +121,7 @@ mod tests {
                 "play-mods-no-mod",
                 "tab-spectate",
                 "settings-hide-netgraph",
+                "settings-video-filter-none",
                 "session-console-split-title",
                 "session-desync-title",
                 "session-match-warning-dismiss",
