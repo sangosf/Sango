@@ -950,8 +950,11 @@ impl Pipeline {
         let gpu = self.ds.get_or_insert_with(|| DsGpu::new(device, target_format));
 
         // The pass-through effect only copies: place the uploaded frame
-        // itself, no pass and no second full-size texture.
-        gpu.use_direct = frame.effect.id == crate::platform::video::effects::PASSTHROUGH.id;
+        // itself, no pass and no second full-size texture. The LCD filter
+        // does too: its grid has to follow the magnified pixels, so the
+        // placement draws it.
+        let lcd = frame.effect.id == crate::platform::video::effects::lcd::LCD.id;
+        gpu.use_direct = lcd || frame.effect.id == crate::platform::video::effects::PASSTHROUGH.id;
         if gpu.use_direct {
             if gpu.direct.as_ref().is_none_or(|(g, _)| *g != texture_generation) {
                 let view = &self.texture.as_ref().expect("checked above").view;
@@ -1039,7 +1042,7 @@ impl Pipeline {
             };
             data[i * 8..i * 8 + 8].copy_from_slice(&[m[0], m[1], m[2], m[3], m[4], m[5], u0, u1]);
         }
-        data[24..28].copy_from_slice(&[w, h, if ds.smooth { 1.0 } else { 0.0 }, 0.0]);
+        data[24..28].copy_from_slice(&[w, h, if ds.smooth { 1.0 } else { 0.0 }, if lcd { 1.0 } else { 0.0 }]);
         queue.write_buffer(&gpu.uniforms, 0, bytemuck::cast_slice(&data));
         gpu.viewport = (x0, y0, w, h);
         gpu.count = layout.screens.len() as u32;
@@ -1441,6 +1444,34 @@ mod tests {
         assert_eq!(at(300, 200), RED);
         assert_eq!(at(300, 700), BLUE);
         assert_eq!(at(10, 450), BLACK);
+    }
+
+    /// The LCD filter draws lines between the DS's pixels and leaves their
+    /// middles as they are; where there is no room for a grid the picture
+    /// isn't darkened.
+    #[test]
+    fn the_lcd_filter_draws_a_grid() {
+        const LINE: [u8; 4] = [204, 0, 0, 255];
+        for (scale, row) in [
+            (1u32, vec![RED, RED]),
+            (2, vec![LINE, RED, LINE, RED]),
+            (3, vec![LINE, RED, LINE, LINE, RED, LINE]),
+            (4, vec![LINE, RED, RED, LINE]),
+        ] {
+            let target = (256 * scale, 384 * scale);
+            let lcd = &crate::platform::video::effects::lcd::LCD;
+            let Some((px, _)) = draw_with(params(), target, 1.0, lcd) else {
+                eprintln!("no GPU; skipped");
+                return;
+            };
+            let at = |x: u32, y: u32| px[(y * target.0 + x) as usize];
+            // Through a pixel's middle, across and down.
+            let mid = scale / 2;
+            for (i, want) in (0u32..).zip(row) {
+                assert_eq!(at(i, mid), want, "{scale}x, across {i}");
+                assert_eq!(at(mid, i), want, "{scale}x, down {i}");
+            }
+        }
     }
 
     /// 90° with a gap: the touch screen on the left, rotated.

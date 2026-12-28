@@ -13,7 +13,7 @@ pub mod mmpx;
 /// every effect.
 pub(crate) const COMMON: &str = include_str!("common.wgsl");
 
-/// Nearest pass-through — the "—" / no-filter default and the fallback for
+/// Nearest pass-through — the no-filter default ("None" in the pickers) and the fallback for
 /// unknown keys.
 static PASSTHROUGH_RENDERER: WgslRenderer = WgslRenderer::new(&[COMMON, include_str!("passthrough.wgsl")]);
 pub const PASSTHROUGH: Effect = Effect::new("", "—", 1, &PASSTHROUGH_RENDERER);
