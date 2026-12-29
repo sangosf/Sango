@@ -1094,6 +1094,7 @@ about-sango-credits =
     { "## Lời cảm ơn" }
 
     { "- Thử nghiệm: [F-00](https://f-00.xyz), Darkcross" }
+    { "- Thử nghiệm sau khi công bố: [F-00](https://f-00.xyz), Darkcross, VAVA" }
     { "- Thông tin chung: [The Rockman EXE Zone](https://www.therockmanexezone.com/wiki/)" }
     { "- Máy chủ Discord cộng đồng [SSR3 Netplay](https://discord.gg/tW7dxYbgEP)" }
     { "- Cộng đồng Nhật Bản" }

@@ -1101,6 +1101,7 @@ about-sango-credits =
     { "## 特别感谢" }
 
     { "- 测试：[F-00](https://f-00.xyz)，Darkcross" }
+    { "- 公布后测试：[F-00](https://f-00.xyz)，Darkcross，VAVA" }
     { "- 一般信息：[The Rockman EXE Zone](https://www.therockmanexezone.com/wiki/)" }
     { "- The [SSR3 Netplay](https://discord.gg/tW7dxYbgEP) 社区Discord服务器" }
     { "- 日本社区" }
