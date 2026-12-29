@@ -74,6 +74,7 @@ pub fn render_folder_edit<'a>(
         &usage,
         show_ticks && has_white_cards,
         show_ticks && has_brother_cards,
+        folder_mark_counts(&*chips_view, assets, folder_idx, &edit.tags),
     );
     let header_col = column![header_row, stats_row].spacing(4);
     let folder_header = container(header_col).width(Fill).padding(style::HEADER_PADDING);
@@ -276,6 +277,7 @@ fn folder_edit_stats<'a>(
     usage: &FolderUsage,
     white_cards_tick: bool,
     brother_cards_tick: bool,
+    mark_counts: Vec<(String, bool)>,
 ) -> Element<'a, Action> {
     let mut r = super::super::wrap_bar().spacing(12.0).line_spacing(2.0);
     // Per-class usage vs cap, red when over. Labels are resolved
@@ -329,7 +331,34 @@ fn folder_edit_stats<'a>(
     for tick in extras_ticks(lang, state, white_cards_tick, brother_cards_tick) {
         r = r.push(tick);
     }
+    // The DEF/REG and TAG counts sit at the right, under Clear all
+    // (owner, 2026-12-29).
+    for (label, over) in mark_counts {
+        r = r.push_end(limit_caption(label, over));
+    }
     r.into()
+}
+
+/// The folder's DEF/REG count (of 1) and TAG count (of 2), for the games
+/// that have them, each with whether it shows red. TAG counts the staged
+/// toggles: the game only lets Folder edit close with no TAG card or two
+/// and takes a lone one off, and the editor does the same (a single
+/// toggle is never written, so Save leaves the folder with none).
+fn folder_mark_counts(
+    chips_view: &dyn crate::dataview::save::ChipsView,
+    assets: &dyn crate::dataview::rom::Assets,
+    folder_idx: usize,
+    staged_tags: &[usize],
+) -> Vec<(String, bool)> {
+    let mut counts = Vec::new();
+    if let Some(reg) = chips_view.regular_chip_index(folder_idx) {
+        counts.push((format!("{} {} / 1", assets.regular_chip_label(), reg.is_some() as usize), false));
+    }
+    if chips_view.tag_chip_indexes(folder_idx).is_some() {
+        let n = staged_tags.len();
+        counts.push((format!("TAG {n} / 2"), n == 1));
+    }
+    counts
 }
 
 /// One folder slot in the editor: the card's stats (element / ATK, like
