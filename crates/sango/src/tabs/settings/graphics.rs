@@ -220,12 +220,16 @@ fn picture_rows<'a>(
     });
     vec![
         video_filter,
-        option_row(
+        widgets::option_row_noted(
             t!(lang, "settings-ds-filter"),
+            t!(lang, "settings-ds-filter-note"),
+            true,
             toggle(bilinear, Message::ToggleDsFilter),
         ),
-        option_row(
+        widgets::option_row_noted(
             t!(lang, "settings-fractional-scaling"),
+            t!(lang, "settings-fractional-scaling-note"),
+            true,
             toggle(config.fractional_scaling, Message::ToggleFractionalScaling),
         ),
     ]

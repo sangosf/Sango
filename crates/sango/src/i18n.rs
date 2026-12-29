@@ -122,6 +122,8 @@ mod tests {
                 "tab-spectate",
                 "settings-hide-netgraph",
                 "settings-video-filter-none",
+                "settings-ds-filter-note",
+                "settings-fractional-scaling-note",
                 "session-console-split-title",
                 "session-desync-title",
                 "session-match-warning-dismiss",

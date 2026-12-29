@@ -107,8 +107,9 @@ pub fn option_row_noted<'a, M: 'a>(
             label,
             text(note).size(crate::ui::style::TEXT_CAPTION).style(muted_text_style),
         ]
-        .spacing(2),
-        iced::widget::space::horizontal(),
+        .spacing(2)
+        // What the control leaves: a long note wraps beside it.
+        .width(Length::Fill),
         ctrl.into(),
     ]
     .spacing(12)
