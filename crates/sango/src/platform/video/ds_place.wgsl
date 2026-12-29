@@ -80,3 +80,33 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let rgb = select(n.rgb, s.rgb, u.target_size.z > 0.5);
     return vec4<f32>(rgb * select(1.0, grid, u.target_size.w > 0.5), 1.0);
 }
+
+// A frame drawn at a higher resolution (an OpenGL renderer's), with a pixel
+// art filter: `composite` is that frame, `filtered` the filter's picture of
+// it reduced to the DS's own size, `native` the reduced frame itself (see
+// `ds_reduce.wgsl`), its alpha 1 where the DS pixel is one flat color.
+@group(0) @binding(4) var filtered: texture_2d<f32>;
+@group(0) @binding(5) var native: texture_2d<f32>;
+
+@fragment
+fn fs_mixed(in: VsOut) -> @location(0) vec4<f32> {
+    let n = textureSample(composite, nearest, in.uv).rgb;
+    let s = textureSample(composite, smooth_sampler, in.uv).rgb;
+    let fn_ = textureSample(filtered, nearest, in.uv).rgb;
+    let fs_ = textureSample(filtered, smooth_sampler, in.uv).rgb;
+    // The filter's picture where this DS pixel and those around it are all
+    // plain pixels (the 2D: menus, text, sprites). Anywhere else there is
+    // 3D detail the reduced frame lost, and the frame is shown as it is.
+    let p = vec2<i32>(floor(in.uv * vec2<f32>(512.0, 192.0)));
+    // Each screen by itself: the other one's edge isn't around this one's.
+    let left = select(0, 256, in.uv.x >= 0.5);
+    var plain = true;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let at = clamp(p + vec2<i32>(x, y), vec2<i32>(left, 0), vec2<i32>(left + 255, 191));
+            plain = plain && textureLoad(native, at, 0).a > 0.5;
+        }
+    }
+    let smooth_ = u.target_size.z > 0.5;
+    return vec4<f32>(select(select(n, s, smooth_), select(fn_, fs_, smooth_), plain), 1.0);
+}

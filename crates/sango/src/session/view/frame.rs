@@ -1327,9 +1327,6 @@ pub fn editor_frames(
         .unwrap_or_else(crate::platform::video::framebuffer::Frame::black);
     main.effect = ctx.effect;
     tell_session(ctx, u8::MAX, &mut main);
-    if main.width > DS_COMPOSITE.0 {
-        main.effect = &crate::platform::video::effects::PASSTHROUGH;
-    }
     let other = ctx.state.pip_frame.clone().map(|mut f| {
         f.effect = ctx.effect;
         f
@@ -1361,9 +1358,6 @@ pub fn game_window_view<'a>(ctx: Ctx<'a>, screen: GameScreen) -> Element<'a, Mes
     // Every screen some game window shows is composed (the top and the
     // bottom windows each show one).
     tell_session(ctx, u8::MAX, &mut base_frame);
-    if base_frame.width > DS_COMPOSITE.0 {
-        base_frame.effect = &crate::platform::video::effects::PASSTHROUGH;
-    }
     fn black<'a>(e: Element<'a, Message>) -> Element<'a, Message> {
         iced::widget::container(e)
             .width(Fill)
@@ -1540,11 +1534,6 @@ pub(super) fn framebuffer_view<'a>(
         };
     }
     tell_session(ctx, presentation.presented_mask(), &mut base_frame);
-    // A display renderer's frame is already high resolution: the pixel
-    // art filters are for native frames.
-    if base_frame.width > DS_COMPOSITE.0 {
-        base_frame.effect = &crate::platform::video::effects::PASSTHROUGH;
-    }
 
     let filter = presentation.display.filter;
     if let Some(params) = presentation.ds {

@@ -630,7 +630,11 @@ impl Primitive {
         crate::session::frame_painted();
         pipeline.upload(device, queue, &self.frame);
         pipeline.ensure(device, queue, self.frame.effect);
-        pipeline.prepare_effect(device, queue, self.frame.effect);
+        // A DS frame at a higher resolution is reduced for the effect
+        // first (`prepare_ds`).
+        if self.ds().is_none() || self.frame.width <= DS_COMPOSITE.0 {
+            pipeline.prepare_effect(device, queue, self.frame.effect);
+        }
         pipeline.ds_active = false;
         if let Some(ds) = self.ds() {
             pipeline.prepare_ds(device, queue, &self.frame, ds, bounds, viewport.scale_factor());
@@ -687,6 +691,10 @@ struct DsGpu {
     direct: Option<(u64, wgpu::BindGroup)>,
     /// The last `prepare` placed the unfiltered composite.
     use_direct: bool,
+    /// For a frame at a higher resolution with a filter: made on first use.
+    high: Option<HighRes>,
+    /// The last `prepare` placed such a frame.
+    use_high: bool,
     /// Where `draw` puts the layout, in physical pixels, and how many
     /// screens it draws.
     viewport: (f32, f32, f32, f32),
@@ -698,8 +706,32 @@ struct Filtered {
     view: wgpu::TextureView,
     bind_group: wgpu::BindGroup,
     size: (u32, u32),
-    /// What it holds: (frame revision, effect, source texture generation).
-    holds: Option<(u64, &'static str, u64)>,
+    /// What it holds.
+    holds: Option<Holds>,
+}
+
+/// What a [`Filtered`] was drawn from: (frame revision, effect, source
+/// texture generation, shared frame shown).
+type Holds = (u64, &'static str, u64, Option<u64>);
+
+/// What filters a DS frame drawn at a higher resolution (an OpenGL display
+/// renderer's). The pixel art filters are for the DS's own pixels, so the
+/// frame is reduced to them (`ds_reduce.wgsl`) and filtered, and the
+/// placement (`fs_mixed` in `ds_place.wgsl`) shows the filter's picture
+/// where the frame is plain DS pixels (its 2D), and the frame itself where
+/// the higher resolution drew more (its 3D).
+#[derive(Debug)]
+struct HighRes {
+    reduce: wgpu::RenderPipeline,
+    reduce_layout: wgpu::BindGroupLayout,
+    /// The reduced frame, and its generation for the effect's binding.
+    native: wgpu::TextureView,
+    native_generation: u64,
+    place: wgpu::RenderPipeline,
+    place_layout: wgpu::BindGroupLayout,
+    /// The frame, the filter's picture and the reduced frame bound for the
+    /// placement, with the frame's texture generation and the effect.
+    bound: Option<(u64, &'static str, wgpu::BindGroup)>,
 }
 
 /// The current framebuffer texture and view, sized to the frame.
@@ -955,6 +987,10 @@ impl Pipeline {
         // placement draws it.
         let lcd = frame.effect.id == crate::platform::video::effects::lcd::LCD.id;
         gpu.use_direct = lcd || frame.effect.id == crate::platform::video::effects::PASSTHROUGH.id;
+        gpu.use_high = !gpu.use_direct && frame.width > DS_COMPOSITE.0;
+        if !gpu.use_high {
+            gpu.high = None;
+        }
         if gpu.use_direct {
             if gpu.direct.as_ref().is_none_or(|(g, _)| *g != texture_generation) {
                 let view = &self.texture.as_ref().expect("checked above").view;
@@ -964,20 +1000,33 @@ impl Pipeline {
             gpu.filtered = None;
         } else {
             // The filtered composite: the effect's own pass, into a
-            // texture of the size the effect magnifies to.
-            let size = (frame.width * frame.effect.scale, frame.height * frame.effect.scale);
+            // texture of the size the effect magnifies to (a frame at a
+            // higher resolution reduced to the DS's own first).
+            let (width, height) = if gpu.use_high { DS_COMPOSITE } else { (frame.width, frame.height) };
+            let size = (width * frame.effect.scale, height * frame.effect.scale);
             if gpu.filtered.as_ref().is_none_or(|f| f.size != size) {
                 gpu.filtered = Some(gpu.filtered_texture(device, target_format, size));
+                if let Some(high) = &mut gpu.high {
+                    high.bound = None;
+                }
+            }
+            if gpu.use_high && gpu.high.is_none() {
+                self.texture_generation = self.texture_generation.wrapping_add(1);
+                gpu.high = Some(HighRes::new(device, target_format, self.texture_generation));
             }
             let filtered = gpu.filtered.as_mut().expect("just ensured");
-            let holds = (frame.revision, frame.effect.id, texture_generation);
+            let holds = (frame.revision, frame.effect.id, texture_generation, self.shown_share);
             if filtered.holds != Some(holds) {
-                let Some(compiled) = self.compiled.get(frame.effect.id) else {
+                let Some(compiled) = self.compiled.get_mut(frame.effect.id) else {
                     return;
                 };
                 let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("ds filter pass"),
                 });
+                if let Some(high) = &gpu.high {
+                    high.reduce(device, &mut encoder, &self.texture.as_ref().expect("checked above").view);
+                    compiled.prepare(device, queue, &high.native, high.native_generation);
+                }
                 {
                     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("ds filter pass"),
@@ -998,6 +1047,28 @@ impl Pipeline {
                 }
                 queue.submit([encoder.finish()]);
                 filtered.holds = Some(holds);
+            }
+            if let Some(high) = &mut gpu.high {
+                let key = (texture_generation, frame.effect.id);
+                if high.bound.as_ref().is_none_or(|(g, e, _)| (*g, *e) != key) {
+                    let view = &self.texture.as_ref().expect("checked above").view;
+                    let mut entries =
+                        DsGpu::place_entries(view, &gpu.nearest, &gpu.smooth, &gpu.uniforms).to_vec();
+                    entries.push(wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(&filtered.view),
+                    });
+                    entries.push(wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::TextureView(&high.native),
+                    });
+                    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("ds high resolution placement bind group"),
+                        layout: &high.place_layout,
+                        entries: &entries,
+                    });
+                    high.bound = Some((key.0, key.1, bind_group));
+                }
             }
         }
 
@@ -1057,15 +1128,15 @@ impl Pipeline {
 
     fn draw_ds(&self, render_pass: &mut wgpu::RenderPass<'_>) {
         let Some(gpu) = &self.ds else { return };
-        let bind_group = if gpu.use_direct {
-            gpu.direct.as_ref().map(|(_, b)| b)
-        } else {
-            gpu.filtered.as_ref().map(|f| &f.bind_group)
+        let (pipeline, bind_group) = match &gpu.high {
+            Some(high) if gpu.use_high => (&high.place, high.bound.as_ref().map(|(_, _, b)| b)),
+            _ if gpu.use_direct => (&gpu.pipeline, gpu.direct.as_ref().map(|(_, b)| b)),
+            _ => (&gpu.pipeline, gpu.filtered.as_ref().map(|f| &f.bind_group)),
         };
         let Some(bind_group) = bind_group else { return };
         let (x, y, w, h) = gpu.viewport;
         render_pass.set_viewport(x, y, w, h, 0.0, 1.0);
-        render_pass.set_pipeline(&gpu.pipeline);
+        render_pass.set_pipeline(pipeline);
         render_pass.set_bind_group(0, bind_group, &[]);
         render_pass.draw(0..6, 0..gpu.count);
     }
@@ -1082,56 +1153,123 @@ impl Pipeline {
     }
 }
 
-impl DsGpu {
-    fn new(device: &wgpu::Device, target: wgpu::TextureFormat) -> Self {
-        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("ds placement bind group layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
+/// The pass that places a DS frame's screens (`ds_place.wgsl`), drawn by its
+/// `fragment` entry point: `fs_main`, or `fs_mixed`, with two textures more.
+fn place_pipeline(
+    device: &wgpu::Device,
+    target: wgpu::TextureFormat,
+    fragment: &str,
+) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
+    let mut entries = vec![
+        wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        },
+        wgpu::BindGroupLayoutEntry {
+            binding: 1,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        },
+        wgpu::BindGroupLayoutEntry {
+            binding: 2,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        },
+        wgpu::BindGroupLayoutEntry {
+            binding: 3,
+            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        },
+    ];
+    if fragment == "fs_mixed" {
+        entries.extend([4, 5].map(|binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            ..entries[0]
+        }));
+    }
+    let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("ds placement bind group layout"),
+        entries: &entries,
+    });
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("ds placement shader"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("ds_place.wgsl").into()),
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("ds placement pipeline layout"),
+        bind_group_layouts: &[&bind_group_layout],
+        push_constant_ranges: &[],
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("ds placement pipeline"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs_main"),
+            buffers: &[],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some(fragment),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: target,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    });
+    (pipeline, bind_group_layout)
+}
+
+impl HighRes {
+    fn new(device: &wgpu::Device, target: wgpu::TextureFormat, native_generation: u64) -> Self {
+        let reduce_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("ds reduce bind group layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
+                count: None,
+            }],
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("ds placement shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("ds_place.wgsl").into()),
+            label: Some("ds reduce shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("ds_reduce.wgsl").into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("ds placement pipeline layout"),
-            bind_group_layouts: &[&bind_group_layout],
+            label: Some("ds reduce pipeline layout"),
+            bind_group_layouts: &[&reduce_layout],
             push_constant_ranges: &[],
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("ds placement pipeline"),
+        let reduce = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ds reduce pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &module,
@@ -1142,22 +1280,82 @@ impl DsGpu {
             fragment: Some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some("fs_main"),
+                // Written as it is: the alpha isn't an opacity.
                 targets: &[Some(wgpu::ColorTargetState {
                     format: target,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    blend: None,
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                ..Default::default()
-            },
+            primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
             cache: None,
         });
+        let native = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("ds reduced frame"),
+                size: wgpu::Extent3d {
+                    width: DS_COMPOSITE.0,
+                    height: DS_COMPOSITE.1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: target,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let (place, place_layout) = place_pipeline(device, target, "fs_mixed");
+        Self {
+            reduce,
+            reduce_layout,
+            native,
+            native_generation,
+            place,
+            place_layout,
+            bound: None,
+        }
+    }
+
+    /// Draw `frame` reduced to the DS's own size into [`Self::native`].
+    fn reduce(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, frame: &wgpu::TextureView) {
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ds reduce bind group"),
+            layout: &self.reduce_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(frame),
+            }],
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ds reduce pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.native,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        pass.set_pipeline(&self.reduce);
+        pass.set_bind_group(0, &bind_group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+impl DsGpu {
+    fn new(device: &wgpu::Device, target: wgpu::TextureFormat) -> Self {
+        let (pipeline, bind_group_layout) = place_pipeline(device, target, "fs_main");
         let sampler = |filter| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("ds placement sampler"),
@@ -1183,6 +1381,8 @@ impl DsGpu {
             filtered: None,
             direct: None,
             use_direct: false,
+            high: None,
+            use_high: false,
             viewport: (0.0, 0.0, 1.0, 1.0),
             count: 0,
         }
@@ -1220,25 +1420,35 @@ impl DsGpu {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ds placement bind group"),
             layout: &self.bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.nearest),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.smooth),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.uniforms.as_entire_binding(),
-                },
-            ],
+            entries: &Self::place_entries(view, &self.nearest, &self.smooth, &self.uniforms),
         })
+    }
+
+    /// What `fs_main` reads, `view` the picture.
+    fn place_entries<'a>(
+        view: &'a wgpu::TextureView,
+        nearest: &'a wgpu::Sampler,
+        smooth: &'a wgpu::Sampler,
+        uniforms: &'a wgpu::Buffer,
+    ) -> [wgpu::BindGroupEntry<'a>; 4] {
+        [
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(nearest),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(smooth),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: uniforms.as_entire_binding(),
+            },
+        ]
     }
 }
 
@@ -1268,8 +1478,6 @@ mod tests {
         scale: f32,
         effect: &'static Effect,
     ) -> Option<(Vec<[u8; 4]>, Published)> {
-        let (device, queue) = gpu()?;
-        let format = wgpu::TextureFormat::Rgba8Unorm;
         let mut pixels = Vec::with_capacity(512 * 192 * 4);
         for _y in 0..192 {
             for x in 0..512 {
@@ -1284,6 +1492,17 @@ mod tests {
             effect,
             share_screen: None,
         };
+        draw_frame(frame, params, target, scale)
+    }
+
+    fn draw_frame(
+        frame: Frame,
+        params: ds_layout::Params,
+        target: (u32, u32),
+        scale: f32,
+    ) -> Option<(Vec<[u8; 4]>, Published)> {
+        let (device, queue) = gpu()?;
+        let format = wgpu::TextureFormat::Rgba8Unorm;
         let published = Arc::new(Mutex::new(None));
         let primitive = Primitive {
             frame,
@@ -1470,6 +1689,72 @@ mod tests {
             for (i, want) in (0u32..).zip(row) {
                 assert_eq!(at(i, mid), want, "{scale}x, across {i}");
                 assert_eq!(at(mid, i), want, "{scale}x, down {i}");
+            }
+        }
+    }
+
+    /// A frame at a higher resolution takes every filter: where it is
+    /// plain DS pixels it looks as the DS's own frame does with it, and
+    /// finer detail (3D) stays as it was drawn, the LCD's grid over it.
+    #[test]
+    fn filters_apply_to_high_resolution_frames() {
+        use crate::platform::video::effects;
+        // Slopes, boxes and noise-like dots, in four colors.
+        let color = |x: u32, y: u32| -> [u8; 4] {
+            match (x * 3 + y * 5) % 41 {
+                0..=3 => [255, 255, 255, 255],
+                4..=9 => [40, 90, 200, 255],
+                _ if (x / 7 + y / 5) % 2 == 0 => [200, 60, 30, 255],
+                _ => [10, 20, 30, 255],
+            }
+        };
+        const N: u32 = 2;
+        // The one DS pixel with finer detail in it, on the top screen.
+        const FINE: (u32, u32) = (100, 80);
+        let frame = |n: u32, fine: bool, effect: &'static Effect| {
+            let mut pixels = Vec::new();
+            for y in 0..192 * n {
+                for x in 0..512 * n {
+                    let c = if fine && (x, y) == (FINE.0 * n + 1, FINE.1 * n + 1) {
+                        [0, 255, 0, 255]
+                    } else {
+                        color(x / n, y / n)
+                    };
+                    pixels.extend_from_slice(&c);
+                }
+            }
+            Frame {
+                pixels: Arc::new(pixels),
+                width: 512 * n,
+                height: 192 * n,
+                revision: 1,
+                effect,
+                share_screen: None,
+            }
+        };
+        let target = (256 * N, 384 * N);
+        let shot = |f: Frame| draw_frame(f, params(), target, 1.0).map(|(px, _)| px);
+        let Some(plain) = shot(frame(N, true, &effects::PASSTHROUGH)) else {
+            eprintln!("no GPU; skipped");
+            return;
+        };
+        assert_eq!(plain[((FINE.1 * N + 1) * target.0 + FINE.0 * N + 1) as usize], [0, 255, 0, 255]);
+        for &effect in effects::EFFECTS {
+            let native = shot(frame(1, false, effect)).unwrap();
+            assert!(shot(frame(N, false, effect)).unwrap() == native, "{}: plain pixels", effect.id);
+            if effect.id == effects::PASSTHROUGH.id {
+                continue;
+            }
+            assert!(native != shot(frame(1, false, &effects::PASSTHROUGH)).unwrap(), "{}: does nothing", effect.id);
+            if effect.id == effects::lcd::LCD.id {
+                continue;
+            }
+            let fine = shot(frame(N, true, effect)).unwrap();
+            for (i, px) in fine.iter().enumerate() {
+                let (x, y) = (i as u32 % target.0 / N, i as u32 / target.0 / N);
+                let near = x.abs_diff(FINE.0) <= 1 && y.abs_diff(FINE.1) <= 1;
+                let want = if near { plain[i] } else { native[i] };
+                assert_eq!(*px, want, "{}: DS pixel {x}, {y}", effect.id);
             }
         }
     }
