@@ -293,3 +293,37 @@ fn ds_multiplier_whole_unless_fractional() {
     assert_eq!(parse_ds_multiplier("0", true), None);
     assert_eq!(parse_ds_multiplier("x", true), None);
 }
+
+/// Settings' Interactive mode picks no configuration: its Bilinear
+/// filtering is all of them's, and changes nothing else in any.
+#[test]
+fn bilinear_filtering_everywhere() {
+    for mut c in [Config::default(), smart_1440p()] {
+        let replays = DsLayoutKey::one(DsLayoutContext::Replays);
+        let mut d = c.display(replays);
+        d.gap = 16;
+        d.filter = true;
+        c.set_display(replays, d);
+        c.ds_display.filter = false;
+        assert!(!c.filtered_everywhere());
+        let before = DsLayoutKey::ALL.map(|k| c.display(k));
+        let own = c.ds_display_for.map(|d| d.is_some());
+        for on in [true, false] {
+            c.set_filter_everywhere(on);
+            assert_eq!(c.filtered_everywhere(), on);
+            for (k, was) in DsLayoutKey::ALL.into_iter().zip(before) {
+                assert_eq!(c.display(k), DsDisplay { filter: on, ..was });
+            }
+        }
+        assert_eq!(c.ds_display_for.map(|d| d.is_some()), own);
+    }
+}
+
+/// A new setup sets its screens up in the screens editor; a saved choice
+/// stays.
+#[test]
+fn screen_setup_starts_interactive() {
+    assert_eq!(Config::default().ds_edit_mode, DsEditMode::Interactive);
+    let saved: Config = serde_json::from_value(serde_json::json!({"ds_edit_mode": "Manual"})).unwrap();
+    assert_eq!(saved.ds_edit_mode, DsEditMode::Manual);
+}

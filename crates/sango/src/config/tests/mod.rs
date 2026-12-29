@@ -168,7 +168,7 @@ fn every_key() -> serde_json::Value {
         "package_notes": { "sf3_pvp": { "seen": "1.1.0", "silenced": true } },
     });
     every["ds_display"]["placements"] = placements;
-    every["ds_edit_mode"] = serde_json::json!("Interactive");
+    every["ds_edit_mode"] = serde_json::json!("Manual");
     let mut replays = every["ds_display"].clone();
     replays["layout"] = serde_json::json!("Custom");
     replays["pip"] = serde_json::json!({"x": 0.25, "y": 0.75, "scale": 2.0});

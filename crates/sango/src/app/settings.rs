@@ -185,6 +185,10 @@ impl App {
                     self.set_ds_display(key, d);
                 }
             }
+            // Interactive mode picks no configuration: all of them.
+            C::DsFilter(b) if self.config.ds_edit_mode == crate::config::DsEditMode::Interactive => {
+                self.config.set_filter_everywhere(b);
+            }
             C::DsFilter(b) => {
                 let key = self.settings.ds_key();
                 let mut d = self.config.display(key);

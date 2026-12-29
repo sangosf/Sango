@@ -311,6 +311,22 @@ impl Config {
         self.ds_displays().get(key)
     }
 
+    /// Bilinear filtering is on in every configuration.
+    pub fn filtered_everywhere(&self) -> bool {
+        let displays = self.ds_displays();
+        DsLayoutKey::ALL.iter().all(|k| displays.get(*k).filter)
+    }
+
+    /// Bilinear filtering on or off in every configuration, their other
+    /// settings left alone (one following another goes on following it).
+    pub fn set_filter_everywhere(&mut self, filter: bool) {
+        self.ds_display.filter = filter;
+        let own = self.ds_display_for.iter_mut().chain(&mut self.ds_display_hidden).chain([&mut self.ds_display_joint]);
+        for display in own.flatten() {
+            display.filter = filter;
+        }
+    }
+
     /// Sets one configuration's screen settings. The others keep theirs
     /// (one still following Playing's gets a copy first).
     pub fn set_display(&mut self, key: DsLayoutKey, display: DsDisplay) {

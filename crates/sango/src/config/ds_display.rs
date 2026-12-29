@@ -60,8 +60,8 @@ pub struct DsDisplay {
 /// settings, or in the screens editor.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum DsEditMode {
-    #[default]
     Manual,
+    #[default]
     Interactive,
 }
 

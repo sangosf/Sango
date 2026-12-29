@@ -200,14 +200,16 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, key: co
 }
 
 /// How the picture is magnified: the video filter, bilinear filtering and
-/// fractional scaling, under Manual mode's configuration picker (bilinear
-/// filtering is the picked configuration's own, `key`). In Interactive
-/// mode the screens editor has all three.
+/// fractional scaling. Under Manual mode's configuration picker, bilinear
+/// filtering is the picked configuration's own (`key`); in Interactive
+/// mode, with none picked, it is every configuration's (the screens editor
+/// has each one's), on when it is on in all of them.
 fn picture_rows<'a>(
     lang: &'a LanguageIdentifier,
     config: &'a config::Config,
-    key: config::DsLayoutKey,
+    key: Option<config::DsLayoutKey>,
 ) -> Vec<Element<'a, Message>> {
+    let bilinear = key.map_or_else(|| config.filtered_everywhere(), |key| config.display(key).filter);
     let video_filter = option_row::<Message>(t!(lang, "settings-video-filter"), {
         // `value` is the `config.video_filter` key (`""`, `"hq2x"`, …).
         let options = crate::ui::layout_editor::video_filter_options(lang);
@@ -220,7 +222,7 @@ fn picture_rows<'a>(
         video_filter,
         option_row(
             t!(lang, "settings-ds-filter"),
-            toggle(config.display(key).filter, Message::ToggleDsFilter),
+            toggle(bilinear, Message::ToggleDsFilter),
         ),
         option_row(
             t!(lang, "settings-fractional-scaling"),
@@ -231,7 +233,8 @@ fn picture_rows<'a>(
 
 /// The DS screens' rows: how they're set up (Manual or Interactive),
 /// then Manual's rows of settings, or Interactive's screens editor button
-/// alone (the editor has the rest along its top).
+/// (the editor has the rest along its top), with the picture's
+/// ([`picture_rows`]).
 fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, state: &'a State) -> Vec<Element<'a, Message>> {
     let mode = config.ds_edit_mode;
     let pill = |label: String, m: config::DsEditMode| {
@@ -257,6 +260,7 @@ fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, sta
                     .padding(STANDARD_PADDING)
                     .style(widgets::primary_button),
             ));
+            rows.extend(picture_rows(lang, config, None));
         }
         config::DsEditMode::Manual => {
             // Which configuration: each kind of session keeps its own
@@ -273,7 +277,7 @@ fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, sta
                 true,
                 widgets::picker(options, selected, |c: Choice<usize>| Message::DsPlaceKeyPicked(c.value)),
             ));
-            rows.extend(picture_rows(lang, config, state.ds_key()));
+            rows.extend(picture_rows(lang, config, Some(state.ds_key())));
             rows.extend(ds_rows(lang, config, state.ds_key()));
             rows.extend(place_rows(lang, config, state));
         }

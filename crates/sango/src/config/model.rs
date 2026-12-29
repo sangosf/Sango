@@ -371,7 +371,7 @@ impl Default for Config {
             ds_display_joint: None,
             ds_custom_top: "5".to_string(),
             ds_custom_bottom: "2".to_string(),
-            ds_edit_mode: DsEditMode::Manual,
+            ds_edit_mode: DsEditMode::Interactive,
             ds_rendering: DsRendering::default(),
             replay_view_rendering: DsRendering::default(),
             replay_export_rendering: DsRendering::default(),
