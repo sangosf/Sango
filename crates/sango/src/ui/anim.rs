@@ -41,6 +41,15 @@ impl Overlay {
         }
     }
 
+    /// An overlay on a linear timeline, for a view that shapes the
+    /// [`progress`](Overlay::progress) itself (each way its own curve).
+    pub fn linear(shown: bool) -> Self {
+        Self {
+            shown,
+            anim: Transition::with_duration(shown, TRANSITION, iced::animation::Easing::Linear),
+        }
+    }
+
     pub fn open(&mut self) {
         self.shown = true;
     }

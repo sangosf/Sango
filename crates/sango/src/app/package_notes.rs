@@ -74,7 +74,7 @@ impl App {
                 if let Some((changes, body)) =
                     note_for(remembered, &version, package.readme.as_deref(), package.changelog.as_deref())
                 {
-                    let mut shown = anim::Overlay::new(false);
+                    let mut shown = anim::Overlay::linear(false);
                     shown.open();
                     shown.sync(iced::time::Instant::now());
                     self.package_note = Some(Note {
@@ -113,7 +113,7 @@ impl App {
         else {
             return;
         };
-        let mut shown = anim::Overlay::new(false);
+        let mut shown = anim::Overlay::linear(false);
         shown.open();
         shown.sync(iced::time::Instant::now());
         self.package_note = Some(Note {
@@ -162,7 +162,18 @@ impl App {
         if !note.shown.visible(now) {
             return None;
         }
-        let progress = note.shown.progress(now);
+        // A linear timeline shaped here: the opening eases out (fast,
+        // then settles); the close drops at an even speed in the first
+        // 100 ms of the 160 and is gone after it, with no slow-down.
+        let linear = note.shown.progress(now);
+        let progress = if note.shown.shown() {
+            1.0 - (1.0 - linear).powi(3)
+        } else {
+            1.0 - (1.0 - linear) * 1.6
+        };
+        if !note.shown.shown() && progress <= 0.0 {
+            return None;
+        }
         let msg = |m: NoteMessage| Message::PackageNote(m);
         let heading = if note.changes {
             t!(lang, "package-note-changes", title = note.title.clone(), version = note.version.to_string())
