@@ -403,12 +403,13 @@ pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Opt
     .spacing(8)
     .align_y(Alignment::Center);
 
-    row![
+    let panes = row![
         pane(selected_header.into(), selected_body),
         pane(library_header.into(), library_body),
     ]
     .spacing(style::PANE_GAP)
     .width(Fill)
-    .height(Fill)
-    .into()
+    .height(Fill);
+    // Another game or version lists other packages: a page of its own.
+    sango_ui::scroll_memory::remember_scroll(("patches-selection", game.family_and_variant()), panes)
 }

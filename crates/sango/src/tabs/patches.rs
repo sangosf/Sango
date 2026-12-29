@@ -390,7 +390,10 @@ impl PatchesState {
             .center(Fill)
             .into()
         } else {
-            scrollable(sango_ui::widgets::scroll_snap(list)).style(widgets::chunky_scrollable).height(Fill).into()
+            sango_ui::scroll_memory::remember_scroll(
+                "patches-list",
+                scrollable(sango_ui::widgets::scroll_snap(list)).style(widgets::chunky_scrollable).height(Fill),
+            )
         };
         container(body)
             .width(Length::Fixed(280.0))
@@ -533,8 +536,11 @@ impl PatchesState {
         .padding(style::PANE_PADDING)
         .style(widgets::pane);
         let readme_pane = container(
-            scrollable(sango_ui::widgets::scroll_snap(container(readme_body).padding(style::PANE_PADDING).width(Fill)))
-                .style(widgets::chunky_scrollable),
+            sango_ui::scroll_memory::remember_scroll(
+                ("patches-readme", name, m.version.to_string()),
+                scrollable(sango_ui::widgets::scroll_snap(container(readme_body).padding(style::PANE_PADDING).width(Fill)))
+                    .style(widgets::chunky_scrollable),
+            ),
         )
         .width(Fill)
         .style(widgets::pane);

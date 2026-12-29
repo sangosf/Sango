@@ -18,5 +18,8 @@ lucide-icons.workspace = true
 fluent-templates.workspace = true
 unic-langid.workspace = true
 
+[dev-dependencies]
+iced_tiny_skia.workspace = true
+
 [lints]
 workspace = true

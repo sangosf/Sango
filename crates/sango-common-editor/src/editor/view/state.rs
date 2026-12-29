@@ -449,6 +449,29 @@ impl WhiteCardSort {
 }
 
 impl State {
+    /// The page `tab` shows now, as [`remember_scroll`] tells them apart:
+    /// each tab, and each page inside one, keeps its own scroll. Another
+    /// save's state has another id, so its pages start at the top.
+    ///
+    /// [`remember_scroll`]: sango_ui::scroll_memory::remember_scroll
+    pub(super) fn scroll_key(&self, tab: Tab) -> impl std::hash::Hash {
+        let edit = self.editing.as_ref();
+        // These edit on the page they show, so Edit leaves it where it is.
+        // The others edit in lists of their own.
+        let same_page = matches!(tab, Tab::Overview | Tab::Brothers | Tab::Miscellaneous);
+        let page = match tab {
+            Tab::Overview => edit.is_some_and(|e| e.overview_hp_memory) as usize,
+            // The Brother screen, a profile's page, or its zoomed cards.
+            Tab::Brothers => edit
+                .and_then(|e| Some(1 + 2 * e.selected_brother? + e.zoomed_server_cards as usize))
+                .unwrap_or(0),
+            Tab::BrotherFolders => self.brother_folders_advanced as usize,
+            Tab::Miscellaneous => self.misc_section as usize,
+            _ => 0,
+        };
+        (self.body_scroll_id.clone(), tab, edit.is_some() && !same_page, page)
+    }
+
     /// Take where `other` was looking: the open tab and the sort
     /// preferences a reader chose, which outlive the save they were
     /// chosen over.
@@ -626,7 +649,8 @@ impl State {
                 iced::Task::none()
             }
             Action::SelectTab(t) => {
-                if self.active_tab != Some(*t) {
+                let changed = self.active_tab != Some(*t);
+                if changed {
                     // Which way the body slides is which way along the
                     // strip the pick moved: leftwards enters from the
                     // left, rightwards from the right. That is the
@@ -660,9 +684,13 @@ impl State {
                     self.active_tab = Some(*t);
                     self.enter.start(iced::time::Instant::now());
                 }
-                // Reset the body scroll to the top. The sub-tab strip keeps
-                // its scroll: the clicked tab is on screen, and jumping back
-                // to the start would hide it.
+                // Another tab comes up where it was left ([`State::scroll_key`]).
+                if changed {
+                    return iced::Task::none();
+                }
+                // Clicking the open tab goes to its top. The sub-tab strip
+                // keeps its scroll: the clicked tab is on screen, and
+                // jumping back to the start would hide it.
                 iced::widget::operation::snap_to(
                     self.body_scroll_id.clone(),
                     iced::widget::scrollable::RelativeOffset::START,

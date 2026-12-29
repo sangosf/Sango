@@ -404,7 +404,10 @@ pub(super) fn export_page<'a>(
             bottom: 10.0,
             left: 10.0,
         });
-    let settings_pane = container(scrollable(sango_ui::widgets::scroll_snap(sections)).style(widgets::chunky_scrollable).height(Fill))
+    let settings_pane = container(sango_ui::scroll_memory::remember_scroll(
+        ("replays-export", &path),
+        scrollable(sango_ui::widgets::scroll_snap(sections)).style(widgets::chunky_scrollable).height(Fill),
+    ))
         .width(Length::Fixed(SETTINGS_W))
         .height(Fill)
         .style(widgets::pane)

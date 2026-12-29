@@ -14,5 +14,6 @@ pub mod anim;
 pub mod copy_feedback;
 pub mod drag_scroll;
 pub mod i18n;
+pub mod scroll_memory;
 pub mod style;
 pub mod widgets;

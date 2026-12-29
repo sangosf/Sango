@@ -5641,6 +5641,7 @@ version = "0.1.0"
 dependencies = [
  "fluent-templates",
  "iced",
+ "iced_tiny_skia",
  "lucide-icons",
  "sweeten",
  "unic-langid",

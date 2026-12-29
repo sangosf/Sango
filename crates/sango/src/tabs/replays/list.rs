@@ -266,10 +266,13 @@ impl ReplaysState {
                     // the row text below. The pane itself carries no padding,
                     // so the scrollable can run to the edges.
                     container(header).padding([8.0, style::ROW_PADDING[1]]).width(Fill),
-                    scrollable(sango_ui::widgets::scroll_snap(rows))
-                        .style(widgets::chunky_scrollable)
-                        .height(Length::Shrink)
-                        .width(Fill),
+                    sango_ui::scroll_memory::remember_scroll(
+                        "replays-queue",
+                        scrollable(sango_ui::widgets::scroll_snap(rows))
+                            .style(widgets::chunky_scrollable)
+                            .height(Length::Shrink)
+                            .width(Fill),
+                    ),
                 ]
                 .width(Fill),
             )

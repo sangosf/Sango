@@ -70,7 +70,10 @@ impl ReplaysState {
             .center(Fill)
             .into()
         } else {
-            scrollable(sango_ui::widgets::scroll_snap(list)).style(widgets::chunky_scrollable).height(Fill).into()
+            sango_ui::scroll_memory::remember_scroll(
+                "replays-list",
+                scrollable(sango_ui::widgets::scroll_snap(list)).style(widgets::chunky_scrollable).height(Fill),
+            )
         };
         let list_pane = container(left_body).width(Fill).height(Fill).style(widgets::pane).round_clip();
         // The queue is its own pane under the list it was built from, and

@@ -40,6 +40,13 @@ pub enum Section {
     Settings,
 }
 
+impl Section {
+    /// The section's page for `sango_ui::scroll_memory`.
+    pub fn scroll_key(self) -> impl std::hash::Hash {
+        ("spectate", self as u8)
+    }
+}
+
 #[derive(Default)]
 pub struct State {
     /// What is in the "spectate link or code" field.
@@ -880,10 +887,13 @@ impl State {
         // Keep the frame and tabs outside the scroll viewport so the
         // pane has a visible bottom edge above the watch hint.
         let pane = container(
-            scrollable(sango_ui::widgets::scroll_snap(container(body).padding(style::PANE_PADDING).width(Fill)))
-                .style(widgets::chunky_scrollable)
-                .width(Fill)
-                .height(pane_height),
+            sango_ui::scroll_memory::remember_scroll(
+                self.section.scroll_key(),
+                scrollable(sango_ui::widgets::scroll_snap(container(body).padding(style::PANE_PADDING).width(Fill)))
+                    .style(widgets::chunky_scrollable)
+                    .width(Fill)
+                    .height(pane_height),
+            ),
         )
         .width(Fill)
         .height(pane_height)

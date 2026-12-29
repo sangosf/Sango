@@ -2,6 +2,7 @@
 //! tab's body.
 
 use super::*;
+use sango_ui::scroll_memory::remember_scroll;
 use sweeten::widget::column;
 
 /// Left edge fade for the scrollable sub-tab strip: opaque pane plate at the
@@ -419,7 +420,7 @@ pub fn view<'a>(
                     (body_scrollable.into(), false)
                 }
             };
-        let body = entered(body);
+        let body = entered(remember_scroll(state.scroll_key(active), body));
         let mut tab_col = column![tab_pane, body].spacing(style::PANE_GAP).width(Fill);
         if body_fill {
             tab_col = tab_col.height(Fill);

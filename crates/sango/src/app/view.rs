@@ -211,10 +211,14 @@ impl App {
                 .padding(crate::ui::style::PANE_PADDING)
                 .width(Fill);
                 let pane = iced::widget::container(
-                    iced::widget::scrollable(sango_ui::widgets::scroll_snap(settings))
-                        .style(widgets::chunky_scrollable)
-                        .width(Fill)
-                        .height(Fill),
+                    // The Spectate tab's Settings, so scrolled as they are.
+                    sango_ui::scroll_memory::remember_scroll(
+                        tabs::spectate::Section::Settings.scroll_key(),
+                        iced::widget::scrollable(sango_ui::widgets::scroll_snap(settings))
+                            .style(widgets::chunky_scrollable)
+                            .width(Fill)
+                            .height(Fill),
+                    ),
                 )
                 .width(Fill)
                 .height(Fill)
@@ -1038,7 +1042,10 @@ fn debug_view<'a>(
         }
         page = page.push(grid);
     }
-    scrollable(sango_ui::widgets::scroll_snap(page)).height(Fill).into()
+    sango_ui::scroll_memory::remember_scroll(
+        "debug",
+        scrollable(sango_ui::widgets::scroll_snap(page)).height(Fill),
+    )
 }
 
 /// A session's keyboard and gamepad input, as the window showing it

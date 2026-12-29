@@ -1244,11 +1244,14 @@ impl State {
                 .push(group(t!(lang, "make-patch-changelog"), changelog));
         }
         let form = container(
-            scrollable(sango_ui::widgets::scroll_snap(container(page).padding(style::PANE_PADDING).width(Fill)))
-                .id(iced::widget::Id::new(FORM_ID))
-                .style(widgets::chunky_scrollable)
-                .width(Fill)
-                .height(Fill),
+            sango_ui::scroll_memory::remember_scroll(
+                FORM_ID,
+                scrollable(sango_ui::widgets::scroll_snap(container(page).padding(style::PANE_PADDING).width(Fill)))
+                    .id(iced::widget::Id::new(FORM_ID))
+                    .style(widgets::chunky_scrollable)
+                    .width(Fill)
+                    .height(Fill),
+            ),
         )
         .width(Fill)
         .height(Fill)

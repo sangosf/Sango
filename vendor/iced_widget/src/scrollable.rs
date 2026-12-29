@@ -1890,6 +1890,46 @@ impl Default for State {
     }
 }
 
+/// Where a [`Scrollable`] is scrolled to, read from its widget state.
+/// The default is the start.
+///
+/// Sango: not in upstream iced. See `sango_ui::scroll_memory`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SavedOffset {
+    x: Offset,
+    y: Offset,
+}
+
+impl Default for SavedOffset {
+    fn default() -> Self {
+        Self {
+            x: Offset::Absolute(0.0),
+            y: Offset::Absolute(0.0),
+        }
+    }
+}
+
+/// The offset in `tree`, if it's a [`Scrollable`]'s state.
+pub fn saved_offset(tree: &Tree) -> Option<SavedOffset> {
+    (tree.tag == tree::Tag::of::<State>()).then(|| {
+        let state = tree.state.downcast_ref::<State>();
+        SavedOffset {
+            x: state.offset_x,
+            y: state.offset_y,
+        }
+    })
+}
+
+/// Scrolls the [`Scrollable`] whose state `tree` is to `offset`; anything
+/// else is left alone.
+pub fn restore_offset(tree: &mut Tree, offset: SavedOffset) {
+    if tree.tag == tree::Tag::of::<State>() {
+        let state = tree.state.downcast_mut::<State>();
+        state.offset_x = offset.x;
+        state.offset_y = offset.y;
+    }
+}
+
 impl operation::Scrollable for State {
     fn snap_to(&mut self, offset: RelativeOffset<Option<f32>>) {
         State::snap_to(self, offset);
