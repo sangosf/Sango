@@ -251,6 +251,18 @@ impl Perspective {
     pub(super) fn redraw_paused_within(&self, playback: &SharedPlayback, reach: u32, stop: &dyn Fn() -> bool) -> bool {
         let Ok(mut guard) = playback.try_lock() else { return false };
         let Some(pb) = guard.as_mut() else { return false };
+        self.redraw(pb, reach, stop)
+    }
+
+    /// Whether a display renderer draws the picture (not the console's
+    /// own, the software one): a capture, which only holds the native
+    /// picture, is then not to be shown in its place.
+    pub(super) fn display_drawn(&self) -> bool {
+        self.display_renderer.load(Ordering::Relaxed) != sango_match::DisplayRenderer::default().to_bits()
+    }
+
+    /// Draw the tick `pb` is at again and put it up.
+    pub(super) fn redraw(&self, pb: &mut sango_match::Replay, reach: u32, stop: &dyn Fn() -> bool) -> bool {
         let picked = self.shown();
         let displayed = self.displayed.load(Ordering::Relaxed);
         self.apply_renderers(pb, picked, displayed);
@@ -322,9 +334,7 @@ impl Perspective {
     /// Publish a capture's frames — live or landed, the player draws no
     /// distinction and neither does this.
     pub(super) fn publish_frames(&self, frames: &sango_match::LiveFrames) {
-        let native = sango_match::DisplayRenderer::default().to_bits();
-        self.capture_shown
-            .store(self.display_renderer.load(Ordering::Relaxed) != native, Ordering::Relaxed);
+        self.capture_shown.store(self.display_drawn(), Ordering::Relaxed);
         let shown = self.shown();
         fn pick(fb: &[u8]) -> Option<&[u8]> {
             (!fb.is_empty()).then_some(fb)

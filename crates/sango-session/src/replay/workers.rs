@@ -489,14 +489,39 @@ impl SeekWorker {
     pub fn step(&self, budget: u32) -> bool {
         let mut guard = self.playback.lock().unwrap();
         let Some(pb) = guard.as_mut() else { return false };
+        // A capture holds only the native picture, the software
+        // renderer's: with a display renderer on, the tick landed on is
+        // drawn with it below and the picture before stays up until then.
+        // (A live match's viewer keeps no captures to draw it from.)
+        let draw = self.perspective.display_drawn() && !self.perspective.idle_hidden;
+        let mut capture = None;
         let step = pb.seek_step(
             &self.seek,
             budget,
             &mut |tick| self.cursor.store(tick, Ordering::Relaxed),
-            &mut |frames| self.perspective.publish_frames(frames),
+            &mut |frames| {
+                if draw {
+                    capture = Some(frames.clone());
+                } else {
+                    self.perspective.publish_frames(frames);
+                }
+            },
             &mut || self.paused.set(false),
         );
         let working = step == sango_match::SeekStep::Working;
+        // Also a landing with no capture of its own, on the tick the pair
+        // was at already: a drag's previews may be up.
+        if draw && step == sango_match::SeekStep::Landed {
+            // Given up for a newer seek, whose landing is drawn instead.
+            // The pair is held all along: a playback resumed by the
+            // landing goes on after this.
+            let stop = || self.seek.pending_target().is_some() || self.seek.is_cancelled();
+            if !self.perspective.redraw(pb, super::DRIVE_REDRAW_REACH, &stop) && !stop() {
+                if let Some(frames) = &capture {
+                    self.perspective.publish_frames(frames);
+                }
+            }
+        }
         if step != sango_match::SeekStep::Idle {
             // The drive loop waited on the pair for the chase: that wait
             // is not its pace. Cleared with the pair still held, so the

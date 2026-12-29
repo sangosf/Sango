@@ -58,11 +58,13 @@ impl ReplaySession {
             return;
         }
         // A display renderer's picture can't come from a capture (it
-        // holds the native one): draw the tick again instead.
-        let native = sango_match::DisplayRenderer::default().to_bits();
-        if self.display_renderer.load(Ordering::Relaxed) != native
-            && self.perspective.redraw_paused(&self.engine.playback)
-        {
+        // holds the native one): draw the tick again instead. If that
+        // can't be done now (a seek has the pair), its landing or the
+        // drive loop, which only waits, draws it.
+        if self.perspective.display_drawn() {
+            if !self.perspective.redraw_paused(&self.engine.playback) {
+                self.perspective.capture_shown.store(true, Ordering::Relaxed);
+            }
             return;
         }
         let tick = self.current_tick();

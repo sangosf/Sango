@@ -433,6 +433,10 @@ pub struct Playback {
 /// settings, and reads each back a frame later).
 pub const SETTLE_LEAD: u32 = 6;
 
+/// The same with nothing to settle: a display renderer's picture is read
+/// back a frame late.
+const REDRAW_LEAD: u32 = 2;
+
 impl Playback {
     /// Take the wheel of a booted pair, poised at tick 0.
     pub fn new(link: Box<dyn Link>, inputs: Arc<ReplayInputs>) -> Self {
@@ -641,12 +645,18 @@ impl Playback {
     /// keeps a seek silent; purging only at the landing catches just
     /// whatever happened to still be queued when it got there.
     pub fn step_muted(&mut self) -> bool {
+        // Run as fast as it goes, unwatched: the display renderers' GPU
+        // work may queue up (see `Side::set_display_paced`).
+        self.step_silent(false)
+    }
+
+    /// [`step_muted`](Self::step_muted), the display renderers `paced` or
+    /// not.
+    fn step_silent(&mut self, paced: bool) -> bool {
         let Some(row) = self.inputs.get(self.cursor as usize) else {
             return false;
         };
-        // Run as fast as it goes, unwatched: the display renderers' GPU
-        // work may queue up (see `Side::set_display_paced`).
-        self.set_paced(false);
+        self.set_paced(paced);
         self.link.tick(row);
         self.discard_audio();
         self.cursor += 1;
@@ -966,6 +976,10 @@ impl Replay {
     /// picture is read back a frame late. `false` when there's no capture
     /// to step from.
     ///
+    /// Too close to the start to step up to it (a seek to the very
+    /// start), the ticks after it are drawn instead and the pair put back:
+    /// the picture is then a tick or two on.
+    ///
     /// While a seat in `seats` (the ones shown) has a display renderer
     /// that hasn't settled ([`Playback::display_ready`]), it starts at
     /// least [`SETTLE_LEAD`] ticks back instead, from the latest capture
@@ -977,33 +991,41 @@ impl Replay {
     pub fn redraw(&mut self, reach: u32, seats: [bool; 2], stop: &dyn Fn() -> bool) -> bool {
         let mut pb = self.playback.lock().unwrap();
         let target = pb.cursor();
-        let exact = |before: u32| {
+        let latest = |before: u32| {
             [self.store.best_at_or_before(before), self.rewind.best_at_or_before(before)]
                 .into_iter()
                 .flatten()
-                .find(|c| c.tick() == before)
+                .max_by_key(|c| c.tick())
+                .filter(|c| target - c.tick() <= reach)
         };
         // A renderer just set or changed steps far enough back for frames
         // drawn with it to come out ([`Playback::display_ready`]): from
         // the latest capture that far back, if one is near enough.
         let settling = (0..2).any(|seat| seats[seat] && !pb.display_ready(seat));
-        let capture = settling
-            .then(|| {
-                let before = target.checked_sub(SETTLE_LEAD)?;
-                [self.store.best_at_or_before(before), self.rewind.best_at_or_before(before)]
-                    .into_iter()
-                    .flatten()
-                    .max_by_key(|c| c.tick())
-                    .filter(|c| target - c.tick() <= reach)
-            })
-            .flatten()
-            .or_else(|| target.checked_sub(2).or(target.checked_sub(1)).and_then(exact));
+        let lead = if settling { SETTLE_LEAD } else { REDRAW_LEAD };
+        let (capture, past) = match target.checked_sub(lead) {
+            Some(before) => (latest(before).or_else(|| latest(target.checked_sub(REDRAW_LEAD)?)), false),
+            None => (latest(0), true),
+        };
         let Some(capture) = capture else { return false };
         if pb.load(&capture).is_err() {
             return false;
         }
+        if past {
+            while pb.cursor() < lead && !pb.at_end() {
+                if stop() || !pb.step_silent(true) {
+                    return false;
+                }
+            }
+            if pb.load(&capture).is_err() {
+                return false;
+            }
+        }
         while pb.cursor() < target {
-            if stop() || !pb.step_muted() {
+            // The last ticks paced: run as fast as they go, the readbacks
+            // could still be the ones queued before the load.
+            let paced = target - pb.cursor() <= REDRAW_LEAD;
+            if stop() || !pb.step_silent(paced) {
                 return false;
             }
         }

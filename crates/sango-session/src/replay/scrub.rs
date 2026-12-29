@@ -55,7 +55,11 @@ impl ReplaySession {
                 return false;
             }
         }
-        self.blit_snapshot(&snap)
+        self.blit_snapshot(&snap);
+        // Not for the drive loop to draw again: that would be the tick the
+        // pair is at, where the drag started. The seek on release draws.
+        self.perspective.capture_shown.store(false, Ordering::Relaxed);
+        true
     }
 
     /// Blit the frame at exactly `target`, if a snapshot holds it —
@@ -63,17 +67,25 @@ impl ReplaySession {
     /// never substitutes a nearby keyframe: a click seeks to whatever
     /// tick is under the cursor, and blitting the nearest keyframe
     /// there would flash a wrong frame for the chase's duration before
-    /// snapping to the real one. Returns whether a blit happened.
+    /// snapping to the real one. Nor with a display renderer on, whose
+    /// picture a capture doesn't have: it would flash the native one.
+    /// Returns whether a blit happened.
     pub fn scrub_preview_exact(&self, target: u32) -> bool {
+        if self.perspective.display_drawn() {
+            return false;
+        }
         match self.nearest_snapshot(target) {
-            Some(snap) if snap.frame_index() == target => self.blit_snapshot(&snap),
+            Some(snap) if snap.frame_index() == target => {
+                self.blit_snapshot(&snap);
+                true
+            }
             _ => false,
         }
     }
 
     /// Copy `snap`'s stored framebuffers into the display surfaces —
     /// see [`Perspective`].
-    pub(super) fn blit_snapshot(&self, snap: &NearestSnapshot) -> bool {
+    pub(super) fn blit_snapshot(&self, snap: &NearestSnapshot) {
         Perspective {
             shown_seat: Arc::new(AtomicUsize::new(snap.local_player)),
             displayed: self.perspective.displayed.clone(),
@@ -94,7 +106,6 @@ impl ReplaySession {
             spare: self.perspective.spare.clone(),
         }
         .publish_frames(&snap.frames);
-        true
     }
 }
 
