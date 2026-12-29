@@ -214,6 +214,20 @@ pub(super) enum ScreenKey {
     Tabs(Tab),
 }
 
+impl ScreenKey {
+    /// Whether an `update` dispatch opened Settings: the tab came up, or
+    /// the settings window over a session did. `window` is whether that
+    /// one was open before the dispatch and after it. The screens editor,
+    /// opened over the tab, leaves it open.
+    pub(super) fn opens_settings(before: Self, after: Self, window: (bool, bool)) -> bool {
+        match after {
+            Self::Tabs(Tab::Settings) => before != after,
+            Self::Session => window == (false, true),
+            _ => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum LibraryScan {
     Pending,
@@ -244,7 +258,21 @@ pub struct LaunchArgs {
 
 #[cfg(test)]
 mod tests {
-    use super::{LibraryScan, RescanFollowup, Tab};
+    use super::{LibraryScan, RescanFollowup, ScreenKey, Tab};
+
+    #[test]
+    fn settings_opens_as_a_tab_or_over_a_session() {
+        let tab = ScreenKey::Tabs;
+        let opens = ScreenKey::opens_settings;
+        assert!(opens(tab(Tab::Play), tab(Tab::Settings), (false, false)));
+        assert!(opens(ScreenKey::Session, tab(Tab::Settings), (true, false)));
+        assert!(opens(ScreenKey::Session, ScreenKey::Session, (false, true)));
+        // Already open, or not open at all.
+        assert!(!opens(tab(Tab::Settings), tab(Tab::Settings), (false, false)));
+        assert!(!opens(ScreenKey::Session, ScreenKey::Session, (true, true)));
+        assert!(!opens(ScreenKey::Session, ScreenKey::Session, (true, false)));
+        assert!(!opens(tab(Tab::Settings), tab(Tab::Play), (false, false)));
+    }
 
     #[test]
     fn configured_startup_only_shows_welcome_after_an_incomplete_scan() {

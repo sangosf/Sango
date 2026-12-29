@@ -81,6 +81,17 @@ impl State {
         crate::config::DsLayoutKey::ALL[self.place_key.min(crate::config::DsLayoutKey::ALL.len() - 1)]
     }
 
+    /// Settings opens anew: at its first section, not the one it was
+    /// left on (owner, 2026-12-29). A binding left waiting for its key
+    /// stops waiting, or the next key pressed on any section would be
+    /// bound to it.
+    pub fn reopen(&mut self) {
+        self.active_tab = SettingsTab::default();
+        self.pane_enter = Default::default();
+        self.capture_target = None;
+        self.held = Default::default();
+    }
+
     /// Apply a settings message to local UI state. Returns the
     /// [`Effect`] the caller performs; `None` for purely-local navigation
     /// like TabSelected.
@@ -244,6 +255,16 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_reopens_at_its_first_section() {
+        let mut state = State::default();
+        state.change(Message::TabSelected(SettingsTab::Input));
+        state.capture_target = Some(input::MappedKey::A);
+        state.reopen();
+        assert_eq!(state.active_tab, SettingsTab::General);
+        assert!(state.capture_target.is_none());
+    }
 
     /// The seconds before the mouse hides are typed a character at a
     /// time: the box keeps what is typed, and only a time is applied.

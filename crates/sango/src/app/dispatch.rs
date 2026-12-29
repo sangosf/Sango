@@ -60,6 +60,7 @@ fn name_of(message: &Message) -> String {
 impl App {
     pub fn update(&mut self, message: Message) -> iced::Task<Message> {
         let screen_before = self.screen_key();
+        let settings_window_before = self.session.settings.shown();
         let ui_scale_before = self.config.ui_scale;
         let family_before = self.loadout.family();
         let save_before = self.loadout.save().map(std::path::Path::to_path_buf);
@@ -97,6 +98,10 @@ impl App {
         // showing the other one's screens.
         if screen_before != screen_after && (screen_before == ScreenKey::Session || screen_after == ScreenKey::Session) {
             self.layout_editor = None;
+        }
+        let settings_window = (settings_window_before, self.session.settings.shown());
+        if ScreenKey::opens_settings(screen_before, screen_after, settings_window) {
+            self.settings.reopen();
         }
         if screen_before != screen_after {
             self.screen_enter.start(now);
