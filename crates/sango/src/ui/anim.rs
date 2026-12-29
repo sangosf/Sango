@@ -41,16 +41,6 @@ impl Overlay {
         }
     }
 
-    /// An overlay on a linear timeline, for a view that eases the
-    /// [`progress`](Overlay::progress) itself: the same curve both
-    /// ways makes the exit the entrance played backwards.
-    pub fn linear(shown: bool) -> Self {
-        Self {
-            shown,
-            anim: Transition::with_duration(shown, TRANSITION, iced::animation::Easing::Linear),
-        }
-    }
-
     pub fn open(&mut self) {
         self.shown = true;
     }
