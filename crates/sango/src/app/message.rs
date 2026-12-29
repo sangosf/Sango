@@ -96,8 +96,6 @@ pub enum Message {
     DebugReplayAsMatch(bool),
     /// Debug tab: a replay's inputs played as this side's in matches.
     DebugPlayback(super::debug_playback::Msg),
-    /// Debug tab: hold back match frames that may show a guessed input.
-    DebugHoldGuessed(bool),
     /// Debug tab: log the window's redraws each second.
     DebugFrameMeter(bool),
     /// Debug tab: log what the window does after a save, version or

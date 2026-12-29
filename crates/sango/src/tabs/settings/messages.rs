@@ -30,6 +30,10 @@ pub enum Message {
     /// Persisted to `config.sf3_solo_input`; applies to single-player
     /// sessions started afterwards.
     ToggleSf3SoloInput(bool),
+    /// "Hold back frames that may show a guessed input" toggled.
+    /// Persisted to `config.hold_guessed_frames`; takes effect in a
+    /// running match too.
+    ToggleHoldGuessed(bool),
     /// The Sango mod list setting (a path or a URL; blank = local).
     ModListChanged(String),
     /// Read the mod list again (fetching it first when it's a URL).
@@ -143,6 +147,7 @@ pub enum ConfigChange {
     Sf3DirectInput(bool),
     Sf3Sim15(bool),
     Sf3SoloInput(bool),
+    HoldGuessed(bool),
     ModList(String),
     /// New root data folder picked. The App points `config.data_path` at it,
     /// creates the standard subfolders and re-scans.

@@ -269,12 +269,6 @@ impl App {
                 crate::ui::anim::cap_frame_rate((hz != 0).then_some(hz));
                 iced::Task::none()
             }
-            Message::DebugHoldGuessed(on) => {
-                self.config.hold_guessed_frames = on;
-                self.persist_config();
-                sango_session::pvp::HOLD_GUESSED.store(on, std::sync::atomic::Ordering::Relaxed);
-                iced::Task::none()
-            }
             Message::DebugReplayAsMatch(on) => {
                 // From the next replay opened.
                 self.config.replay_as_match = on;

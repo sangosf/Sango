@@ -296,6 +296,11 @@ impl App {
             }
             // Sampled when the next single-player session starts.
             C::Sf3SoloInput(b) => self.config.sf3_solo_input = b,
+            // A running match reads it every tick.
+            C::HoldGuessed(b) => {
+                self.config.hold_guessed_frames = b;
+                sango_session::pvp::HOLD_GUESSED.store(b, std::sync::atomic::Ordering::Relaxed);
+            }
             C::Theme(t) => self.config.theme = t,
             C::Accent(a) => self.config.accent = a,
             C::FirmwareColor(color) => self.config.firmware_color = Some(color),

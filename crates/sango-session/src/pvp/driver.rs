@@ -368,7 +368,7 @@ pub struct PvpDriver {
     confirmed_through: u32,
     /// The display renderer last applied to the match (packed).
     display_applied: Option<u32>,
-    /// The Debug tab's "hold guessed frames" as last applied to the match
+    /// Settings' "hold guessed frames" as last applied to the match
     /// ([`super::HOLD_GUESSED`]).
     hold_applied: bool,
     /// The local game's [`peer_input_delay`](sango_match::Backend::peer_input_delay),
@@ -928,7 +928,7 @@ impl PvpDriver {
         // back to again next tick. It settles exactly as if it had been
         // drained above (see `sango_match::Match::advance_with`); it
         // counts toward this tick's `received`, as the drain above does.
-        // Debug tab: hold back frames that may show a guessed input
+        // Settings > Netplay: hold back frames that may show a guessed input
         // (`sango_match::Match::set_hold_guessed`), from the next advance
         // on whenever it changes.
         let hold = super::HOLD_GUESSED.load(Ordering::Relaxed);

@@ -170,7 +170,7 @@ pub struct Config {
     /// Settings > Netplay: Star Force 3 matches on sim 15 (longer CPU
     /// slices) instead of sim 14. Both players must agree.
     pub sf3_sim15: bool,
-    /// Debug tab: in a match, show the frame before instead of one that
+    /// Settings > Netplay: in a match, show the frame before instead of one that
     /// may show a guessed opponent input (late input only).
     pub hold_guessed_frames: bool,
     /// When true, replay playback shows the input display overlay:

@@ -142,6 +142,7 @@ impl State {
             Message::ToggleSf3DirectInput(b) => Some(ConfigChange::Sf3DirectInput(b)),
             Message::ToggleSf3Sim15(b) => Some(ConfigChange::Sf3Sim15(b)),
             Message::ToggleSf3SoloInput(b) => Some(ConfigChange::Sf3SoloInput(b)),
+            Message::ToggleHoldGuessed(b) => Some(ConfigChange::HoldGuessed(b)),
             Message::ModListChanged(s) => Some(ConfigChange::ModList(s)),
             // Effects, taken by `update` before this.
             Message::OpenDataFolderPicker

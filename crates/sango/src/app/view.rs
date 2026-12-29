@@ -391,7 +391,6 @@ impl App {
                     self.config.replay_as_match,
                     &self.debug_playback,
                     self.config.hide_spectate_name,
-                    self.config.hold_guessed_frames,
                     self.config.game_window,
                     self.picked_mod().map(|(_, p)| p.manifest.title.clone()),
                 );
@@ -756,7 +755,6 @@ fn debug_view<'a>(
     replay_as_match: bool,
     playback: &'a super::debug_playback::DebugPlayback,
     hide_spectate_name: bool,
-    hold_guessed: bool,
     game_window: crate::config::GameWindow,
     picked_mod: Option<String>,
 ) -> Element<'a, Message> {
@@ -885,10 +883,6 @@ fn debug_view<'a>(
                 widgets::picker(options, selected, |c: Choice<u8>| Message::DebugShownDepth(c.value))
             },
             text(t!(lang, "debug-shown-depth-tip")).size(13),
-            checkbox(hold_guessed)
-                .label(t!(lang, "debug-hold-guessed"))
-                .on_toggle(Message::DebugHoldGuessed),
-            text(t!(lang, "debug-hold-guessed-tip")).size(13),
             text(t!(lang, "debug-sound-gaps")).size(14),
             {
                 use widgets::Choice;

@@ -48,7 +48,7 @@ fn suggest_frame_delay_with(rtt: std::time::Duration, peer_input_delay: Option<u
 /// A DS's frame rate (one tick each).
 const DS_TICKS_PER_SECOND: f64 = 59.8261;
 
-/// Debug tab: hold back a match's frames that may show a guessed input
+/// Settings > Netplay: hold back a match's frames that may show a guessed input
 /// from the peer ([`sango_match::Match::set_hold_guessed`]). Read by a
 /// running match every tick, so it takes effect mid-match.
 pub static HOLD_GUESSED: AtomicBool = AtomicBool::new(false);
