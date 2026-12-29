@@ -544,6 +544,14 @@ impl State {
     /// Returns the pair to commit to the save: `Some([a, b])` once two
     /// slots are selected, else `None` (which clears the tag pairing —
     /// a lone tag chip isn't a valid state in-game).
+    /// Whether the shown folder has exactly one TAG card staged. The game
+    /// only lets Folder edit close with none or two, so Save waits too
+    /// (owner, 2026-12-29), unless the Debug tab's "Ignore editor limits"
+    /// is on.
+    pub fn lone_tag(&self) -> bool {
+        !sango_ui::widgets::ignore_editor_limits() && self.editing.as_ref().is_some_and(|e| e.tags.len() == 1)
+    }
+
     pub fn toggle_tag(&mut self, slot: usize) -> Option<[usize; 2]> {
         let edit = self.editing.as_mut()?;
         if let Some(pos) = edit.tags.iter().position(|&s| s == slot) {
@@ -739,7 +747,9 @@ impl State {
             // Save and Cancel both leave the global edit mode; the host
             // runs the commit/discard side effect (covering every tab).
             // Dropping the whole EditState clears every editor's scratch.
-            Action::SaveEdit if loaded.is_some_and(loaded_save_has_build_issue) => iced::Task::none(),
+            Action::SaveEdit if loaded.is_some_and(loaded_save_has_build_issue) || self.lone_tag() => {
+                iced::Task::none()
+            }
             Action::SaveEdit | Action::CancelEdit => {
                 self.editing = None;
                 // Follow the equipped player folder. On Brother Folders,
@@ -1022,7 +1032,7 @@ impl State {
             }
             // One global Save / Cancel for the whole save.
             Action::SaveEdit => loaded
-                .filter(|loaded| !loaded_save_has_build_issue(loaded))
+                .filter(|loaded| !loaded_save_has_build_issue(loaded) && !self.lone_tag())
                 .map(|loaded| Outcome::Commit {
                     box_order: self.library_sort_picked
                         .then(|| folder::library_order(loaded, self.library_sort, self.library_descending)),

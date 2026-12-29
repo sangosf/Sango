@@ -341,9 +341,8 @@ fn folder_edit_stats<'a>(
 
 /// The folder's TAG count (of 2), for the games that have TAG cards,
 /// and whether it shows red. It counts the staged toggles: the game only
-/// lets Folder edit close with no TAG card or two and takes a lone one
-/// off, and the editor does the same (a single toggle is never written,
-/// so Save leaves the folder with none).
+/// lets Folder edit close with no TAG card or two, so a lone one turns it
+/// red and holds Save ([`State::lone_tag`]).
 fn tag_count(
     chips_view: &dyn crate::dataview::save::ChipsView,
     folder_idx: usize,

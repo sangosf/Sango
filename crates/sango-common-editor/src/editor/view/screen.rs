@@ -71,7 +71,8 @@ pub fn view<'a>(
     let build_report = loaded.save_editor.build_report(loaded);
     // The Debug tab's "Ignore editor limits" lets Save through anyway;
     // the red tabs still say what's wrong.
-    let can_save = !build_report.has_errors() || sango_ui::widgets::ignore_editor_limits();
+    // A lone TAG card holds Save too, as the game holds Folder edit.
+    let can_save = (!build_report.has_errors() || sango_ui::widgets::ignore_editor_limits()) && !state.lone_tag();
 
     // Body entrance — restarted on sub-tab switches (sliding along the strip's
     // direction of travel), edit-mode toggles and game/save swaps (rising in
