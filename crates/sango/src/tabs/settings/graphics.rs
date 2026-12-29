@@ -200,39 +200,38 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, key: co
 }
 
 /// How the picture is magnified: the video filter, bilinear filtering and
-/// fractional scaling. Bilinear filtering is each configuration's own, so
-/// it only shows under Manual mode's configuration picker (`key`, the
-/// picked one); in Interactive mode the screens editor has it.
+/// fractional scaling, under Manual mode's configuration picker (bilinear
+/// filtering is the picked configuration's own, `key`). In Interactive
+/// mode the screens editor has all three.
 fn picture_rows<'a>(
     lang: &'a LanguageIdentifier,
     config: &'a config::Config,
-    key: Option<config::DsLayoutKey>,
+    key: config::DsLayoutKey,
 ) -> Vec<Element<'a, Message>> {
-    let mut rows = vec![option_row::<Message>(t!(lang, "settings-video-filter"), {
+    let video_filter = option_row::<Message>(t!(lang, "settings-video-filter"), {
         // `value` is the `config.video_filter` key (`""`, `"hq2x"`, …).
         let options = crate::ui::layout_editor::video_filter_options(lang);
         let selected = options.iter().find(|c| c.value == config.video_filter).cloned();
         widgets::picker(options, selected, |c: Choice<String>| {
             Message::VideoFilterChanged(c.value)
         })
-    })];
-    if let Some(key) = key {
-        rows.push(option_row(
+    });
+    vec![
+        video_filter,
+        option_row(
             t!(lang, "settings-ds-filter"),
             toggle(config.display(key).filter, Message::ToggleDsFilter),
-        ));
-    }
-    rows.push(option_row(
-        t!(lang, "settings-fractional-scaling"),
-        toggle(config.fractional_scaling, Message::ToggleFractionalScaling),
-    ));
-    rows
+        ),
+        option_row(
+            t!(lang, "settings-fractional-scaling"),
+            toggle(config.fractional_scaling, Message::ToggleFractionalScaling),
+        ),
+    ]
 }
 
 /// The DS screens' rows: how they're set up (Manual or Interactive),
 /// then Manual's rows of settings, or Interactive's screens editor button
-/// (the editor has the rest along its top), with the picture's
-/// ([`picture_rows`]).
+/// alone (the editor has the rest along its top).
 fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, state: &'a State) -> Vec<Element<'a, Message>> {
     let mode = config.ds_edit_mode;
     let pill = |label: String, m: config::DsEditMode| {
@@ -258,7 +257,6 @@ fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, sta
                     .padding(STANDARD_PADDING)
                     .style(widgets::primary_button),
             ));
-            rows.extend(picture_rows(lang, config, None));
         }
         config::DsEditMode::Manual => {
             // Which configuration: each kind of session keeps its own
@@ -275,7 +273,7 @@ fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, sta
                 true,
                 widgets::picker(options, selected, |c: Choice<usize>| Message::DsPlaceKeyPicked(c.value)),
             ));
-            rows.extend(picture_rows(lang, config, Some(state.ds_key())));
+            rows.extend(picture_rows(lang, config, state.ds_key()));
             rows.extend(ds_rows(lang, config, state.ds_key()));
             rows.extend(place_rows(lang, config, state));
         }
