@@ -35,12 +35,17 @@
 //! from — so when the engine restores a snapshot and re-simulates, the
 //! span the speculation already voiced is still sitting there and the
 //! re-simulation produces it a second time. The ring answers that by
-//! letting the producer *rewind*: everything past the mark that the
-//! callback has not read yet is un-published by truncating the queue,
-//! which is a length store rather than a copy. What the callback already
-//! read cannot be unplayed, so it comes back as a debt
-//! ([`AudioIn::revoke_to`]'s return) that the next pushes pay off by
-//! dropping the regeneration on the way in.
+//! letting the producer *rewind* ([`AudioIn::revoke_to`]): what is
+//! pushed next is what comes after the mark, made again. What the
+//! callback already read cannot be unplayed, so that much of it is
+//! dropped on the way in, and the rest takes the place of what the
+//! speculation left queued.
+//!
+//! Until it does, the speculation stays queued and plays on: making the
+//! ticks again takes a deep rollback longer than a sound callback waits,
+//! and an emptied queue was a gap in the sound at every one of them. The
+//! corrected sound goes in once it reaches [`REMADE_AHEAD_SECS`] past
+//! the listener, or as far as the speculation did.
 //!
 //! Because the backlog stays in the ring until it is genuinely played,
 //! the revocable window is the whole queue depth — much more than a
@@ -88,6 +93,11 @@ const FADE_SECS: f64 = 0.004;
 /// The longest fade, in frames: [`FADE_SECS`] at 128 kHz. Its buffer is
 /// allocated once, with the ring.
 const FADE_MAX: usize = 512;
+
+/// How far past the listener the sound made again after a rollback has
+/// to reach before it takes the speculation's place: two sound
+/// callbacks' worth, so none comes up short before the next tick of it.
+const REMADE_AHEAD_SECS: f64 = 0.02;
 
 /// The speeds a console's sound chip stretches the sound to: a match
 /// easing off or held back by a slow PC, a live viewer catching up, and
@@ -141,9 +151,76 @@ struct Ring {
     /// How many times its console's length what is queued is: from each
     /// coordinate on, oldest first. The front one is what plays now.
     stretches: std::collections::VecDeque<(u64, f64)>,
+    /// A rollback's sound being made again, not yet in the queue.
+    remake: Option<Remake>,
+}
+
+/// The sound after a rollback's mark, made again, while the speculation's
+/// is still what is queued.
+struct Remake {
+    /// The rollback's mark: from here on the two versions may differ.
+    from: u64,
+    /// The coordinate the next push lands at.
+    end: u64,
+    /// What was made so far up to `end`, less what the listener had
+    /// passed when it was pushed.
+    frames: Vec<i16>,
+    /// As [`Ring::stretches`], for `frames`.
+    stretches: Vec<(u64, f64)>,
 }
 
 impl Ring {
+    /// The coordinate the next push lands at.
+    fn next(&self) -> u64 {
+        self.remake.as_ref().map_or(self.published(), |m| m.end)
+    }
+
+    /// Queue `frames` at the young end, as many as fit.
+    fn append(&mut self, frames: &[i16]) -> usize {
+        // Never underflows: this is the only thing that grows the queue,
+        // and it is what holds it to the capacity reserved up front, so
+        // the extend below is a copy and never an allocation.
+        let n = (frames.len() / CHANNELS).min(self.capacity - self.queued());
+        let from = self.published();
+        self.frames.extend_from_slice(&frames[..n * CHANNELS]);
+        self.blend(from);
+        n
+    }
+
+    /// What is queued from `at` on was made `stretch` times as long.
+    fn stretch_from(&mut self, at: u64, stretch: f64) {
+        if self.stretches.back().map_or(1.0, |(_, s)| *s) != stretch {
+            self.stretches.push_back((at, stretch));
+            self.settle_stretches();
+        }
+    }
+
+    /// Put the sound made again in the speculation's place, once it
+    /// reaches far enough.
+    fn land(&mut self) {
+        let ahead = (self.rate * REMADE_AHEAD_SECS) as u64;
+        let enough = self.published().min(self.head + ahead);
+        let Some(made) = self.remake.take_if(|m| m.end >= enough) else { return };
+        // The listener heard past the mark: the corrected sound starts
+        // mid-waveform, so a seam opens over what comes next there.
+        if self.head > made.from {
+            self.open_seam();
+        }
+        let at = self.head.max(made.from);
+        self.frames.truncate((at - self.head) as usize * CHANNELS);
+        while self.stretches.len() > 1 && self.stretches.back().is_some_and(|(from, _)| *from >= at) {
+            self.stretches.pop_back();
+        }
+        // From the one `at` falls in on.
+        let first = made.stretches.iter().rposition(|(from, _)| *from <= at).unwrap_or(0);
+        for (from, stretch) in &made.stretches[first.min(made.stretches.len())..] {
+            self.stretch_from(at.max(*from), *stretch);
+        }
+        let start = made.end - (made.frames.len() / CHANNELS) as u64;
+        let passed = (at.saturating_sub(start) as usize * CHANNELS).min(made.frames.len());
+        self.append(&made.frames[passed..]);
+    }
+
     /// Forget the stretches played past.
     fn settle_stretches(&mut self) {
         while self.stretches.get(1).is_some_and(|(at, _)| *at <= self.head) {
@@ -249,6 +326,7 @@ pub fn channel(capacity: usize) -> (AudioIn, AudioOut) {
         fade_at: 0,
         last: [0; CHANNELS],
         stretches: Default::default(),
+        remake: None,
     }));
     let sustain = Arc::new(Mutex::new(None));
     let dial = Arc::new(Dial {
@@ -331,18 +409,37 @@ impl AudioIn {
     /// console's own.
     pub fn push_stretched(&mut self, frames: &[i16], stretch: f64) -> usize {
         let mut ring = self.ring.lock().unwrap();
-        // Never underflows: this is the only thing that grows the queue,
-        // and it is what holds it to the capacity reserved up front — so
-        // the extend below is a copy and never an allocation.
-        let n = (frames.len() / CHANNELS).min(ring.capacity - ring.queued());
+        let ring = &mut *ring;
+        let count = frames.len() / CHANNELS;
+        if let Some(made) = ring.remake.as_mut() {
+            let from = made.end;
+            made.end += count as u64;
+            // Kept from where the listener is on: that never goes back.
+            let heard = (ring.head.saturating_sub(from) as usize).min(count);
+            if heard > 0 {
+                // Then so is all that was kept before it.
+                made.frames.clear();
+            }
+            made.frames.extend_from_slice(&frames[heard * CHANNELS..count * CHANNELS]);
+            if heard < count && made.stretches.last().is_none_or(|(_, s)| *s != stretch) {
+                made.stretches.push((from, stretch));
+            }
+            ring.land();
+            return count - heard;
+        }
         let from = ring.published();
-        ring.frames.extend_from_slice(&frames[..n * CHANNELS]);
-        ring.blend(from);
-        if n > 0 && ring.stretches.back().map_or(1.0, |(_, s)| *s) != stretch {
-            ring.stretches.push_back((from, stretch));
-            ring.settle_stretches();
+        let n = ring.append(&frames[..count * CHANNELS]);
+        if n > 0 {
+            ring.stretch_from(from, stretch);
         }
         n
+    }
+
+    /// Whether the sound after a rollback is still being made again: what
+    /// is queued ends where the speculation did, not where the last push
+    /// does.
+    pub fn remaking(&self) -> bool {
+        self.ring.lock().unwrap().remake.is_some()
     }
 
     /// The game's speed over native, as the playing end has it
@@ -359,38 +456,30 @@ impl AudioIn {
     /// Frames ever published — the coordinate a snapshot marks so a
     /// rollback knows what its speculation voiced.
     pub fn produced(&self) -> u64 {
-        self.ring.lock().unwrap().published()
+        self.ring.lock().unwrap().next()
     }
 
-    /// Take back everything published since `mark`, and answer with what
-    /// could not be taken back.
-    ///
-    /// What the consumer has not reached is un-published by truncating
-    /// the queue — no copying, and the room is taken again by the
-    /// re-simulation. What it already read cannot be unplayed, so it
-    /// comes back as a frame count: the caller owes that many frames of
-    /// the regeneration, and dropping them on the way in is what stops
-    /// the listener hearing the span twice.
-    pub fn revoke_to(&mut self, mark: u64) -> u64 {
+    /// Go back to `mark`: what is pushed from here on is the sound since
+    /// then made again. It takes the place of what is queued past the
+    /// mark; what the listener has already heard of that span is dropped
+    /// from it, which is what stops the span being heard twice.
+    pub fn revoke_to(&mut self, mark: u64) {
         let mut ring = self.ring.lock().unwrap();
-        if ring.published() <= mark {
-            return 0;
+        if let Some(made) = ring.remake.as_mut() {
+            // Rolled back again before the last one was made good.
+            let over = (made.end.saturating_sub(mark) as usize).min(made.frames.len() / CHANNELS);
+            made.frames.truncate(made.frames.len() - over * CHANNELS);
+            made.stretches.retain(|(at, _)| *at < mark);
+            made.end = made.end.min(mark);
+            made.from = made.from.min(mark);
+        } else if ring.published() > mark {
+            ring.remake = Some(Remake {
+                from: mark,
+                end: mark,
+                frames: Vec::new(),
+                stretches: Vec::new(),
+            });
         }
-        // The listener heard past the mark: the corrected sound will
-        // start mid-waveform, so a seam opens over what it would have
-        // heard next.
-        if ring.head > mark {
-            ring.open_seam();
-        }
-        // The floor: audio the consumer has taken is gone, whatever the
-        // mark says.
-        let kept = ring.head.max(mark);
-        let keeping = (kept - ring.head) as usize * CHANNELS;
-        ring.frames.truncate(keeping);
-        while ring.stretches.len() > 1 && ring.stretches.back().is_some_and(|(at, _)| *at >= kept) {
-            ring.stretches.pop_back();
-        }
-        kept - mark
     }
 
     /// Drop everything queued — a seek chase's fast-forward burst, or
@@ -404,6 +493,7 @@ impl AudioIn {
         let mut ring = self.ring.lock().unwrap();
         ring.frames.clear();
         ring.fade.clear();
+        ring.remake = None;
     }
 
     /// Publish the rate the console is producing at.
@@ -513,7 +603,7 @@ pub(crate) fn drop_link_audio(link: &mut dyn crate::Link) {
 /// A live pair, a lone console and a playback pair all do the same
 /// thing — after the tick, while the console is still in hand, take what
 /// it produced and publish it — and all three have the same rollback
-/// debt to settle, so it lives here rather than three times over.
+/// to go through, so it lives here rather than three times over.
 pub(crate) struct Pump {
     into: AudioIn,
     /// Which seat is being listened to, read every tick: a host can move
@@ -523,10 +613,6 @@ pub(crate) struct Pump {
     /// What [`seat`](Self::seat) said last tick, so a swap can be
     /// noticed and the previous seat's tail dropped.
     playing: usize,
-    /// Frames of re-simulated audio still to swallow: the corrected
-    /// regeneration of spans whose speculative version already played.
-    /// See [`AudioIn::revoke_to`].
-    debt: u64,
     /// Landing buffer for the drain. Reused because this runs every
     /// tick.
     scratch: Vec<i16>,
@@ -592,7 +678,6 @@ impl Pump {
             into,
             seat,
             playing,
-            debt: 0,
             scratch: Vec::new(),
             plain: Vec::new(),
             made: Vec::new(),
@@ -620,10 +705,9 @@ impl Pump {
         }
     }
 
-    /// Take back everything published since `mark`, keeping whatever
-    /// could not be taken back as debt against the regeneration.
+    /// Go back to `mark`: the ticks since are about to be made again.
     pub(crate) fn revoke_to(&mut self, mark: &Mark) {
-        self.debt += self.into.revoke_to(mark.produced);
+        self.into.revoke_to(mark.produced);
         if mark.dropped == self.dropped && mark.ticks >= self.first {
             self.ticks = mark.ticks;
             self.chip = mark.chip.as_ref().map(Chip::copy);
@@ -642,7 +726,6 @@ impl Pump {
     /// Drop everything queued (a seek chase's burst).
     pub(crate) fn clear(&mut self) {
         self.into.clear();
-        self.debt = 0;
         self.forget_stretch();
     }
 
@@ -711,26 +794,27 @@ impl Pump {
         self.ticks += 1;
         let stretched = self.stretch(side, factor);
 
-        // The chip as it stands now is how the sound about to be
-        // published ends.
-        let offered = match self.chip.as_mut() {
-            Some(chip) => side.capture_stretched_sustain(&mut *chip.chip, &mut self.spare),
-            None => side.capture_sustain(&mut self.spare),
-        };
-        if offered {
-            self.into.offer_sustain(&mut self.spare);
-        }
-
         let (sound, factor) = if stretched {
             (&self.made, factor)
         } else {
             (&self.plain, 1.0)
         };
-        // The debt comes off the oldest end of the fresh span, so what
-        // is published picks up exactly where the listener left off.
-        let paid = self.debt.min((sound.len() / CHANNELS) as u64) as usize;
-        self.debt -= paid as u64;
-        self.into.push_stretched(&sound[paid * CHANNELS..], factor);
+        self.into.push_stretched(sound, factor);
+
+        // The chip as it stands now is how the sound just published ends.
+        // While a rollback's ticks are made again and not queued yet, the
+        // sound queued ends where the speculation did, and the chip
+        // offered then is still the one to play on from there: offering
+        // these held the notes of another moment in a gap.
+        if !self.into.remaking() {
+            let offered = match self.chip.as_mut() {
+                Some(chip) => side.capture_stretched_sustain(&mut *chip.chip, &mut self.spare),
+                None => side.capture_sustain(&mut self.spare),
+            };
+            if offered {
+                self.into.offer_sustain(&mut self.spare);
+            }
+        }
 
         self.plan_next(side);
     }
@@ -846,13 +930,12 @@ mod tests {
     /// back outright, and the re-simulation's version of it plays
     /// instead.
     #[test]
-    fn revoking_unread_audio_takes_it_back_with_no_debt() {
+    fn unread_audio_made_again_takes_its_place() {
         let (mut into, mut out) = channel(64);
         into.push(&ramp(0, 10));
         let mark = into.produced();
         into.push(&ramp(100, 10));
-        assert_eq!(into.revoke_to(mark), 0);
-        assert_eq!(out.available(), 10);
+        into.revoke_to(mark);
 
         // The corrected span lands where the speculation was.
         into.push(&ramp(200, 10));
@@ -862,41 +945,112 @@ mod tests {
         assert_eq!(buf[10 * CHANNELS..], ramp(200, 10)[..]);
     }
 
-    /// What already played cannot be unplayed, so it comes back as a
-    /// debt instead — and paying it is what keeps the regeneration from
-    /// queuing as an echo.
+    /// What already played cannot be unplayed: that much of the sound
+    /// made again is dropped, so it does not queue as an echo.
     #[test]
-    fn revoking_played_audio_comes_back_as_debt() {
-        let (mut into, mut out) = channel(64);
+    fn what_was_heard_is_not_heard_again() {
+        let (mut into, mut out) = channel(4096);
         into.push(&ramp(0, 10));
         let mark = into.produced();
-        into.push(&ramp(100, 10));
-
-        // The listener got six frames past the mark before the rollback.
+        into.push(&ramp(1000, 10));
         let mut buf = [0i16; 16 * CHANNELS];
         assert_eq!(out.read(&mut buf), 16);
-        assert_eq!(into.revoke_to(mark), 6);
+        into.revoke_to(mark);
+        assert_eq!(into.produced(), mark);
 
-        // Four unread frames came back; the six that played are owed.
-        assert_eq!(out.available(), 0);
+        into.push(&ramp(1000, 200));
+        assert_eq!(into.produced(), mark + 200);
+        let mut rest = vec![0i16; 194 * CHANNELS];
+        assert_eq!(out.read(&mut rest), 194);
+        // Past the seam's fade, frame for frame.
+        let fade = (32768.0 * FADE_SECS).round() as usize;
+        assert_eq!(rest[fade * CHANNELS..], ramp(1006, 194)[fade * CHANNELS..]);
     }
 
-    /// A revoke reaching past everything the listener has left — the
-    /// deepest rollback there is — empties the ring rather than
-    /// confusing it, and what comes next is heard from where the
-    /// listener stopped.
+    /// A deep rollback takes longer than what is queued lasts a sound
+    /// callback or two: the speculation plays on until the sound made
+    /// again is far enough past the listener, then that takes over where
+    /// the listener is, with nothing left out or heard twice.
     #[test]
-    fn a_revoke_past_the_whole_queue_empties_it() {
-        let (mut into, mut out) = channel(64);
-        into.push(&ramp(0, 10));
-        let mut buf = [0i16; 10 * CHANNELS];
-        out.read(&mut buf);
+    fn the_speculation_plays_on_while_its_ticks_are_made_again() {
+        const TICK: usize = 500;
+        let (mut into, mut out) = channel(1 << 14);
+        into.set_sample_rate(32768.0);
         let mark = into.produced();
-        into.push(&ramp(50, 4));
-        assert_eq!(into.revoke_to(mark - 6), 6);
+        for t in 0..6 {
+            into.push(&ramp((t * TICK) as i16, TICK));
+        }
+        let read = |out: &mut AudioOut, frames: usize| {
+            let mut buf = vec![0i16; frames * CHANNELS];
+            assert_eq!(out.read(&mut buf), frames, "the sound ran out");
+            buf
+        };
+        let mut heard = read(&mut out, 1500);
+        into.revoke_to(mark);
+        // The same sound again: whatever is spliced must not show.
+        for t in 0..6 {
+            heard.extend(read(&mut out, 130));
+            into.push(&ramp((t * TICK) as i16, TICK));
+            // Past the listener by a tick or two: taken up.
+            assert_eq!(into.remaking(), t < 5, "tick {t}, heard {}", heard.len() / CHANNELS);
+        }
+        assert_eq!(into.produced(), mark + 6 * TICK as u64);
+        let left = out.available();
+        heard.extend(read(&mut out, left));
+        assert_eq!(heard, ramp(0, 6 * TICK));
+
+        // Nothing heard past the mark, and far from it: at once.
+        into.push(&ramp(0, 2 * TICK));
+        let mark = into.produced();
+        into.push(&ramp(5000, TICK));
+        into.revoke_to(mark);
+        into.push(&ramp(6000, TICK));
+        assert!(!into.remaking());
+        assert_eq!(out.available(), 3 * TICK);
+        read(&mut out, 2 * TICK);
+        assert_eq!(read(&mut out, TICK), ramp(6000, TICK));
+    }
+
+    /// The listener overtakes what was made again and kept: what comes
+    /// after joins on where it stands. And a second rollback before the
+    /// first one's sound was taken up.
+    #[test]
+    fn a_remake_the_listener_overtakes_or_rolled_back_again() {
+        let (mut into, mut out) = channel(1 << 14);
+        into.set_sample_rate(32768.0);
+        let mut heard = vec![0i16; 100 * CHANNELS];
+        let mark = into.produced();
+        into.push(&ramp(0, 2000));
+        out.read(&mut heard);
+        into.revoke_to(mark);
+        into.push(&ramp(0, 300));
+        assert!(into.remaking());
+        let mut more = vec![0i16; 400 * CHANNELS];
+        out.read(&mut more);
+        into.push(&ramp(300, 300));
+        // Back to 200 again, past which 0..200 stays as made.
+        into.revoke_to(mark + 200);
+        assert_eq!(into.produced(), mark + 200);
+        into.push(&ramp(200, 1000));
+        assert_eq!(out.available(), 700);
+        into.push(&ramp(1200, 800));
+        assert!(!into.remaking());
+        assert_eq!(out.available(), 1500);
+        let mut rest = vec![0i16; 1500 * CHANNELS];
+        out.read(&mut rest);
+        assert_eq!(rest, ramp(500, 1500));
+
+        // Heard to the end: the sound made again goes on from there.
+        let mark = into.produced();
+        into.push(&ramp(0, 100));
+        out.read(&mut heard);
+        into.revoke_to(mark);
+        into.push(&ramp(0, 60));
+        assert!(into.remaking());
         assert_eq!(out.available(), 0);
-        into.push(&ramp(50, 3));
-        assert_eq!(out.available(), 3);
+        into.push(&ramp(60, 60));
+        assert!(!into.remaking());
+        assert_eq!(out.available(), 20);
     }
 
     /// A console handing over a tick of audio at a time, with a total
@@ -948,6 +1102,21 @@ mod tests {
         }
     }
 
+    /// A chip going on from this frame.
+    struct GoesOn(i16);
+
+    impl Sustain for GoesOn {
+        fn render(&mut self, _: &mut [i16]) {}
+
+        fn rate(&self) -> f64 {
+            1000.0
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
     impl Counter {
         fn tick(&mut self) {
             self.queued.extend(ramp(self.at, 10));
@@ -988,6 +1157,11 @@ mod tests {
 
         fn stretch_in_step(&mut self, chip: &mut dyn Stretched) -> bool {
             chip.as_any_mut().downcast_mut::<Repeats>().unwrap().at == self.at
+        }
+
+        fn capture_sustain(&mut self, into: &mut Option<Box<dyn Sustain>>) -> bool {
+            *into = Some(Box::new(GoesOn(self.at)));
+            true
         }
     }
 
@@ -1047,6 +1221,45 @@ mod tests {
         assert_eq!(out.stretch(), 1.0);
     }
 
+    /// Whenever the sound runs out, in a rollback too, the chip offered
+    /// goes on from the last frame of it.
+    #[test]
+    fn a_gap_holds_the_notes_where_the_sound_ends() {
+        let ends = |out: &mut AudioOut, last: &mut i16| {
+            let mut buf = vec![0i16; out.available() * CHANNELS];
+            out.read(&mut buf);
+            *last = buf.last().map_or(*last, |v| v + 1);
+            let chip = out.take_sustain();
+            chip.map(|mut chip| assert_eq!(chip.as_any_mut().downcast_mut::<GoesOn>().unwrap().0, *last))
+        };
+        // The gap comes after this many of the re-made ticks.
+        for gap in 0..=7 {
+            let (into, mut out) = channel(1 << 12);
+            let mut pump = Pump::lone(into);
+            let mut console = Counter::default();
+            let (mark, at) = (pump.mark(), console.at);
+            for _ in 0..7 {
+                console.tick();
+                pump.take(&mut console);
+            }
+            let mut last = 0;
+            out.read(&mut [0i16; 40 * CHANNELS]);
+            pump.revoke_to(&mark);
+            console.at = at;
+            for n in 0..=7 {
+                if n == gap {
+                    assert!(ends(&mut out, &mut last).is_some());
+                }
+                if n < 7 {
+                    console.tick();
+                    pump.take(&mut console);
+                }
+            }
+            ends(&mut out, &mut last);
+            assert_eq!(last, 70);
+        }
+    }
+
     /// A console with more queued than one drain call can carry still
     /// comes out whole — the pump loops until the console says it is
     /// empty.
@@ -1063,11 +1276,11 @@ mod tests {
         assert_eq!(out.sample_rate(), 65536.0);
     }
 
-    /// The debt is paid off the oldest end of the regeneration, so what
-    /// plays after a rollback picks up exactly where the listener left
+    /// What was heard comes off the oldest end of the sound made again, so
+    /// what plays after a rollback picks up exactly where the listener left
     /// off rather than repeating the span.
     #[test]
-    fn the_pump_swallows_the_regeneration_it_owes() {
+    fn the_pump_drops_what_was_heard_already() {
         let (into, mut out) = channel(1 << 12);
         let mut pump = Pump::lone(into);
         let mut console = Console {
@@ -1126,8 +1339,8 @@ mod tests {
         into.push(&vec![1000; 300 * CHANNELS]);
         let mut heard = vec![0i16; 20 * CHANNELS];
         out.read(&mut heard);
-        assert_eq!(into.revoke_to(mark), 20);
-        into.push(&vec![-1000; 300 * CHANNELS]);
+        into.revoke_to(mark);
+        into.push(&vec![-1000; 320 * CHANNELS]);
         let mut rest = vec![0i16; 300 * CHANNELS];
         assert_eq!(out.read(&mut rest), 300);
         // Starts near the old level, ends on the new one exactly.
@@ -1145,10 +1358,10 @@ mod tests {
         into.push(&vec![800; 8 * CHANNELS]);
         let mut buf = vec![0i16; 8 * CHANNELS];
         out.read(&mut buf);
-        assert_eq!(into.revoke_to(mark), 8);
-        into.push(&vec![0; 200 * CHANNELS]);
+        into.revoke_to(mark);
+        into.push(&vec![0; 208 * CHANNELS]);
         let mut rest = vec![0i16; 200 * CHANNELS];
-        out.read(&mut rest);
+        assert_eq!(out.read(&mut rest), 200);
         assert!(rest[0] > 700, "{}", rest[0]);
         assert_eq!(rest[199 * CHANNELS], 0);
     }

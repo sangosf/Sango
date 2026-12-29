@@ -146,14 +146,18 @@ fn main() {
     // HEADLESS_SOUND=<file.raw>: peer 0's sound as a host plays it, with
     // 3 ticks queued (so a rollback finds part of it heard), at the
     // match speed HEADLESS_SPEED (0.97) for 5 s of every 10: s16 stereo.
+    // HEADLESS_LISTEN=1: in real time instead, each peer on its own
+    // thread, with a sound callback taking 10 ms every 10 ms from 50 ms
+    // queued; counts the ones that come up short.
     let sound_path = std::env::var_os("HEADLESS_SOUND");
+    let listen = std::env::var_os("HEADLESS_LISTEN").is_some();
     let slow: f64 = std::env::var("HEADLESS_SPEED").map_or(0.97, |s| s.parse().unwrap());
-    let (mut sound_in, mut sound_out) = match &sound_path {
-        Some(_) => {
+    let (mut sound_in, mut sound_out) = match listen || sound_path.is_some() {
+        true => {
             let (into, out) = sango_match::audio::channel(1 << 16);
             (Some(into), Some(out))
         }
-        None => (None, None),
+        false => (None, None),
     };
     let mut sound: Vec<i16> = Vec::new();
     let mut matches: Vec<sango_match::Match> = (0..2)
@@ -198,8 +202,42 @@ fn main() {
     let loop_start = std::time::Instant::now();
     let mut advance_time = std::time::Duration::ZERO;
     let mut rollback_max = 0;
+    let (mut rollbacks, mut longest) = (0u32, std::time::Duration::ZERO);
     let mut wire: [std::collections::VecDeque<_>; 2] = Default::default();
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let listener = sound_out.take_if(|_| listen).map(|mut out| {
+        let done = done.clone();
+        std::thread::spawn(move || {
+            let (mut fills, mut short, mut missing) = (0u32, 0u32, 0.0f64);
+            let (mut least, mut level) = (f64::MAX, 0.0f64);
+            let mut buf = Vec::new();
+            while (out.available() as f64) < out.sample_rate() * 0.05 {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let start = std::time::Instant::now();
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                fills += 1;
+                std::thread::sleep((start + std::time::Duration::from_millis(10) * fills).saturating_duration_since(std::time::Instant::now()));
+                let want = (out.sample_rate() * 0.01) as usize;
+                buf.resize(want * 2, 0);
+                let queued = out.available() as f64 / out.sample_rate() * 1000.0;
+                (least, level) = (least.min(queued), level + queued);
+                // Held near 50 ms, as a host's stream does.
+                if queued > 75.0 {
+                    out.skip(((queued - 50.0) / 1000.0 * out.sample_rate()) as usize);
+                }
+                let got = out.read(&mut buf);
+                short += (got < want) as u32;
+                missing += (want - got) as f64 / out.sample_rate() * 1000.0;
+            }
+            println!("listener: {fills} fills of 10 ms, {short} short, {missing:.0} ms missing; {least:.0} ms queued at least, {:.0} on average", level / fills as f64);
+        })
+    });
     for tick in 0..max_ticks {
+        if listen {
+            let due = loop_start + std::time::Duration::from_secs_f64(tick as f64 / 59.8261);
+            std::thread::sleep(due.saturating_duration_since(std::time::Instant::now()));
+        }
         // Each seat's bot reads the Custom Screen flags off peer 0's
         // latest sample (both peers hold the same ones).
         let custom = matches[0]
@@ -221,10 +259,20 @@ fn main() {
             }
         }
         let t0 = std::time::Instant::now();
-        for (m, t) in matches.iter_mut().zip(prepared) {
-            m.advance(t).expect("advance");
+        if listen {
+            std::thread::scope(|s| {
+                for (m, t) in matches.iter_mut().zip(prepared) {
+                    s.spawn(move || m.advance(t).expect("advance"));
+                }
+            });
+        } else {
+            for (m, t) in matches.iter_mut().zip(prepared) {
+                m.advance(t).expect("advance");
+            }
         }
         advance_time += t0.elapsed();
+        longest = longest.max(t0.elapsed());
+        rollbacks += (matches[0].last_rollback_depth() > 0) as u32;
         if let Some(out) = &sound_out {
             let speed = if tick % 600 >= 300 { slow } else { 1.0 };
             out.set_speed(speed);
@@ -281,6 +329,11 @@ fn main() {
         }
     }
 
+    println!("peer 0: {rollbacks} rollbacks; longest advance {longest:.1?}");
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    if let Some(listener) = listener {
+        listener.join().unwrap();
+    }
     if let Some(path) = &sound_path {
         std::fs::write(path, sound.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
     }

@@ -605,7 +605,7 @@ mod tests {
                     // Roll back: take back 4 ticks of sound and play
                     // them again a little shifted (the corrected sound).
                     let mark = produced.saturating_sub((4.0 * per_tick) as u64);
-                    let debt = into.revoke_to(mark);
+                    into.revoke_to(mark);
                     produced = mark;
                     shift += 0.7;
                     let again = (4.0 * per_tick) as u64;
@@ -615,8 +615,7 @@ mod tests {
                         let x = (10_000.0 * (2.0 * std::f64::consts::PI * 220.0 * t + shift).sin()) as i16;
                         regen.extend_from_slice(&[x; NUM_CHANNELS]);
                     }
-                    let skip = (debt as usize).min(again as usize);
-                    into.push(&regen[skip * NUM_CHANNELS..]);
+                    into.push(&regen);
                     produced += again;
                     stall_until = wall + 0.05;
                 }

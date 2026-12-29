@@ -571,14 +571,11 @@ mod tests {
     const FILL: usize = 512;
 
     /// The producing end of a session's ring, driven by hand: the same
-    /// job the simulation's pump does, including the rollback debt.
+    /// job the simulation's pump does.
     struct Feed {
         into: sango_match::AudioIn,
         /// Production is fractional per fill; frames are not.
         carry: f64,
-        /// Regeneration still owed after a revoke — what the listener
-        /// already heard and must not hear twice.
-        debt: u64,
         mark: u64,
     }
 
@@ -587,9 +584,7 @@ mod tests {
             self.carry += frames;
             let n = self.carry as usize;
             self.carry -= n as f64;
-            let paid = self.debt.min(n as u64) as usize;
-            self.debt -= paid as u64;
-            self.into.push(&vec![1i16; (n - paid) * NUM_CHANNELS]);
+            self.into.push(&vec![1i16; n * NUM_CHANNELS]);
         }
 
         /// Snapshot the ring, as the engine does before speculating.
@@ -599,7 +594,7 @@ mod tests {
 
         /// Roll back to the mark, as a mispredict does.
         fn revoke(&mut self) {
-            self.debt += self.into.revoke_to(self.mark);
+            self.into.revoke_to(self.mark);
         }
     }
 
@@ -629,7 +624,6 @@ mod tests {
         let mut feed = Feed {
             into,
             carry: 0.0,
-            debt: 0,
             mark: 0,
         };
         feed.push(RATE * AUDIO_TARGET_QUEUED_SECS);
