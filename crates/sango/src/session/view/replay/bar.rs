@@ -201,15 +201,8 @@ fn replay_bar<'a>(
         let name = r
             .metadata()
             .side(player as u8)
-            .map(|s| s.nickname.clone())
-            .filter(|n| !n.is_empty());
-        let mut label = t!(lang, "playback-input-display-player", number = (player + 1) as i64);
-        if let Some(name) = name {
-            label = format!("{label} · {name}");
-        }
-        if player == r.local_player() {
-            label = format!("{label} ({})", t!(lang, "playback-input-display-recorder"));
-        }
+            .map(|s| s.nickname.as_str());
+        let label = crate::tabs::replays::player_label(lang, player, name, player == r.local_player());
         input_items.push(widgets::MenuItem::toggle(
             label,
             Message::SetInputPlayer(player, !input_players[player]),

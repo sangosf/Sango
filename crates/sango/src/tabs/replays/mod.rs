@@ -35,7 +35,7 @@ use crate::library::game::family_display_name_or_raw;
 use detail::replay_detail;
 pub use canvas::{canvas as export_canvas, input_spots as export_input_spots, pov_spot as export_pov_spot};
 pub use export::{
-    clip_span_label, netplay_blocks_export, progress_caption, progress_text, ExportError, ExportMessage, ExportRate,
+    clip_span_label, netplay_blocks_export, player_label, progress_caption, progress_text, ExportError, ExportMessage, ExportRate,
     ExportSection, ExportSettings, ExportSummary, PerReplay,
 };
 use format::{format_ts, link_code_display};
