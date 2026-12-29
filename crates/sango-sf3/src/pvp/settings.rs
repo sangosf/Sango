@@ -37,6 +37,18 @@ pub fn long_slices() -> bool {
     LONG_SLICES.load(Ordering::Relaxed)
 }
 
+/// The settings a peer reporting the live sim version `sim` plays with:
+/// the direct input feed, and sim 15 (`None` while the feed is off, which
+/// hides it). `None` for a sim no setting picks today: another build's.
+pub fn settings_of(sim: u16) -> Option<(bool, Option<bool>)> {
+    match sim {
+        8 => Some((false, None)),
+        14 => Some((true, Some(false))),
+        15 => Some((true, Some(true))),
+        _ => None,
+    }
+}
+
 /// Whether the feed passes the battle's link check while fighting
 /// ([`priming`]'s `link_check`). Always on in play; a test harness turns
 /// it off to show what a trip does without it.

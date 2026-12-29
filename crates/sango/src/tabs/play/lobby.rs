@@ -152,7 +152,19 @@ impl<'a> Lobby<'a> {
         // 2 px between the lines: all three (status, connection,
         // Frame Delay warning) then fit in COMMAND_BAR_CONTENT, so the
         // warning coming and going doesn't change the bar's height.
-        let mut status_col = column![self.status_line(status)].spacing(2);
+        //
+        // A setting that keeps the players apart is named on lines of its
+        // own over the bar instead: the status is too narrow for that.
+        let setting = match status {
+            Status::Verdict(netplay::compat::Verdict::SimVersionTooOld | netplay::compat::Verdict::SimVersionTooNew) => {
+                self.setting_mismatch()
+            }
+            _ => None,
+        };
+        let mut status_col = column![].spacing(2);
+        if setting.is_none() {
+            status_col = status_col.push(self.status_line(status));
+        }
         if let Some(line) = self.connection_line() {
             status_col = status_col.push(line);
         }
@@ -198,7 +210,21 @@ impl<'a> Lobby<'a> {
         } else {
             widgets::pane
         };
-        container(bar)
+        let mut content = column![].spacing(10);
+        if let Some(setting) = setting {
+            content = content.push(
+                row![
+                    Icon::AlertTriangle
+                        .widget()
+                        .size(TEXT_BODY)
+                        .style(widgets::danger_text_style),
+                    text(setting).size(TEXT_BODY).style(widgets::danger_text_style).width(Fill),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+        }
+        container(content.push(bar))
             .padding(style::PANE_PADDING)
             .width(Fill)
             .style(pane_style)
@@ -309,6 +335,32 @@ impl<'a> Lobby<'a> {
             ));
         }
         Some(line.into())
+    }
+
+    /// Which netplay setting keeps the two players apart, on whose side it
+    /// is off and where to turn it on; `None` when it isn't a setting.
+    fn setting_mismatch(&self) -> Option<String> {
+        use sango_library::game::SharedSetting;
+        let lang = self.lang;
+        let local = self.state.local.as_ref()?.game_info.as_ref()?;
+        let remote = self.state.remote.as_ref()?.game_info.as_ref()?;
+        let (family, variant) = &local.family_and_variant;
+        let game = sango_library::game::find_by_family_and_variant(family, *variant)?;
+        let lines: Vec<String> = sango_library::game::setting_mismatches(game, local.sim_version, remote.sim_version)
+            .into_iter()
+            .map(|(setting, yours)| {
+                let setting = match setting {
+                    SharedSetting::DirectInput => t!(lang, "lobby-setting-direct-input"),
+                    SharedSetting::Sim15 => t!(lang, "lobby-setting-sim15"),
+                };
+                if yours {
+                    t!(lang, "lobby-compat-setting-off-yours", setting = setting)
+                } else {
+                    t!(lang, "lobby-compat-setting-off-theirs", setting = setting)
+                }
+            })
+            .collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
     /// The command bar's status / verdict line — the first thing in

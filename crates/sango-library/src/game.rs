@@ -80,6 +80,49 @@ pub fn set_sf3_sim15(on: bool) {
     let _ = on;
 }
 
+/// A netplay setting both players must have the same way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SharedSetting {
+    DirectInput,
+    Sim15,
+}
+
+/// The settings that keep two players of `game` apart, from the sim
+/// version each reports: each with whether it is `local`'s side that has
+/// it off (else the other's). Empty when settings don't explain the
+/// difference, so one of the two builds is older.
+pub fn setting_mismatches(game: GameRef, local: u32, remote: u32) -> Vec<(SharedSetting, bool)> {
+    #[cfg(feature = "gamesupport-sf3")]
+    if is_sf3(game) {
+        return sf3_setting_mismatches(local, remote, sango_sf3::pvp::long_slices());
+    }
+    let _ = (game, local, remote);
+    Vec::new()
+}
+
+/// [`setting_mismatches`], with this side's own sim 15 setting, which its
+/// sim version doesn't tell while the direct input is off.
+#[cfg(feature = "gamesupport-sf3")]
+fn sf3_setting_mismatches(local: u32, remote: u32, local_sim15: bool) -> Vec<(SharedSetting, bool)> {
+    use sango_sf3::pvp::settings_of;
+    let mut off = Vec::new();
+    // Another engine half is another build.
+    if local >> 16 != remote >> 16 {
+        return off;
+    }
+    let (Some(mine), Some(theirs)) = (settings_of(local as u16), settings_of(remote as u16)) else {
+        return off;
+    };
+    if mine.0 != theirs.0 {
+        off.push((SharedSetting::DirectInput, !mine.0));
+    }
+    let my_sim15 = mine.1.unwrap_or(local_sim15);
+    if theirs.1.is_some_and(|theirs| theirs != my_sim15) {
+        off.push((SharedSetting::Sim15, !my_sim15));
+    }
+    off
+}
+
 /// Whether `game` is Star Force 3 in any version: the English family
 /// (`sf3`) or the Japanese one (`rnr3`).
 pub fn is_sf3(game: GameRef) -> bool {
@@ -640,6 +683,26 @@ mod tests {
         for family in ["sf3", "rnr3"] {
             assert!(games_in_family(family).next().is_some(), "{family}");
         }
+    }
+
+    #[cfg(feature = "gamesupport-sf3")]
+    #[test]
+    fn a_sim_mismatch_names_the_setting_that_is_off() {
+        use SharedSetting::{DirectInput, Sim15};
+        let sim = |n: u32| (6 << 16) | n;
+        let check = |local, remote, sim15| sf3_setting_mismatches(sim(local), sim(remote), sim15);
+        assert_eq!(check(14, 15, false), [(Sim15, true)]);
+        assert_eq!(check(15, 14, true), [(Sim15, false)]);
+        assert_eq!(check(8, 14, false), [(DirectInput, true)]);
+        assert_eq!(check(14, 8, false), [(DirectInput, false)]);
+        // Both off here; the other way round, only what the peer's sim tells.
+        assert_eq!(check(8, 15, false), [(DirectInput, true), (Sim15, true)]);
+        assert_eq!(check(8, 15, true), [(DirectInput, true)]);
+        assert_eq!(check(15, 8, true), [(DirectInput, false)]);
+        // An older or newer build, by the game's half or the engine's.
+        assert_eq!(check(14, 12, false), []);
+        assert_eq!(check(14, 16, false), []);
+        assert_eq!(sf3_setting_mismatches(sim(14), (5 << 16) | 15, false), []);
     }
 
     #[test]

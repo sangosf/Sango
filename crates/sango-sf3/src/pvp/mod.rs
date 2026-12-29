@@ -50,4 +50,4 @@ mod tests;
 pub use engine::{
     Pvp, JP_BA, JP_RJ, MIN_RECOMMENDED_FRAME_DELAY, PEER_INPUT_DELAY, US_BA, US_RJ, US_RJ_DATASHARING, US_RJ_DIRECT,
 };
-pub use settings::{direct_input, long_slices, set_direct_input, set_link_guard, set_long_slices};
+pub use settings::{direct_input, long_slices, settings_of, set_direct_input, set_link_guard, set_long_slices};
