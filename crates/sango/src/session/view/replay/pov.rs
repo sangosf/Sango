@@ -56,9 +56,11 @@ pub(super) fn pov_overlay<'a>(
     // and the padding. The text at least the input display's A B X Y
     // keys' size.
     let (small, large) = (TEXT_BODY, if big { TEXT_BODY + 3.0 } else { TEXT_BODY });
-    // A little over the font's average glyph, so no line spills out,
-    // and the arrow before it with its gap.
-    let line_w = |s: &str, size: f32| s.chars().count() as f32 * size * 0.62 + size * (1.0 + ARROW_GAP);
+    // The line as drawn (names and labels can be Japanese), and the
+    // arrow before it with its gap.
+    let line_w = |s: &str, size: f32| {
+        widgets::text_width(s, size, crate::ui::style::DEFAULT_FONT) + size * (1.0 + ARROW_GAP)
+    };
     let (cw1, ch1) = (
         line_w(&first, small).max(line_w(&second, large)) + 28.0,
         small * 1.3 + large * 1.3 + 4.0 + 16.0,

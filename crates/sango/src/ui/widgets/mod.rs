@@ -21,6 +21,9 @@ pub mod constellations;
 mod match_graph;
 pub use match_graph::*;
 
+mod measure;
+pub use measure::text_width;
+
 mod styles;
 pub use styles::*;
 

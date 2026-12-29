@@ -771,21 +771,7 @@ impl<'a> Lobby<'a> {
 /// narrower than 準備完了, and the Ready label wrapped inside its own
 /// button. Chinese lands the same way (取消准备 against 开始中…).
 fn label_width(content: &str, size: f32) -> f32 {
-    use iced::advanced::text::Paragraph as _;
-
-    iced_graphics::text::Paragraph::with_text(iced::advanced::Text {
-        content,
-        bounds: iced::Size::INFINITE,
-        size: size.into(),
-        line_height: iced::advanced::text::LineHeight::default(),
-        font: style::DEFAULT_FONT,
-        align_x: iced::advanced::text::Alignment::Default,
-        align_y: iced::alignment::Vertical::Top,
-        shaping: iced::advanced::text::Shaping::default(),
-        wrapping: iced::advanced::text::Wrapping::None,
-    })
-    .min_bounds()
-    .width
+    widgets::text_width(content, size, style::DEFAULT_FONT)
 }
 
 /// Where the lobby is in its lifecycle — derived once per frame by

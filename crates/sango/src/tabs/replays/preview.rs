@@ -245,9 +245,9 @@ const LINE_HEIGHT: f32 = 1.25;
 /// text size and its lines, or `None` for a box too small for any.
 fn fit_label(label: &str, room: Size) -> Option<(f32, Vec<String>)> {
     // Room inside the outline, and the width a line takes per point of
-    // text size (an average character's).
+    // text size.
     let (w, h) = (room.width - 6.0, room.height - 4.0);
-    let fits = |s: &str| w / (s.chars().count().max(1) as f32 * 0.6);
+    let fits = |s: &str| w * LABEL_MAX / widgets::text_width(s, LABEL_MAX, canvas::Text::default().font).max(1.0);
     let one = LABEL_MAX.min(fits(label)).min(h / LINE_HEIGHT);
     let parts: Vec<&str> = label.splitn(2, " - ").collect();
     let two = (parts.len() == 2).then(|| LABEL_MAX.min(fits(parts[0])).min(fits(parts[1])).min(h / (2.0 * LINE_HEIGHT)));

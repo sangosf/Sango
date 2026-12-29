@@ -382,7 +382,9 @@ impl PovCard {
     /// Its size at 1×, as the viewer measures its card.
     pub fn size(&self) -> (f32, f32) {
         let [small, large] = self.sizes();
-        let line_w = |s: &str, size: f32| s.chars().count() as f32 * size * 0.62 + size * (1.0 + POV_ARROW_GAP);
+        let line_w = |s: &str, size: f32| {
+            crate::ui::widgets::text_width(s, size, crate::ui::style::DEFAULT_FONT) + size * (1.0 + POV_ARROW_GAP)
+        };
         (
             line_w(&self.lines[0].1, small).max(line_w(&self.lines[1].1, large)) + 28.0,
             small * 1.3 + large * 1.3 + 4.0 + 16.0,

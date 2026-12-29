@@ -174,6 +174,29 @@ pub struct CookedHpRound {
     pub weight: f32,
 }
 
+/// The hover readout's text size, where its text (or picture) starts
+/// inside the box, and the room it keeps after the longest line.
+const READOUT_TEXT: f32 = 11.0;
+const READOUT_TEXT_X: f32 = 13.0;
+const READOUT_PAD_RIGHT: f32 = 6.0;
+
+/// How wide a readout line's text is drawn, in the canvas's own font.
+fn readout_text_width(s: &str) -> f32 {
+    super::text_width(s, READOUT_TEXT, iced::widget::canvas::Text::default().font)
+}
+
+/// The readout box's left side: right of the cursor, left of it where
+/// that would leave the graph (`w` wide), and inside the graph's edges
+/// when neither side has room.
+fn readout_x(cursor: f32, box_w: f32, w: f32) -> f32 {
+    let x = if cursor + 10.0 + box_w > w {
+        cursor - 10.0 - box_w
+    } else {
+        cursor + 10.0
+    };
+    x.clamp(0.0, (w - box_w).max(0.0))
+}
+
 /// `max_hp` is the match-wide scale the traces were normalized against;
 /// hovering the chart shows a crosshair with both navis' HP numbers read
 /// back through it, plus the name of any chip-use tick near the cursor.
@@ -647,9 +670,7 @@ pub fn hp_match_graph<'a, M: 'a>(
 
                         // Chip lines carry an icon (14 px, or a Star Force
                         // card's 20x15), so give every row a little more pitch
-                        // when one is present. Per-char width is an estimate
-                        // tuned for digits and short latin chip names; long
-                        // names just run a bit snug rather than being measured.
+                        // when one is present.
                         let icon_h = lines
                             .iter()
                             .filter_map(|(_, _, icon)| icon.as_ref().map(|(_, s)| s.height))
@@ -658,18 +679,12 @@ pub fn hp_match_graph<'a, M: 'a>(
                         let box_w = lines
                             .iter()
                             .map(|(s, _, icon)| {
-                                16.0 + icon.as_ref().map_or(0.0, |(_, size)| size.width + 3.0)
-                                    + s.chars().count() as f32 * 7.0
+                                let icon_w = icon.as_ref().map_or(0.0, |(_, size)| size.width + 3.0);
+                                READOUT_TEXT_X + icon_w + readout_text_width(s) + READOUT_PAD_RIGHT
                             })
                             .fold(1.0f32, f32::max);
                         let box_h = lines.len() as f32 * pitch + 2.0;
-                        // Flip to the cursor's left near the right edge so
-                        // the readout stays on-canvas.
-                        let bx = if pos.x + 10.0 + box_w > w {
-                            pos.x - 10.0 - box_w
-                        } else {
-                            pos.x + 10.0
-                        };
+                        let bx = readout_x(pos.x, box_w, w);
                         let by = (pos.y - box_h / 2.0).clamp(0.0, (h - box_h).max(0.0));
                         frame.fill(
                             &Path::rounded_rectangle(Point::new(bx, by), iced::Size::new(box_w, box_h), 4.0.into()),
@@ -681,7 +696,7 @@ pub fn hp_match_graph<'a, M: 'a>(
                         for (i, (content, color, icon)) in lines.into_iter().enumerate() {
                             let line_y = by + 1.0 + pitch / 2.0 + i as f32 * pitch;
                             frame.fill(&Path::circle(Point::new(bx + 7.0, line_y), 2.5), color);
-                            let mut text_x = bx + 13.0;
+                            let mut text_x = bx + READOUT_TEXT_X;
                             if let Some((handle, size)) = icon {
                                 // Corners on whole screen pixels, so the
                                 // renderer's snap has no half pixel to round
@@ -704,7 +719,7 @@ pub fn hp_match_graph<'a, M: 'a>(
                                 content,
                                 position: Point::new(text_x, line_y),
                                 color: text_color,
-                                size: 11.0.into(),
+                                size: READOUT_TEXT.into(),
                                 align_y: iced::alignment::Vertical::Center.into(),
                                 ..Default::default()
                             });
@@ -726,6 +741,40 @@ pub fn hp_match_graph<'a, M: 'a>(
     .width(Length::Fill)
     .height(Length::Fixed(height))
     .into()
+}
+
+#[cfg(test)]
+mod readout_tests {
+    use super::*;
+
+    #[test]
+    fn a_japanese_name_is_measured_not_counted() {
+        {
+            let mut fonts = iced::advanced::graphics::text::font_system().write().unwrap();
+            for bytes in [crate::FONT_NOTO_SANS, crate::FONT_NOTO_SANS_JP] {
+                fonts.load_font(std::borrow::Cow::Borrowed(bytes));
+            }
+        }
+        // The old estimate (7 px a character) was too narrow for these.
+        for name in ["エドギリブレード3", "ホーリーパネル"] {
+            let width = readout_text_width(name);
+            assert!(width > name.chars().count() as f32 * 7.0, "{name}: {width}");
+        }
+        assert!(readout_text_width("3267") > 0.0);
+    }
+
+    #[test]
+    fn the_readout_stays_inside_the_graph() {
+        for w in [120.0f32, 430.0, 900.0] {
+            for box_w in [40.0f32, 118.0, 160.0] {
+                for cursor in 0..=w as i32 {
+                    let x = readout_x(cursor as f32, box_w, w);
+                    assert!(x >= 0.0, "{cursor} {box_w} {w}");
+                    assert!(x + box_w <= w.max(box_w), "{cursor} {box_w} {w}");
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

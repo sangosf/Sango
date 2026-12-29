@@ -1012,20 +1012,7 @@ fn middle_width(banner: (u32, u32)) -> f32 {
 
 /// How wide `s` is drawn at `size`, shaped as the text widget shapes it.
 fn text_width(s: &str, size: f32) -> f32 {
-    use iced::advanced::text::Paragraph as _;
-    iced_graphics::text::Paragraph::with_text(iced::advanced::Text {
-        content: s,
-        bounds: iced::Size::INFINITE,
-        size: size.into(),
-        line_height: iced::advanced::text::LineHeight::default(),
-        font: style::DEFAULT_FONT,
-        align_x: iced::advanced::text::Alignment::Default,
-        align_y: iced::alignment::Vertical::Top,
-        shaping: iced::advanced::text::Shaping::default(),
-        wrapping: iced::advanced::text::Wrapping::None,
-    })
-    .min_bounds()
-    .width
+    widgets::text_width(s, size, style::DEFAULT_FONT)
 }
 
 /// A player's name as it fits in `room` (cut with "…" when it doesn't)
