@@ -231,7 +231,8 @@ impl App {
         .height(Length::Fixed(560.0))
         .style(widgets::panel);
         Some(widgets::modal_layer(
-            anim::pop(panel, progress, 12.0),
+            // The save editor's reload entrance (rises 20 px, no zoom).
+            anim::slide_in(panel, progress, iced::Vector::new(0.0, 20.0)),
             0.45 * progress,
             Message::NoOp,
             note.shown.shown().then_some(msg(NoteMessage::Close)),
