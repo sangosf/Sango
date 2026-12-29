@@ -134,6 +134,8 @@ needless_lifetimes = "allow"
 # iced_graphics 0.14.0 with upstream's layer-merge fix (see the note in
 # vendor/iced_graphics/src/layer.rs): without it a dropdown opened over
 # a scrolling tab body is clipped to that body.
+# It also keeps the words already shaped (cosmic-text's shape-run-cache),
+# so long lists of Japanese names open without holding up the window.
 # iced_wgpu 0.14.0 with a present hook (`present_hook`) for the latency
 # diagnostics: when each window frame is acquired, submitted, presented.
 [patch.crates-io]

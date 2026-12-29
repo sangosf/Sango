@@ -129,6 +129,7 @@ pub fn font_system() -> &'static RwLock<FontSystem> {
             ]),
             loaded_fonts: HashSet::new(),
             version: Version::default(),
+            uses: 0,
         })
     })
 }
@@ -138,11 +139,28 @@ pub struct FontSystem {
     raw: cosmic_text::FontSystem,
     loaded_fonts: HashSet<usize>,
     version: Version,
+    /// Calls of [`FontSystem::raw`] since the shaped words were last
+    /// trimmed.
+    uses: u32,
 }
+
+/// Sango: cosmic-text keeps every word it shapes (its `shape-run-cache`
+/// feature). A Japanese word goes through several fonts before one has its
+/// characters, 0.1 to 0.4 ms each time, which held up the window when a
+/// long list opened. cosmic-text never drops a word by itself, so each
+/// time the font system has been used this often, the words not used in
+/// the last [`KEPT_TRIMS`] such rounds go.
+const USES_PER_TRIM: u32 = 16_384;
+const KEPT_TRIMS: u64 = 4;
 
 impl FontSystem {
     /// Returns the raw [`cosmic_text::FontSystem`].
     pub fn raw(&mut self) -> &mut cosmic_text::FontSystem {
+        self.uses += 1;
+        if self.uses >= USES_PER_TRIM {
+            self.uses = 0;
+            self.raw.shape_run_cache.trim(KEPT_TRIMS);
+        }
         &mut self.raw
     }
 
@@ -159,6 +177,8 @@ impl FontSystem {
         let _ = self.raw.db_mut().load_font_source(
             cosmic_text::fontdb::Source::Binary(Arc::new(bytes.into_owned())),
         );
+        // The words shaped so far may have a better font now.
+        self.raw.shape_run_cache = cosmic_text::ShapeRunCache::default();
 
         self.version = Version(self.version.0 + 1);
     }

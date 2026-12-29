@@ -64,6 +64,7 @@ features = ["derive"]
 
 [dependencies.cosmic-text]
 version = "0.15"
+features = ["shape-run-cache"]
 
 [dependencies.half]
 version = "2.2"
