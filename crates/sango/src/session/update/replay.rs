@@ -244,9 +244,10 @@ pub struct Scrub {
     /// supersedes it.
     pub hover: Option<scrubber::HoverInfo>,
     /// Image handle for the snapshot behind the hover thumbnail,
-    /// keyed by the snapshot's absolute tick so cursor moves within
-    /// the same keyframe reuse the handle instead of rebuilding it.
-    pub thumb: Option<(u32, iced::widget::image::Handle)>,
+    /// keyed by the snapshot's absolute tick and whether it shows the
+    /// opponent's perspective, so cursor moves within the same keyframe
+    /// reuse the handle instead of rebuilding it.
+    pub thumb: Option<((u32, bool), iced::widget::image::Handle)>,
     /// Whether the transport bar's clip strip is expanded (the
     /// scissors toggle). The strip owns the mark/export controls so
     /// the resting bar stays a transport.
@@ -314,19 +315,21 @@ impl Scrub {
     /// Refresh the floating hover thumbnail for the current
     /// [`hover`](Self::hover) position. Caches by the nearest
     /// snapshot's absolute tick, so cursor moves within one keyframe
-    /// reuse the decoded handle.
+    /// reuse the decoded handle. Shows the perspective the main screen
+    /// does.
     fn refresh_thumb(&mut self, replay: &ReplaySession) {
         let Some(h) = self.hover else { return };
         if let Some(snap) = replay.nearest_snapshot(h.tick) {
-            let snap_tick = snap.frame_index();
-            if self.thumb.as_ref().map(|(t, _)| *t) != Some(snap_tick) {
-                let fb = snap.local_framebuffer();
+            let swapped = replay.swap_perspective();
+            let key = (snap.frame_index(), swapped);
+            if self.thumb.as_ref().map(|(k, _)| *k) != Some(key) {
+                let fb = snap.framebuffer(swapped);
                 // Length-checked rather than just non-empty: a capture
                 // that doesn't match the session's declared shape would
                 // otherwise upload as a sheared texture.
                 let (w, h) = replay.frame_size();
                 if fb.len() == (w * h * 4) as usize {
-                    self.thumb = Some((snap_tick, iced::widget::image::Handle::from_rgba(w, h, fb)));
+                    self.thumb = Some((key, iced::widget::image::Handle::from_rgba(w, h, fb)));
                 }
             }
         }
@@ -627,8 +630,13 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
             return Some(Effect::PersistOpponentView(view));
         }
         Message::ToggleSwapPerspective => {
-            if let Some(s) = state.active_as::<ReplaySession>() {
+            // Field-level borrow (not `active_as`): `scrub` is
+            // mutated while the session ref is live.
+            if let Some(s) = state.active.as_deref().and_then(|s| s.downcast_ref::<ReplaySession>()) {
                 s.toggle_swap_perspective();
+                // The cursor may be resting on the scrub bar (Tab swaps
+                // too): the thumbnail there follows at once.
+                state.scrub.refresh_thumb(s);
             }
         }
         Message::BarMenuToggled(open) => {

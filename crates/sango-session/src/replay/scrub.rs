@@ -113,10 +113,13 @@ impl NearestSnapshot {
         self.frames.tick
     }
 
-    /// The local perspective's pixels, same RGBA8 as
+    /// The pixels of the perspective the main screen shows: the
+    /// recording's own player's, or the opponent's while `swapped`
+    /// ([`ReplaySession::swap_perspective`]). Same RGBA8 as
     /// [`Session::frame`](crate::Session::frame). May be empty if the
     /// capture had no rendered frame.
-    pub fn local_framebuffer(&self) -> Vec<u8> {
-        self.frames.frames[self.local_player].clone()
+    pub fn framebuffer(&self, swapped: bool) -> Vec<u8> {
+        let seat = if swapped { 1 - self.local_player } else { self.local_player };
+        self.frames.frames[seat].clone()
     }
 }
