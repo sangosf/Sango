@@ -1829,7 +1829,19 @@ pub(crate) fn title_mark<'a>(cart: Option<&rom::Assets>, star: MainMenuStar, lit
         return container(icon).padding(2).into();
     };
     let (w, h, handle) = HANDLES.get(cart.load_id(), star, || {
-        let crop = opaque_crop(picture);
+        let mut crop = opaque_crop(picture);
+        // Black Ace's emblem (37x37) is smaller than Red Joker's (39x40):
+        // both take Red Joker's box, centered, so the stars after it
+        // stay put whichever version it is (owner, 2026-12-29).
+        if star == MainMenuStar::Emblem {
+            let (bw, bh) = EMBLEM_BOX;
+            let (cw, ch) = crop.dimensions();
+            if cw <= bw && ch <= bh {
+                let mut boxed = rom::Picture::new(bw, bh);
+                ::image::imageops::overlay(&mut boxed, &crop, ((bw - cw) / 2) as i64, ((bh - ch) / 2) as i64);
+                crop = boxed;
+            }
+        }
         (crop.width(), crop.height(), image::Handle::from_rgba(crop.width(), crop.height(), crop.into_raw()))
     });
     let scale = 1.0 / widgets::pixel_scale();
@@ -1841,6 +1853,10 @@ pub(crate) fn title_mark<'a>(cart: Option<&rom::Assets>, star: MainMenuStar, lit
             .opacity(if lit { 1.0 } else { MARK_DIMMED }),
     )
 }
+
+/// The emblem's box: Red Joker's emblem cut to its pixels, the larger
+/// of the two in every cart.
+const EMBLEM_BOX: (u32, u32) = (39, 40);
 
 /// A picture cut to the box of its non-transparent pixels.
 fn opaque_crop(picture: &rom::Picture) -> rom::Picture {
