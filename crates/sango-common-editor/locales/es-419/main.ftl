@@ -35,6 +35,7 @@ save-view-widen = Expandir vista de construcción
 save-view-narrow = Reducir vista de construcción
 folder-edit-search-cards = Buscar cartas…
 folder-edit-limits-or = o
+folder-edit-lone-tag = Solo hay una carta TAG: elige una segunda o quita el TAG. El juego solo sale de la edición de carpeta sin cartas TAG o con dos.
 folder-edit-copies-tip = Consejo: Haz clic derecho en una carta estándar para completar hasta cinco copias en el Folder, según el espacio disponible.
 build-card-unknown = Carta #{ $id }
 build-violation-folder-not-full-cards =

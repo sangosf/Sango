@@ -35,6 +35,7 @@ save-view-widen = Aufbauansicht erweitern
 save-view-narrow = Aufbauansicht verkürzen
 folder-edit-search-cards = Karten suchen…
 folder-edit-limits-or = oder
+folder-edit-lone-tag = Nur eine TAG-Karte: Wähle eine zweite oder entferne TAG. Das Spiel verlässt die Ordnerbearbeitung nur mit keiner oder zwei TAG-Karten.
 folder-edit-copies-tip = Tipp: Mit einem Rechtsklick füllst du eine Standardkarte im Ordner auf bis zu fünf Exemplare auf.
 build-card-unknown = Karte #{ $id }
 build-violation-folder-not-full-cards =

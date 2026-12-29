@@ -19,6 +19,7 @@ folder-edit-mega = Mega { $used } / { $limit }
 folder-edit-giga = Giga { $used } / { $limit }
 folder-edit-custom = { $name } { $used } / { $limit }
 folder-edit-limits-or = or
+folder-edit-lone-tag = Only one TAG card: pick a second one or take the TAG off. The game only leaves Folder edit with no TAG cards or two.
 folder-edit-copies-tip = Pro tip: Right-clicking a Standard card fills up to five copies of it in the folder.
 build-card-unknown = Card #{ $id }
 build-violation = { $subject }: { $reason }

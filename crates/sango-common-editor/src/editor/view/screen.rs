@@ -231,12 +231,21 @@ pub fn view<'a>(
     // ~2px high against the tail buttons.
     const TAB_STRIP_HEIGHT: f32 = style::TEXT_BODY * 1.3 + 12.0;
     let mut tabs_only = row![].spacing(2).align_y(Alignment::Center);
+    // A lone TAG card belongs to the folder tab being edited (the Brother
+    // Folders tab keeps its own folder pick) and turns it red with why
+    // Save is off.
+    let lone_tag_tab = state
+        .lone_tag()
+        .then(|| if state.active_tab == Some(Tab::BrotherFolders) { Tab::BrotherFolders } else { Tab::Folder });
     for tab in &available {
         let label = tab_label(lang, *tab);
-        let legality_errors = build_report
+        let mut legality_errors = build_report
             .error_tabs
             .contains(tab)
             .then(|| loaded.save_editor.tab_errors(lang, *tab, loaded));
+        if lone_tag_tab == Some(*tab) {
+            legality_errors.get_or_insert_with(Vec::new).push(t!(lang, "folder-edit-lone-tag"));
+        }
         tabs_only = tabs_only.push(widgets::tab_button(
             tab_icon(*tab),
             label,

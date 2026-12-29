@@ -32,6 +32,7 @@ save-view-widen = 構築の表示を広げる
 save-view-narrow = 構築の表示を狭くする
 folder-edit-search-cards = バトルカードを検索…
 folder-edit-limits-or = または
+folder-edit-lone-tag = TAGカードが1枚だけです。2枚目を選ぶか、TAGを外してください。ゲームではTAGカードが0枚か2枚でないとフォルダ編集を終了できません。
 folder-edit-copies-tip = ヒント：スタンダードクラスのカードを右クリックすると、同じカードが5枚になるまでフォルダに入ります。
 build-card-unknown = カード #{ $id }
 build-violation-folder-not-full-cards =

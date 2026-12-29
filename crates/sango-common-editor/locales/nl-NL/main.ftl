@@ -35,6 +35,7 @@ save-view-widen = Breed build-uitzicht
 save-view-narrow = Verkromp het build-uitzicht
 folder-edit-search-cards = Kaarten zoeken…
 folder-edit-limits-or = of
+folder-edit-lone-tag = Maar één TAG-kaart: kies een tweede of haal TAG eraf. Het spel verlaat het map bewerken alleen met geen of twee TAG-kaarten.
 folder-edit-copies-tip = Tip: Klik met de rechtermuisknop op een standaardkaart om de map aan te vullen tot maximaal vijf exemplaren.
 build-card-unknown = Kaart #{ $id }
 build-violation-folder-not-full-cards =

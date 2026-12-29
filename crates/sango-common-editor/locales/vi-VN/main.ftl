@@ -32,6 +32,7 @@ save-view-widen = Mở rộng giao diện xây dựng
 save-view-narrow = Thu gọn giao diện xây dựng
 folder-edit-search-cards = Tìm thẻ…
 folder-edit-limits-or = hoặc
+folder-edit-lone-tag = Chỉ có một thẻ TAG: chọn thêm thẻ thứ hai hoặc bỏ TAG. Trò chơi chỉ cho rời chỉnh sửa thư mục khi không có thẻ TAG nào hoặc có hai.
 folder-edit-copies-tip = Mẹo: Nhấp chuột phải vào thẻ Thường để thêm cho đủ tối đa năm bản sao trong Folder nếu còn chỗ.
 build-card-unknown = Thẻ #{ $id }
 build-violation-folder-not-full-cards =

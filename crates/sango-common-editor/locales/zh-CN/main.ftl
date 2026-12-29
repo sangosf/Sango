@@ -32,6 +32,7 @@ save-view-widen = 扩展构建视图
 save-view-narrow = 收窄构建视图
 folder-edit-search-cards = 搜索卡片…
 folder-edit-limits-or = 或
+folder-edit-lone-tag = 只有一张 TAG 卡：请再选一张或取消 TAG。游戏只在没有 TAG 卡或有两张时才能退出文件夹编辑。
 folder-edit-copies-tip = 提示：右键单击标准卡，在卡组有空位时可将同一张卡补至五张。
 build-card-unknown = 卡 #{ $id }
 build-violation-folder-not-full-cards =

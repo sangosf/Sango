@@ -36,6 +36,7 @@ save-view-widen = Расширить вид построения
 save-view-narrow = Сократить вид построения
 folder-edit-search-cards = Поиск карт…
 folder-edit-limits-or = Или
+folder-edit-lone-tag = Только одна карта TAG: выберите вторую или снимите TAG. Игра выпускает из редактирования папки только без карт TAG или с двумя.
 folder-edit-copies-tip = Совет: щёлкните правой кнопкой по стандартной карте, чтобы добавить в папку до пяти её экземпляров с учётом свободного места.
 build-card-unknown = Карта #{ $id }
 build-violation-folder-not-full-cards =

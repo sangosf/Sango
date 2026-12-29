@@ -35,6 +35,7 @@ save-view-widen = Expandir visualização de construção
 save-view-narrow = Retrar visualização de construção
 folder-edit-search-cards = Buscar cartas…
 folder-edit-limits-or = ou
+folder-edit-lone-tag = Só uma carta TAG: escolha uma segunda ou tire o TAG. O jogo só sai da edição de pasta sem cartas TAG ou com duas.
 folder-edit-copies-tip = Dica: clique com o botão direito em uma carta padrão para completar até cinco cópias dela no Folder, conforme o espaço disponível.
 build-card-unknown = Carta #{ $id }
 build-violation-folder-not-full-cards =
