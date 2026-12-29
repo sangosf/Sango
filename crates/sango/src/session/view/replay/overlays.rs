@@ -271,7 +271,7 @@ pub(super) fn replay_info_overlay<'a>(
         .chain(recorded_at)
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
-        .join(" - ");
+        .join(" · ");
 
     let copy = column![
         text(filename)
