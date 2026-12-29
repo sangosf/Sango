@@ -58,6 +58,60 @@ fn firmware_color_picker<'a>(lang: &LanguageIdentifier, selected: Option<u8>) ->
         .into()
 }
 
+/// The data folder's path and its two buttons. A long path wraps rather
+/// than squeeze the buttons.
+fn data_folder_row<'a>(lang: &LanguageIdentifier, config: &config::Config) -> Element<'a, Message> {
+    widgets::option_row_fill(
+        t!(lang, "settings-data-folder"),
+        row![
+            // The path is supporting detail next to its Change action, so
+            // it rides muted at caption size instead of competing with
+            // the row label.
+            text(config.data_path.to_string_lossy().into_owned())
+                .size(TEXT_CAPTION)
+                .style(widgets::muted_text_style)
+                .width(Fill)
+                .align_x(Alignment::End),
+            button(text(t!(lang, "settings-data-folder-open")))
+                .on_press(Message::OpenDataFolder)
+                .padding(STANDARD_PADDING)
+                .style(widgets::neutral),
+            button(text(t!(lang, "settings-data-folder-change")))
+                .on_press(Message::OpenDataFolderPicker)
+                .padding(STANDARD_PADDING)
+                .style(widgets::neutral),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+        f32::INFINITY,
+    )
+}
+
+/// The mod list's path box and its Reload button. The box gives up the
+/// width when there is too little.
+fn mod_list_row<'a>(lang: &LanguageIdentifier, config: &config::Config) -> Element<'a, Message> {
+    widgets::option_row_fill(
+        t!(lang, "settings-mod-list"),
+        row![
+            text_input(
+                &config.mods_path().join("index.json").to_string_lossy(),
+                &config.mod_list
+            )
+            .on_input(Message::ModListChanged)
+            .padding(STANDARD_PADDING)
+            .width(Fill)
+            .style(widgets::chunky_text_input),
+            button(text(t!(lang, "settings-mod-list-reload")))
+                .on_press(Message::ReloadModList)
+                .padding(STANDARD_PADDING)
+                .style(widgets::neutral),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+        470.0,
+    )
+}
+
 pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Element<'a, Message> {
     let page = column![
         settings_group(
@@ -126,49 +180,11 @@ pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a con
         ),
         settings_group(
             t!(lang, "settings-group-storage"),
-            vec![option_row::<Message>(
-                t!(lang, "settings-data-folder"),
-                row![
-                    // The path is supporting detail next to its
-                    // Change action, so it rides muted at caption
-                    // size instead of competing with the row label.
-                    text(config.data_path.to_string_lossy().into_owned())
-                        .size(TEXT_CAPTION)
-                        .style(widgets::muted_text_style),
-                    button(text(t!(lang, "settings-data-folder-open")))
-                        .on_press(Message::OpenDataFolder)
-                        .padding(STANDARD_PADDING)
-                        .style(widgets::neutral),
-                    button(text(t!(lang, "settings-data-folder-change")))
-                        .on_press(Message::OpenDataFolderPicker)
-                        .padding(STANDARD_PADDING)
-                        .style(widgets::neutral),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            )],
+            vec![data_folder_row(lang, config)],
         ),
         settings_group(
             t!(lang, "settings-group-mods"),
-            vec![option_row::<Message>(
-                t!(lang, "settings-mod-list"),
-                row![
-                    text_input(
-                        &config.mods_path().join("index.json").to_string_lossy(),
-                        &config.mod_list
-                    )
-                    .on_input(Message::ModListChanged)
-                    .padding(STANDARD_PADDING)
-                    .width(Length::Fixed(380.0))
-                    .style(widgets::chunky_text_input),
-                    button(text(t!(lang, "settings-mod-list-reload")))
-                        .on_press(Message::ReloadModList)
-                        .padding(STANDARD_PADDING)
-                        .style(widgets::neutral),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            )],
+            vec![mod_list_row(lang, config)],
         ),
         settings_group(
             t!(lang, "settings-group-other"),
@@ -200,4 +216,63 @@ pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a con
     page.spacing(24)
     .padding(style::PANE_PADDING)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::advanced::{layout, widget::Tree};
+    use iced::{Pixels, Size};
+
+    /// The path and the buttons of a row, as (left, width).
+    fn parts(mut row: Element<'_, Message>, renderer: &iced::Renderer, width: f32) -> Vec<(f32, f32)> {
+        let mut tree = Tree::new(row.as_widget());
+        let limits = layout::Limits::new(Size::ZERO, Size::new(width, 1080.0));
+        let node = row.as_widget_mut().layout(&mut tree, renderer, &limits);
+        let mut left = 0.0;
+        let mut at = &node;
+        // The row, its control's two containers, the control.
+        for child in [1, 0, 0] {
+            at = &at.children()[child];
+            left += at.bounds().x;
+        }
+        at.children().iter().map(|part| (left + part.bounds().x, part.bounds().width)).collect()
+    }
+
+    /// Opened over a game, Settings had so little width that the path box
+    /// left the Reload button a sliver.
+    #[test]
+    fn a_path_gives_way_to_its_buttons() {
+        {
+            let mut fonts = iced_graphics::text::font_system().write().unwrap();
+            for bytes in [
+                crate::FONT_NOTO_SANS,
+                crate::FONT_NOTO_SANS_JP,
+                crate::FONT_NOTO_SANS_SC,
+                crate::FONT_NOTO_SANS_TC,
+            ] {
+                fonts.load_font(std::borrow::Cow::Borrowed(bytes));
+            }
+        }
+        let renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(style::DEFAULT_FONT, Pixels(16.0)));
+        let mut config = config::Config::default();
+        config.library.data_path = r"C:\Users\Somebody\AppData\Roaming\Sango".into();
+        for lang in SUPPORTED_LANGS {
+            for (name, row) in [
+                ("data folder", data_folder_row as fn(&LanguageIdentifier, &config::Config) -> Element<'static, Message>),
+                ("mod list", mod_list_row),
+            ] {
+                let roomy = parts(row(lang, &config), &renderer, 1600.0);
+                for width in [560.0, 640.0, 760.0, 1000.0] {
+                    let narrow = parts(row(lang, &config), &renderer, width);
+                    for (button, full) in narrow.iter().zip(&roomy).skip(1) {
+                        assert_eq!(button.1, full.1, "{lang}, {name} at {width}: a button is squeezed");
+                    }
+                    let last = narrow.last().unwrap();
+                    assert!((last.0 + last.1 - (width - 10.0)).abs() < 0.5, "{lang}, {name} at {width}: {narrow:?}");
+                    assert!(narrow[0].1 >= 60.0, "{lang}, {name} at {width}: no room for the path");
+                }
+            }
+        }
+    }
 }

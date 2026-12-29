@@ -69,6 +69,25 @@ pub fn option_row<'a, M: 'a>(label: String, ctrl: impl Into<Element<'a, M>>) -> 
     .into()
 }
 
+/// [`option_row`] for a control that takes whatever width the label
+/// leaves, so its own `Fill` part (a path) gives way in a narrow window
+/// and the buttons beside it keep their full size. It never grows past
+/// `max_width`.
+pub fn option_row_fill<'a, M: 'a>(label: String, ctrl: impl Into<Element<'a, M>>, max_width: f32) -> Element<'a, M> {
+    row![
+        text(label).size(TEXT_BODY),
+        container(container(ctrl).width(Length::Fill).max_width(max_width))
+            .width(Length::Fill)
+            .align_x(Alignment::End),
+    ]
+    .spacing(12)
+    .padding([0, 10])
+    .align_y(Alignment::Center)
+    .width(Length::Fill)
+    .height(Length::Fixed(OPTION_ROW_HEIGHT))
+    .into()
+}
+
 /// [`option_row`] with a small muted note under the label: a row a
 /// little taller than the rest, for a setting that needs a word of
 /// warning. Not `enabled`, the label is grayed out too (the control
