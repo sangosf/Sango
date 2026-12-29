@@ -778,12 +778,12 @@ spectate-list-patches =
     Патчи:
     { $patches }
 spectate-list-running =
-    { $time } · { $viewers ->
+    { $time } - { $viewers ->
         [one] { $viewers } зритель
         [few] { $viewers } зрителя
        *[other] { $viewers } зрителей
     }
-spectate-list-ended = { $time } · { $ago }
+spectate-list-ended = { $time } - { $ago }
 spectate-list-ago-now = только что
 spectate-list-ago-minutes =
     { $n ->
@@ -988,7 +988,7 @@ make-patch-reveal-version = Показывать версию игры
 make-patch-reveal-version-hint = В лобби показывать, какую версию (Red Joker или Black Ace) выбрал каждый игрок, а не только игру.
 make-patch-save = Упаковать и добавить в мои моды
 make-patch-working = Сравнение ROM и сборка пакета…
-make-patch-done = { $name } { $version } добавлен в ваши моды. Изменённых байтов: { $edits } · Заменённых файлов: { $files } · Добавленных файлов: { $added }
+make-patch-done = { $name } { $version } добавлен в ваши моды. Изменённых байтов: { $edits } - Заменённых файлов: { $files } - Добавленных файлов: { $added }
 make-patch-done-replaced = Он заменил сохранённый ранее.
 make-patch-done-loose = Он в папке модов (ваш список модов настроен в другом месте, поэтому в него не добавлен).
 make-patch-not-carried = Не перенесено: { $what }

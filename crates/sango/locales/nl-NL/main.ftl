@@ -775,11 +775,11 @@ spectate-list-patches =
     Patches:
     { $patches }
 spectate-list-running =
-    { $time } · { $viewers ->
+    { $time } - { $viewers ->
         [1] 1 toeschouwer
        *[other] { $viewers } toeschouwers
     }
-spectate-list-ended = { $time } · { $ago }
+spectate-list-ended = { $time } - { $ago }
 spectate-list-ago-now = juist nu
 spectate-list-ago-minutes =
     { $n ->
@@ -981,7 +981,7 @@ make-patch-reveal-version = Spelversie tonen
 make-patch-reveal-version-hint = Toon in de lobby welke versie (Red Joker of Black Ace) elke speler koos, niet alleen het spel.
 make-patch-save = Verpakken en toevoegen aan mijn mods
 make-patch-working = ROM's vergelijken en pakket maken…
-make-patch-done = { $name } { $version } staat bij je mods. Bytewijzigingen: { $edits } · Vervangen bestanden: { $files } · Toegevoegde bestanden: { $added }
+make-patch-done = { $name } { $version } staat bij je mods. Bytewijzigingen: { $edits } - Vervangen bestanden: { $files } - Toegevoegde bestanden: { $added }
 make-patch-done-replaced = Het verving het eerder opgeslagen pakket.
 make-patch-done-loose = Het staat in je modsmap (je modlijst staat ergens anders ingesteld, dus het is daar niet aan toegevoegd).
 make-patch-not-carried = Niet overgenomen: { $what }

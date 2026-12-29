@@ -126,13 +126,13 @@ pub fn results_view<'a>(lang: &'a LanguageIdentifier, results: &'a MatchResults)
         (t!(lang, "session-results-draw"), muted_style())
     };
 
-    // "vs <opponent> · m:ss" — one quiet context line under the verdict.
+    // "vs <opponent> - m:ss" — one quiet context line under the verdict.
     let secs = results.duration.as_secs();
     let versus = match results.spectated.as_ref() {
         Some(names) => format!("{} {}", names[0], t!(lang, "session-results-vs", nickname = names[1].as_str())),
         None => t!(lang, "session-results-vs", nickname = results.remote_nickname.as_str()),
     };
-    let context = format!("{versus} · {}:{:02}", secs / 60, secs % 60);
+    let context = format!("{versus} - {}:{:02}", secs / 60, secs % 60);
     // "You" on a player's card; the first player's name on a watched one.
     let first_side = results
         .spectated

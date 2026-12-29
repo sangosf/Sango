@@ -763,11 +763,11 @@ spectate-list-patches =
     Bản vá:
     { $patches }
 spectate-list-running =
-    { $time } · { $viewers ->
+    { $time } - { $viewers ->
         [1] 1 người xem
        *[other] { $viewers } người xem
     }
-spectate-list-ended = { $time } · { $ago }
+spectate-list-ended = { $time } - { $ago }
 spectate-list-ago-now = Vừa rồi
 spectate-list-ago-minutes =
     { $n ->
@@ -969,7 +969,7 @@ make-patch-reveal-version = Hiện phiên bản trò chơi
 make-patch-reveal-version-hint = Trong sảnh, hiện phiên bản (Red Joker hay Black Ace) mỗi người chơi đã chọn, không chỉ tên trò chơi.
 make-patch-save = Đóng gói và thêm vào mod của tôi
 make-patch-working = Đang so sánh ROM và tạo gói…
-make-patch-done = { $name } { $version } đã có trong mod của bạn. Byte chỉnh sửa: { $edits } · Tệp thay thế: { $files } · Tệp thêm: { $added }
+make-patch-done = { $name } { $version } đã có trong mod của bạn. Byte chỉnh sửa: { $edits } - Tệp thay thế: { $files } - Tệp thêm: { $added }
 make-patch-done-replaced = Nó đã thay thế bản lưu trước đó.
 make-patch-done-loose = Nó nằm trong thư mục mod (danh sách mod của bạn đặt ở nơi khác nên chưa được thêm vào).
 make-patch-not-carried = Không được giữ lại: { $what }

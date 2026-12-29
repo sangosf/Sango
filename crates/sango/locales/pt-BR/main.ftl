@@ -775,11 +775,11 @@ spectate-list-patches =
     Patches:
     { $patches }
 spectate-list-running =
-    { $time } · { $viewers ->
+    { $time } - { $viewers ->
         [1] 1 espectador
        *[other] { $viewers } espectadores
     }
-spectate-list-ended = { $time } · { $ago }
+spectate-list-ended = { $time } - { $ago }
 spectate-list-ago-now = Agora mesmo
 spectate-list-ago-minutes =
     { $n ->
@@ -981,7 +981,7 @@ make-patch-reveal-version = Mostrar versão do jogo
 make-patch-reveal-version-hint = No lobby, mostrar qual versão (Red Joker ou Black Ace) cada jogador escolheu, não só o jogo.
 make-patch-save = Empacotar e adicionar aos meus mods
 make-patch-working = Comparando as ROMs e criando o pacote…
-make-patch-done = { $name } { $version } está nos seus mods. Edições de bytes: { $edits } · Arquivos substituídos: { $files } · Arquivos adicionados: { $added }
+make-patch-done = { $name } { $version } está nos seus mods. Edições de bytes: { $edits } - Arquivos substituídos: { $files } - Arquivos adicionados: { $added }
 make-patch-done-replaced = Ele substituiu o salvo antes.
 make-patch-done-loose = Ele está na sua pasta de mods (sua lista de mods está em outro lugar, então não foi adicionado a ela).
 make-patch-not-carried = Não mantido: { $what }

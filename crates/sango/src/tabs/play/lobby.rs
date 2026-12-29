@@ -1016,7 +1016,7 @@ fn side_card_mods<'a>(
     Some(
         row![
             text(mod_label).size(TEXT_CAPTION),
-            text("·").size(TEXT_CAPTION).style(muted_style),
+            text("-").size(TEXT_CAPTION).style(muted_style),
             patches_el,
         ]
         .spacing(6)
@@ -1025,7 +1025,7 @@ fn side_card_mods<'a>(
     )
 }
 
-/// The card's caption line: "<game name> · <patch> · <match-type>"
+/// The card's caption line: "<game name> - <patch> - <match-type>"
 /// packed onto a single row so the card stays compact. Match-type is
 /// meaningless without a game (no Game::match_types table to look the
 /// name up against), so it's omitted then.
@@ -1048,7 +1048,7 @@ fn side_card_subline(lang: &LanguageIdentifier, settings: &Settings) -> String {
         })
         .unwrap_or_else(|| t!(lang, "lobby-no-game"));
     if let Some(p) = settings.game_info.as_ref().and_then(|gi| gi.patch.as_ref()) {
-        subline.push_str(&format!(" · {} v{}", p.name, p.version));
+        subline.push_str(&format!(" - {} v{}", p.name, p.version));
     }
     if let Some(gi) = settings.game_info.as_ref() {
         let mt = game::match_type_name(
@@ -1057,7 +1057,7 @@ fn side_card_subline(lang: &LanguageIdentifier, settings: &Settings) -> String {
             settings.match_type.0,
             settings.match_type.1,
         );
-        subline.push_str(&format!(" · {mt}"));
+        subline.push_str(&format!(" - {mt}"));
     }
     subline
 }

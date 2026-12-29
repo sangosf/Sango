@@ -364,7 +364,7 @@ impl PatchesState {
                 }));
             }
             title_row = title_row.push(text(package_title(lang, &p)).size(TEXT_BODY));
-            let caption = format!("{}  ·  {}", kind_label(lang, p.manifest.kind), name);
+            let caption = format!("{} - {}", kind_label(lang, p.manifest.kind), name);
             list = list.push(
                 button(
                     column![

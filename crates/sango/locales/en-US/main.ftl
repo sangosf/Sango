@@ -772,18 +772,18 @@ spectate-list-refresh = Refresh the list
 spectate-list-loading = Loading the list of matches...
 spectate-list-failed = Couldn't load the list of matches: { $error }
 spectate-list-empty = No public matches right now. Hidden matches can still be watched with their link.
-spectate-list-details = { $game } · { $minutes } min · { $viewers ->
+spectate-list-details = { $game } - { $minutes } min - { $viewers ->
     [one] 1 spectator
    *[other] { $viewers } spectators
     }
 spectate-list-mods = Mods and Patches: { $mods }
 spectate-list-patches = Patches:
     { $patches }
-spectate-list-running = { $time } · { $viewers ->
+spectate-list-running = { $time } - { $viewers ->
     [one] 1 spectator
    *[other] { $viewers } spectators
     }
-spectate-list-ended = { $time } · { $ago }
+spectate-list-ended = { $time } - { $ago }
 spectate-list-ago-now = just now
 spectate-list-ago-minutes = { $n ->
     [one] 1 minute ago
@@ -991,7 +991,7 @@ make-patch-reveal-version = Reveal game version
 make-patch-reveal-version-hint = In the lobby, show which version (Red Joker or Black Ace) each player picked, not just the game.
 make-patch-save = Package and add to my mods
 make-patch-working = Comparing the ROMs and building the package…
-make-patch-done = { $name } { $version } is in your mods. Byte edits: { $edits } · Files replaced: { $files } · Files added: { $added }
+make-patch-done = { $name } { $version } is in your mods. Byte edits: { $edits } - Files replaced: { $files } - Files added: { $added }
 make-patch-done-replaced = It replaced the one saved before.
 make-patch-done-loose = It's in your mods folder (your mod list is set elsewhere, so it wasn't added to it).
 make-patch-not-carried = Not carried over: { $what }

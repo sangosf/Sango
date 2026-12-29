@@ -42,7 +42,7 @@ impl DateFilter {
 pub(super) struct RowText {
     /// First line: the timestamp in local time.
     ts: String,
-    /// Second line: "game @ code · nicknames".
+    /// Second line: "game @ code - nicknames".
     caption: String,
     /// The match-type name the stats line leads with.
     type_name: String,
@@ -397,7 +397,7 @@ impl ReplaysState {
     }
 
     /// The two lines that name a replay in the list: its timestamp, and the
-    /// "game @ code · nicknames" caption under it. Shared with the playback
+    /// "game @ code - nicknames" caption under it. Shared with the playback
     /// queue, so a queued entry reads exactly like the row it was added from.
     pub(super) fn replay_caption(lang: &LanguageIdentifier, r: &replays::ScannedReplay) -> (String, String) {
         let md = &r.metadata;
@@ -418,7 +418,7 @@ impl ReplaysState {
         (
             format_ts(md.ts, "%Y-%m-%d %H:%M:%S"),
             format!(
-                "{game_label} @ {}  ·  {nick_pair}",
+                "{game_label} @ {} - {nick_pair}",
                 link_code_display(lang, &md.link_code)
             ),
         )
@@ -442,7 +442,7 @@ impl ReplaysState {
                         if !s.is_complete {
                             parts.push(t!(lang, "replays-incomplete"));
                         }
-                        let line = parts.join(" · ");
+                        let line = parts.join(" - ");
                         t.stats_line = Some((key, line.clone()));
                         line
                     }
@@ -453,7 +453,7 @@ impl ReplaysState {
     }
 
     /// One row of the replay list: timestamp + status glyph, the
-    /// "game @ code · nicknames" line, an optional stats line once the
+    /// "game @ code - nicknames" line, an optional stats line once the
     /// lazy stats worker gets here, and a bottom progress strip while
     /// an export render is in flight.
     pub(super) fn replay_list_row<'a>(
@@ -521,8 +521,8 @@ impl ReplaysState {
         } else {
             Space::new().height(Length::Fixed(4.0)).into()
         };
-        // Stats line: "Triple (2 rounds) · 0:42" once the lazy
-        // stats worker gets here, with " · incomplete" tacked on
+        // Stats line: "Triple (2 rounds) - 0:42" once the lazy
+        // stats worker gets here, with " - incomplete" tacked on
         // when the recorded stream didn't reach END_OF_REPLAY.
         // Composed from the per-locale match-type-value + the
         // shared "incomplete" string so we don't carry a
@@ -664,7 +664,7 @@ mod tests {
         assert!(complete.ends_with("0:42"), "{complete}");
         state.stats.get_mut(&r.path).unwrap().is_complete = false;
         let incomplete = state.row_lines(&lang, &r).2.unwrap();
-        assert_eq!(incomplete, format!("{complete} · {}", t!(&lang, "replays-incomplete")));
+        assert_eq!(incomplete, format!("{complete} - {}", t!(&lang, "replays-incomplete")));
 
         // Same key: the row stays; a new scan drops it.
         state.refresh_row_texts(&lang, root, 1);

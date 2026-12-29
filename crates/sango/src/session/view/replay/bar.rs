@@ -148,7 +148,7 @@ fn replay_bar<'a>(
     ));
     let speed_tooltip = if custom_screen_speedup {
         format!(
-            "{}: {} · {}",
+            "{}: {} - {}",
             t!(lang, "playback-speed"),
             speed_step_label(SPEED_STEPS[speed_idx]),
             custom_screen_speedup_label,

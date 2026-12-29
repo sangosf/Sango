@@ -770,11 +770,11 @@ spectate-list-patches =
     补丁：
     { $patches }
 spectate-list-running =
-    { $time } · { $viewers ->
+    { $time } - { $viewers ->
         [1] 1 名观众
        *[other] { $viewers } 名观众
     }
-spectate-list-ended = { $time } · { $ago }
+spectate-list-ended = { $time } - { $ago }
 spectate-list-ago-now = 刚刚
 spectate-list-ago-minutes =
     { $n ->
@@ -976,7 +976,7 @@ make-patch-reveal-version = 显示游戏版本
 make-patch-reveal-version-hint = 在大厅中显示每位玩家选择的版本（Red Joker 或 Black Ace），而不只是游戏。
 make-patch-save = 打包并添加到我的 Mod
 make-patch-working = 正在比较 ROM 并制作包…
-make-patch-done = { $name } { $version } 已在你的 Mod 中。字节修改：{ $edits } · 替换的文件：{ $files } · 添加的文件：{ $added }
+make-patch-done = { $name } { $version } 已在你的 Mod 中。字节修改：{ $edits } - 替换的文件：{ $files } - 添加的文件：{ $added }
 make-patch-done-replaced = 已替换之前保存的版本。
 make-patch-done-loose = 它在你的 Mod 文件夹中（你的 Mod 列表设置在别处，所以没有加入列表）。
 make-patch-not-carried = 未保留：{ $what }

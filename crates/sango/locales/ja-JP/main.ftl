@@ -771,11 +771,11 @@ spectate-list-patches =
     パッチ：
     { $patches }
 spectate-list-running =
-    { $time } · { $viewers ->
+    { $time } - { $viewers ->
         [1] 1人の観戦者
        *[other] { $viewers }人の観戦者
     }
-spectate-list-ended = { $time } · { $ago }
+spectate-list-ended = { $time } - { $ago }
 spectate-list-ago-now = 今すぐ
 spectate-list-ago-minutes =
     { $n ->
@@ -977,7 +977,7 @@ make-patch-reveal-version = ゲームのバージョンを表示
 make-patch-reveal-version-hint = ロビーで、ゲーム名だけでなく各プレイヤーが選んだバージョン（レッドジョーカーかブラックエース）を表示します。
 make-patch-save = パッケージ化してMODに追加
 make-patch-working = ROMを比較してパッケージを作成中…
-make-patch-done = { $name } { $version }をMODに追加しました。バイト編集：{ $edits } · 置き換えたファイル：{ $files } · 追加したファイル：{ $added }
+make-patch-done = { $name } { $version }をMODに追加しました。バイト編集：{ $edits } - 置き換えたファイル：{ $files } - 追加したファイル：{ $added }
 make-patch-done-replaced = 以前に保存したものを置き換えました。
 make-patch-done-loose = MODフォルダに保存しました（MODリストが別の場所に設定されているため、リストには追加していません）。
 make-patch-not-carried = 引き継がれない変更：{ $what }

@@ -704,7 +704,7 @@ pub fn progress_caption(lang: &LanguageIdentifier, cancelling: bool, finalizing:
 }
 
 /// A running export's percentage (`fraction` of 1), then its speed and
-/// time left once they can be told: "45% · 2.3× real time · 1:05 left".
+/// time left once they can be told: "45% | 2.3× real time | 1:05 left".
 /// Empty while finalizing, which has no measure of its own.
 pub fn progress_text(lang: &LanguageIdentifier, fraction: f32, finalizing: bool, rate: Option<ExportRate>) -> String {
     if finalizing {
@@ -712,7 +712,7 @@ pub fn progress_text(lang: &LanguageIdentifier, fraction: f32, finalizing: bool,
     }
     let pct = format!("{}%", (fraction * 100.0).round() as u32);
     match rate {
-        Some(rate) => format!("{pct} · {}", rate.text(lang)),
+        Some(rate) => format!("{pct} | {}", rate.text(lang)),
         None => pct,
     }
 }
@@ -744,10 +744,10 @@ impl ExportRate {
         })
     }
 
-    /// "2.3× real time · 1:05 left".
+    /// "2.3× real time | 1:05 left".
     pub fn text(&self, lang: &LanguageIdentifier) -> String {
         format!(
-            "{} · {}",
+            "{} | {}",
             t!(lang, "replays-export-rate", speed = format!("{:.1}", self.speed)),
             t!(lang, "replays-export-time-left", time = format_secs(self.left)),
         )
@@ -795,7 +795,7 @@ pub struct ExportSummary {
 }
 
 impl ExportSummary {
-    /// "1920×1080 - Both consoles - Inputs - MP4".
+    /// "1920×1080 | Both consoles | Inputs | MP4".
     pub fn text(&self, lang: &LanguageIdentifier) -> String {
         let (w, h) = self.size;
         let mut parts = vec![
@@ -810,7 +810,7 @@ impl ExportSummary {
             parts.push(t!(lang, "replays-export-summary-inputs"));
         }
         parts.push(crate::replay_render::container(self.raw).extension().to_uppercase());
-        parts.join(" - ")
+        parts.join(" | ")
     }
 }
 
@@ -1996,7 +1996,7 @@ mod tests {
             }
         );
         let lang: LanguageIdentifier = "en-US".parse().unwrap();
-        assert_eq!(summary.text(&lang), "3840×2160 - Both consoles - Inputs - MP4");
+        assert_eq!(summary.text(&lang), "3840×2160 | Both consoles | Inputs | MP4");
         // The size it was laid out at, without "Sharp colors" or past 4K.
         settings.encoding.sharp_colors = false;
         assert_eq!(settings.summary().size, (1920, 1080));
@@ -2015,7 +2015,7 @@ mod tests {
         let canvas = super::super::canvas::canvas(&settings.layout, settings.fit_scale());
         assert_eq!(fit.size, (canvas.width, canvas.height));
         let (w, h) = (canvas.width, canvas.height);
-        assert_eq!(fit.text(&lang), format!("{w}×{h} - One console - MKV"));
+        assert_eq!(fit.text(&lang), format!("{w}×{h} | One console | MKV"));
     }
 
     /// A new setup's videos are the display's size when "Sharp colors"

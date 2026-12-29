@@ -756,7 +756,7 @@ pub(super) fn selected_ticks(marks: &[u32], rounds: &[bool], total: Option<u32>)
     )
 }
 
-/// The bottom bar's summary: "→ 1920×1080 - 3:24 - MP4", the length
+/// The bottom bar's summary: "→ 1920×1080 | 3:24 | MP4", the length
 /// left out when it isn't known; a raw render says so by the Format
 /// picker's own name for it.
 pub(super) fn bar_summary(lang: &LanguageIdentifier, (w, h): (u32, u32), ticks: Option<u32>, raw: bool) -> String {
@@ -769,7 +769,7 @@ pub(super) fn bar_summary(lang: &LanguageIdentifier, (w, h): (u32, u32), ticks: 
     } else {
         "MP4".to_string()
     });
-    format!("→ {}", parts.join(" - "))
+    format!("→ {}", parts.join(" | "))
 }
 
 #[cfg(test)]
@@ -798,9 +798,9 @@ mod tests {
         let lang: LanguageIdentifier = "en-US".parse().unwrap();
         assert_eq!(
             bar_summary(&lang, (1920, 1080), Some(204 * 60), false),
-            "→ 1920×1080 - 3:24 - MP4"
+            "→ 1920×1080 | 3:24 | MP4"
         );
-        assert_eq!(bar_summary(&lang, (768, 1152), None, true), "→ 768×1152 - raw");
+        assert_eq!(bar_summary(&lang, (768, 1152), None, true), "→ 768×1152 | raw");
     }
 
     /// The Export page opens for a replay and Back leaves it; another

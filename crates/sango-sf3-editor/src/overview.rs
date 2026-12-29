@@ -1292,7 +1292,7 @@ fn brother_row<'a>(
         }
         BrotherSlot::OpponentNoise(_) => {
             lines = lines.push(with_signs(names().into())).push(caption(format!(
-                "{} · {}",
+                "{} - {}",
                 t!(lang, "brother-slot-opponent-noise"),
                 brothers::noise_label(lang, look.noise)
             )));

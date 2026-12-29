@@ -549,7 +549,7 @@ fn transformation_archives<'a>(
             row![
                 text(crate::folders::name(lang, save, folder)).size(TEXT_BODY).width(Length::Fixed(NAME_WIDTH)),
                 value,
-                text(notes.join(" · ")).size(TEXT_CAPTION).style(muted_text_style).width(Fill),
+                text(notes.join(" - ")).size(TEXT_CAPTION).style(muted_text_style).width(Fill),
             ]
             .spacing(12)
             .align_y(Alignment::Center)

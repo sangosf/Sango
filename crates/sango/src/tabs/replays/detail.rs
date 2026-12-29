@@ -149,7 +149,7 @@ pub(super) fn replay_detail<'a>(
             .map(|g| {
                 let mut s = family_display_name_or_raw(lang, &g.rom_family, g.rom_variant);
                 if let Some(p) = g.patch.as_ref() {
-                    s.push_str(&format!(" · {} v{}", p.name, p.version));
+                    s.push_str(&format!(" - {} v{}", p.name, p.version));
                 }
                 s
             })
@@ -308,7 +308,7 @@ pub(super) fn replay_detail<'a>(
                         let value = match state.stats.get(&r.path).and_then(|s| s.round_count) {
                             Some(n) => {
                                 let rounds = t!(lang, "replays-round-count", count = n as i64);
-                                format!("{type_name} · {rounds}")
+                                format!("{type_name} - {rounds}")
                             }
                             None => type_name,
                         };
