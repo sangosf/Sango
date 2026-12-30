@@ -3,7 +3,7 @@
 ## Development
 
 - Emulation: [Arisotura](https://github.com/Arisotura) ([melonDS](https://melonds.kuribo64.net/)), [Claude](https://claude.ai)
-- Reverse engineering: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) ([Ghidra](http://ghidra.net/))
+- Reverse engineering: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [National Security Agency](https://www.nsa.gov) ([Ghidra](http://ghidra.net/))
 - 100% saves: [Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)
 - Build presets: [F-00](https://f-00.xyz)
 - Game support: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)

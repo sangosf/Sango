@@ -1087,7 +1087,7 @@ about-sango-credits =
     { "## 開發" }
 
     { "- 模擬：[Arisotura](https://github.com/Arisotura) (melonDS), [Claude](https://claude.ai)" }
-    { "- 逆向工程：[Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) ([Ghidra](http://ghidra.net/))" }
+    { "- 逆向工程：[Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [National Security Agency](https://www.nsa.gov) ([Ghidra](http://ghidra.net/))" }
     { "- 100% 存檔：[Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
     { "- 建置預設：[F-00](https://f-00.xyz)" }
     { "- 遊戲支援：[F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }

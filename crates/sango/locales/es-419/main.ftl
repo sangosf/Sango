@@ -1092,7 +1092,7 @@ about-sango-credits =
     { "## Desarrollo" }
 
     { "- Emulación: [Arisotura](https://github.com/Arisotura) (melonDS), [Claude](https://claude.ai)" }
-    { "- Ingeniería inversa: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) ([Ghidra](http://ghidra.net/))" }
+    { "- Ingeniería inversa: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [National Security Agency](https://www.nsa.gov) ([Ghidra](http://ghidra.net/))" }
     { "- Guardados al 100%: [Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
     { "- Preferencias de compilación: [F-00](https://f-00.xyz)" }
     { "- Soporte del juego: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
