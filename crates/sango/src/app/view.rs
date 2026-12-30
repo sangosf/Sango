@@ -67,21 +67,25 @@ impl App {
                     red_joker: count(0),
                 }
             };
-            let welcome = tabs::welcome::view(
-                lang,
-                &self.welcome,
-                roms,
-                !self.config.shows_first_launch(),
-                &roms_path,
-                saves,
-                &self.config.saves_path(),
-                self.is_rescanning(),
-                !self.rom_actions.is_empty(),
-                self.config.ui_scale,
-                self.config.firmware_color,
-                self.config.show_debug_tab,
-            )
-            .map(Message::Welcome);
+            let saves_path = self.config.saves_path();
+            let welcome = iced::widget::responsive(move |window| {
+                tabs::welcome::view(
+                    lang,
+                    &self.welcome,
+                    window,
+                    roms.clone(),
+                    !self.config.shows_first_launch(),
+                    &roms_path,
+                    saves,
+                    &saves_path,
+                    self.is_rescanning(),
+                    !self.rom_actions.is_empty(),
+                    self.config.ui_scale,
+                    self.config.firmware_color,
+                    self.config.show_debug_tab,
+                )
+                .map(Message::Welcome)
+            });
             return anim::slide_in_opt(
                 iced::widget::stack![widgets::cyber_backdrop(), welcome]
                     .width(Fill)

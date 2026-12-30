@@ -2,8 +2,8 @@ use crate::i18n::{t, SUPPORTED_LANGS};
 use crate::ui::style::{STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_DISPLAY, TEXT_TITLE};
 use crate::ui::widgets;
 use crate::ui::widgets::labeled;
-use iced::widget::{button, container, text, Space};
-use iced::{Alignment, Element, Fill, Length};
+use iced::widget::{button, container, scrollable, text, Space};
+use iced::{Alignment, Element, Fill, Length, Size};
 use lucide_icons::Icon;
 use sweeten::widget::{column, row, text_input};
 use unic_langid::LanguageIdentifier;
@@ -242,6 +242,10 @@ impl RomChecklist {
     }
 }
 
+/// The setup card's width. A narrower window scrolls sideways: squeezed,
+/// the card's longer rows were cut off.
+const CARD_WIDTH: f32 = 560.0;
+
 /// How many saves of each SF3 version (US or JP) the save scan found.
 #[derive(Debug, Clone, Copy)]
 pub struct SaveCounts {
@@ -266,10 +270,12 @@ fn warning_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
 /// (with the UI scale), the ROMs, the saves (optional), then the
 /// nickname and the DS firmware color. The title,
 /// language picker and page indicator stay on top of every page, the
-/// Back / Next (Finish) buttons at the bottom.
+/// Back / Next (Finish) buttons at the bottom. A page bigger than the
+/// window (a big UI scale) scrolls, so those are always in reach.
 pub fn view<'a>(
     lang: &'a LanguageIdentifier,
     state: &'a State,
+    window: Size,
     roms: RomChecklist,
     repair_only: bool,
     roms_path: &std::path::Path,
@@ -665,13 +671,27 @@ pub fn view<'a>(
         .spacing(8)
         .align_x(Alignment::Start)
         .padding(24)
-        .max_width(560),
+        .max_width(CARD_WIDTH),
     )
-    .center(Fill);
-    if current_page != Page::Roms || !show_debug {
-        return card.into();
-    }
-    iced::widget::stack![card, debug_buttons(&state.debug)].into()
+    .center_x(Fill);
+    // At least as tall as the window (the empty strip beside the card; not
+    // `width(0)`, a row drops that), with the card in the middle. A taller
+    // card makes the page taller, and it scrolls.
+    let page = row![Space::new().height(window.height), card]
+        .width(window.width.max(CARD_WIDTH))
+        .align_y(Alignment::Center);
+    let debug = (current_page == Page::Roms && show_debug).then(|| debug_buttons(&state.debug));
+    let page = iced::widget::Stack::new().push(page).push(debug);
+    let bar = scrollable::Scrollbar::default();
+    // Each page has its own scroll: the next one starts at its top.
+    sango_ui::scroll_memory::remember_scroll(
+        ("welcome", current_page.index()),
+        scrollable(widgets::scroll_snap(page))
+            .direction(scrollable::Direction::Both { vertical: bar, horizontal: bar })
+            .style(widgets::chunky_scrollable)
+            .width(Fill)
+            .height(Fill),
+    )
 }
 
 /// The nickname box and, to its right, the DS firmware color. The box
@@ -749,7 +769,7 @@ fn accent_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
 mod tests {
     use super::*;
     use iced::advanced::{layout, widget::Tree};
-    use iced::{Pixels, Size};
+    use iced::Pixels;
     use std::path::Path;
 
     #[test]
@@ -761,27 +781,28 @@ mod tests {
         let lang = "en-US".parse().unwrap();
         let state = State::default();
         for repair_only in [false, true] {
-            let mut welcome = view(
-                &lang,
-                &state,
-                RomChecklist::default(),
-                repair_only,
-                Path::new("roms"),
-                SaveCounts { black_ace: 0, red_joker: 0 },
-                Path::new("saves"),
-                false,
-                false,
-                1.25,
-                None,
-                false,
-            );
             for size in [Size::new(960.0, 620.0), Size::new(1536.0, 864.0)] {
+                let mut welcome = view(
+                    &lang,
+                    &state,
+                    size,
+                    RomChecklist::default(),
+                    repair_only,
+                    Path::new("roms"),
+                    SaveCounts { black_ace: 0, red_joker: 0 },
+                    Path::new("saves"),
+                    false,
+                    false,
+                    1.25,
+                    None,
+                    false,
+                );
                 let mut tree = Tree::new(welcome.as_widget());
                 let node = welcome.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(Size::ZERO, size));
                 let mut panel = &node;
                 let mut x = panel.bounds().x;
                 while panel.bounds().width > 560.0 {
-                    panel = &panel.children()[0];
+                    panel = panel.children().last().unwrap();
                     x += panel.bounds().x;
                 }
                 assert!(
@@ -791,6 +812,64 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// However big the UI scale, all of a page (its Back and Next buttons
+    /// too) is inside what the page scrolls over.
+    #[test]
+    fn every_page_can_be_scrolled_to_its_buttons() {
+        load_fonts();
+        let renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
+            crate::ui::style::DEFAULT_FONT,
+            Pixels(crate::ui::style::TEXT_BODY),
+        ));
+        let long = Path::new("C:/Users/Somebody With A Long Name/Documents/Games/Nintendo DS/Sango/roms");
+        for lang in SUPPORTED_LANGS.iter() {
+            for page in Page::ALL {
+                let state = State { page, ..State::from_nickname(Some("Player")) };
+                for window in [(1536.0, 864.0), (800.0, 600.0), (683.0, 364.0), (400.0, 300.0), (256.0, 192.0)] {
+                    let window = Size::from(window);
+                    let mut welcome = view(
+                        lang,
+                        &state,
+                        window,
+                        RomChecklist { ready: page != Page::Roms, ..Default::default() },
+                        false,
+                        long,
+                        SaveCounts { black_ace: 1, red_joker: 1 },
+                        long,
+                        false,
+                        false,
+                        2.0,
+                        Some(14),
+                        false,
+                    );
+                    let mut tree = Tree::new(&welcome);
+                    let limits = layout::Limits::new(Size::ZERO, window);
+                    let node = welcome.as_widget_mut().layout(&mut tree, &renderer, &limits);
+                    assert_eq!(node.size(), window);
+                    let content = &node.children()[0];
+                    let what = format!("{lang} {page:?} in {window:?}, content {:?}", content.size());
+                    assert!(content.size().width >= window.width && content.size().height >= window.height, "{what}");
+                    let end = far_corner(content, iced::Vector::ZERO);
+                    assert!(end.x <= content.size().width + 0.5 && end.y <= content.size().height + 0.5, "{what}: reaches {end:?}");
+                    // A roomy window has nothing to scroll.
+                    if window.width >= 1536.0 {
+                        assert_eq!(content.size(), window, "{what}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The bottom right corner of all that's laid out in `node`.
+    fn far_corner(node: &layout::Node, offset: iced::Vector) -> iced::Point {
+        let bounds = node.bounds() + offset;
+        let own = iced::Point::new(bounds.x + bounds.width, bounds.y + bounds.height);
+        let offset = iced::Vector::new(bounds.x, bounds.y);
+        node.children().iter().map(|child| far_corner(child, offset)).fold(own, |a, b| {
+            iced::Point::new(a.x.max(b.x), a.y.max(b.y))
+        })
     }
 
     /// Every language's color names, in the app's own fonts, leave the
