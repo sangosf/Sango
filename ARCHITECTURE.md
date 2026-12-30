@@ -9,7 +9,7 @@ later, the wasm32 branches the shared crates kept for it.
 
 | Crate | What it owns |
 | --- | --- |
-| `sango` | The desktop app: the iced shell, tabs and screens, config, sessions, replay export, spectate links, Discord presence. The self-updater is in the code but switched off. |
+| `sango` | The desktop app: the iced shell, tabs and screens, config, sessions, replay export, spectate links, Discord presence. Also the self-updater for GitHub releases (`updater::AVAILABLE` says whether a build has it). |
 | `sango-library` | The user's library and shared settings: game registry, ROM, save, Mod and replay scanners, the catalog, loadout preparation, the Mods and Patches catalog, stats cache. Storage and HTTP go through its `Storage` and `Http` traits. |
 | `sango-mods` | The Mods and Patches format: the `sango.toml` manifest, rebuilding a DS cartridge by file name, BPS diffs, and the conflict check that allows one Mod plus any Patches. Pure data in, ROM image out. |
 | `sango-lobby` | The netplay lobby state machine: connecting, settings exchange, the ready handshake, and the handoff into a match. |

@@ -65,7 +65,7 @@ core library, session, editor, lobby and net test suites for pull requests
 and pushes to `main`. It does not test the desktop binary.
 The `ci` workflow builds platform checks on `main` to warm release caches.
 `release` runs on `v*.*.*` tags: it makes a draft GitHub release and builds
-the Windows, macOS and Linux packages.
+the Windows installer.
 
 ## Ownership and boundaries
 
