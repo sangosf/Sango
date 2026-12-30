@@ -188,7 +188,7 @@ const ACCENT = parseInt(THEME.slice(1), 16);
 /// (the relay decides what is public). `portraitsDir` holds the game art
 /// (never in the repo: made from the user's own ROM): the Noise portraits
 /// and the banner's parts; `iconPath` Sango's own icon.
-export function makePages({ baseUrl, portraitsDir, shotsDir = null, ogCardPath = null, iconPath, lookup, lookupFinished = () => null, lookupList = () => [] }) {
+export function makePages({ baseUrl, portraitsDir, shotsDir = null, modsDir = null, ogCardPath = null, iconPath, lookup, lookupFinished = () => null, lookupList = () => [] }) {
   baseUrl = baseUrl.replace(/\/+$/, "");
   // The page previews' made-up matches (samples.mjs), found by their own
   // codes before the real ones.
@@ -649,6 +649,37 @@ ${LUCIDE_NOTICE}
     return true;
   }
 
+  /// Sango's main mod list and its packages (/mods/index.json and
+  /// /mods/<name>-<version>.sangomod), as plain files from `modsDir`.
+  /// Sango asks for the list every 15 minutes with If-None-Match, so the
+  /// list gets an ETag and a short cache. A published package version
+  /// never changes, so packages are cached for good.
+  function sendModFile(res, head, req, name) {
+    const isList = name === "index.json";
+    let st;
+    try {
+      st = statSync(join(modsDir, name));
+    } catch {
+      return false;
+    }
+    if (!st.isFile()) return false;
+    const etag = `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+    const headers = {
+      "Content-Type": isList ? "application/json" : "application/zip",
+      "Cache-Control": isList ? "public, max-age=60" : "public, max-age=31536000, immutable",
+      ETag: etag,
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (req.headers["if-none-match"] === etag) {
+      res.writeHead(304, headers).end();
+      return true;
+    }
+    res.writeHead(200, { ...headers, "Content-Length": st.size });
+    if (head) res.end();
+    else createReadStream(join(modsDir, name)).pipe(res);
+    return true;
+  }
+
   function sendPage(res, head, view, cache) {
     const { html, csp } = page(view);
     res.writeHead(200, {
@@ -1033,6 +1064,11 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
     const shot = /^\/shots\/([a-z]+-\d{1,2}-\d{3,4}\.webp)$/.exec(path);
     if (shot) {
       if (!shotsDir || !sendFile(res, head, join(shotsDir, shot[1]), "image/webp")) notFound(res, head);
+      return;
+    }
+    const mod = /^\/mods\/(index\.json|[a-z0-9_]+-\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\.sangomod)$/.exec(path);
+    if (mod) {
+      if (!modsDir || !sendModFile(res, head, req, mod[1])) notFound(res, head);
       return;
     }
     const portrait = /^\/portraits\/([a-z]+\.png)$/.exec(path);

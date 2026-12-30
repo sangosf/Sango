@@ -1092,6 +1092,9 @@ const pages = makePages({
   // Screenshots of the app for the main page (game art in them: never
   // committed), copied by `deploy.sh --shots`; none there: placeholders.
   shotsDir: process.env.SPECTATE_SHOTS ?? here("./shots"),
+  // Sango's main mod list (index.json) and its packages, copied by
+  // `deploy.sh --mods`; none there: /mods/ answers 404.
+  modsDir: process.env.SPECTATE_MODS ?? here("./mods"),
   // The main page's link preview picture (tools/og-card.mjs; deploy.sh
   // makes it). None: the preview shows the logo instead.
   ogCardPath: here("./og-card.png"),

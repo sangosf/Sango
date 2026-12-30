@@ -50,6 +50,31 @@ if [ "${1:-}" = "--shots" ]; then
       ls "$d" | wc -l'
   exit 0
 fi
+# sh deploy/deploy.sh --mods <folder> root@<relay-host> [ssh options]:
+# Sango's main mod list, served at /mods/. The folder holds index.json
+# and the .sangomod files it lists (sango_mod index writes the list);
+# only those files are copied.
+# Packages already there stay: a published version never changes, and
+# players keep downloading versions the list still names. No restart.
+if [ "${1:-}" = "--mods" ]; then
+  shift
+  src="$1"; shift
+  target="$1"; shift
+  [ -f "$src/index.json" ] || { echo "no index.json in $src" >&2; exit 1; }
+  # Only the packages the list names, so nothing else in the folder
+  # goes up by mistake.
+  files="$(node -e 'const i = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); for (const v of Object.values(i.packages ?? {})) for (const e of Object.values(v)) if (e.path) console.log(e.path)' "$src/index.json")"
+  for f in $files; do [ -f "$src/$f" ] || { echo "index.json names $f, which isn't in $src" >&2; exit 1; }; done
+  (cd "$src" && tar -cf - index.json $files) |
+    ssh "$@" "$target" 'set -e
+      d=/opt/sango-spectate/mods
+      install -d -m 0755 "$d"
+      tar -C "$d" --no-same-owner --no-same-permissions -xf -
+      chown -R root:root "$d"
+      chmod 0644 "$d"/*
+      ls "$d"'
+  exit 0
+fi
 target="$1"; shift
 # Use the desktop app's own icon and fonts in the web pages.
 stage="$(mktemp -d)"
