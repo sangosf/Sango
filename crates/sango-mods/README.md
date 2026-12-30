@@ -244,6 +244,7 @@ Every copy of Sango reads Sango's main mod list, so a package listed there is av
 
 The rules:
 
+- You're responsible for what's in your package. Don't put files from the game in it: ship patches, which take the game's part from the player's own ROM. The packing tools do this for exact copies they find, but they can't find everything, so check your files yourself. We may withdraw a package from the main list if it breaks this rule.
 - Your list can only publish the package name we gave you. Any other name on it is ignored, so a new package needs a new entry from us.
 - A published version never changes. Sango remembers each version's hash the first time it sees it, and refuses a different file under the same version. Fixing something always means a new version number.
 - To withdraw a version, a broken one say, keep its file and its entry, and name it in your list's `redacted`:
