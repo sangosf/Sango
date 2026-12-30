@@ -47,6 +47,9 @@
 //!
 //! [`Index::merge_source`] takes the author's list in: only that name,
 //! and only versions with `size` and `sha256`.
+//!
+//! Fields this Sango doesn't know are ignored, so a list can gain new
+//! ones without every older copy of Sango refusing it whole.
 
 use crate::manifest::{Kind, Manifest, Netplay, RomTarget};
 use crate::Error;
@@ -57,7 +60,6 @@ pub const FORMAT: u32 = 1;
 pub const FILE_NAME: &str = "index.json";
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
 pub struct Index {
     pub format: u32,
     /// Package name → version → entry.
@@ -79,7 +81,6 @@ impl Default for Index {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
 pub struct Entry {
     pub kind: Kind,
     pub title: String,
@@ -276,6 +277,15 @@ mod tests {
         let (_, _, e) = index.entries().next().unwrap();
         assert!(!e.is_url());
         assert_eq!(e.package_url("https://list.example.invalid/mods/index.json"), "https://list.example.invalid/mods/p/p-1.0.0.sangomod");
+    }
+
+    #[test]
+    fn fields_from_a_newer_sango_are_ignored() {
+        let index = Index::parse(
+            r#"{"format":1,"later":["x"],"packages":{"p":{"1.0.0":{"kind":"patch","title":"p","games":["CRBE_00"],"path":"p.sangomod","later":true}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(index.entries().count(), 1);
     }
 
     #[test]
