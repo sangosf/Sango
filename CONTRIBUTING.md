@@ -61,9 +61,9 @@ Check them from their folders with `npm test` (and `npm run typecheck` in
 
 The `checks` workflow runs formatting, workspace conventions, an unused
 dependency audit (`cargo machete`), the resolved boundary check, and the
-core library, session, editor, lobby and net test suites for pull requests
-and pushes to `main`. It does not test the desktop binary.
-The `ci` workflow builds platform checks on `main` to warm release caches.
+core library, session, editor, lobby and net test suites. It does not test
+the desktop binary. The `ci` workflow builds platform checks to warm release
+caches. Both are started by hand.
 `release` runs on `v*.*.*` tags: it makes a draft GitHub release and builds
 the Windows installer.
 
