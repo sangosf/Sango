@@ -131,8 +131,17 @@ fn do_update(path: &std::path::Path) {
     std::process::exit(0);
 }
 
+/// Whether a release at `version` is nothing to update to for a build
+/// that has `have`: the same version, or an older one. Only a newer
+/// release is ever offered, so a test build ahead of the latest
+/// release is never taken back to it.
+fn has_latest(version: &semver::Version, have: &semver::Version) -> bool {
+    version <= have
+}
+
 pub struct Updater {
     path: std::path::PathBuf,
+    releases_url: String,
     current_version: semver::Version,
     allow_prerelease_upgrades: bool,
     status: std::sync::Arc<tokio::sync::Mutex<Status>>,
@@ -145,8 +154,20 @@ impl Updater {
     /// changes via Settings take effect on next launch.
     pub fn new(path: &std::path::Path, allow_prerelease_upgrades: bool) -> Self {
         let current_version: semver::Version = env!("CARGO_PKG_VERSION").parse().unwrap();
+        Self::with_source(path, GITHUB_RELEASES_URL, current_version, allow_prerelease_upgrades)
+    }
+
+    /// The updater for any release list and running version. Only
+    /// [`Updater::new`] (and the tests) call it.
+    fn with_source(
+        path: &std::path::Path,
+        releases_url: &str,
+        current_version: semver::Version,
+        allow_prerelease_upgrades: bool,
+    ) -> Self {
         Self {
             path: path.to_owned(),
+            releases_url: releases_url.to_owned(),
             current_version,
             allow_prerelease_upgrades,
             status: std::sync::Arc::new(tokio::sync::Mutex::new(Status::UpToDate { release: None })),
@@ -197,6 +218,7 @@ impl Updater {
         let path = self.path.clone();
         let current_version = self.current_version.clone();
         let allow_prerelease = self.allow_prerelease_upgrades;
+        let releases_url = self.releases_url.clone();
 
         tokio::task::spawn(async move {
             // ETag of the last poll we fully processed. GitHub honors
@@ -210,7 +232,7 @@ impl Updater {
                 let res = async {
                     let client = reqwest::Client::new();
                     let resp = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-                        let mut req = client.get(GITHUB_RELEASES_URL).header("User-Agent", "sango");
+                        let mut req = client.get(&releases_url).header("User-Agent", "sango");
                         if let Some(etag) = etag.as_deref() {
                             req = req.header("If-None-Match", etag);
                         }
@@ -267,9 +289,7 @@ impl Updater {
                         let mut g = status.lock().await;
                         match &*g {
                             Status::UpToDate { .. } => {
-                                let has_latest =
-                                    version == current_version || (allow_prerelease && version < current_version);
-                                if has_latest {
+                                if has_latest(&version, &current_version) {
                                     *g = Status::UpToDate {
                                         release: Some(if version == current_version {
                                             Some(release.clone())
@@ -281,8 +301,7 @@ impl Updater {
                                 }
                             }
                             Status::ReadyToUpdate { release: r } => {
-                                let has_latest = version == r.version || (allow_prerelease && version < r.version);
-                                if has_latest {
+                                if has_latest(&version, &r.version) {
                                     return Ok(());
                                 }
                             }
@@ -370,4 +389,162 @@ impl Drop for Updater {
 /// to show the user where the downloads are.
 pub fn updater_cache_dir(config: &config::Config) -> std::path::PathBuf {
     config.data_path.join("updater")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+
+    const INSTALLER: &[u8] = b"not really an installer";
+
+    /// An empty cache directory of its own, removed when dropped.
+    struct CacheDir(std::path::PathBuf);
+
+    impl CacheDir {
+        fn new() -> Self {
+            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let path = std::env::temp_dir().join(format!("sango-updater-test-{}-{n}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for CacheDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A release list and one installer served from 127.0.0.1, standing in
+    /// for GitHub. Returns the list's URL and a count of installer
+    /// downloads.
+    fn serve(releases: &[(&str, bool)]) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let list = serde_json::Value::Array(
+            releases
+                .iter()
+                .map(|(tag, prerelease)| {
+                    serde_json::json!({
+                        "tag_name": tag,
+                        "body": format!("notes for {tag}"),
+                        "prerelease": prerelease,
+                        "assets": [{
+                            "name": "sango-x86_64-windows.exe",
+                            "browser_download_url": format!("{base}/{tag}/sango-x86_64-windows.exe"),
+                        }],
+                    })
+                })
+                .collect(),
+        )
+        .to_string();
+        let downloads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = downloads.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request_line = String::new();
+                if reader.read_line(&mut request_line).is_err() {
+                    continue;
+                }
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).is_err() || line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                }
+                let path = request_line.split(' ').nth(1).unwrap_or("").to_owned();
+                let (content_type, body) = if path == "/releases" {
+                    ("application/json", list.clone().into_bytes())
+                } else {
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    ("application/octet-stream", INSTALLER.to_vec())
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(&body);
+            }
+        });
+        (format!("{base}/releases"), downloads)
+    }
+
+    /// Runs the updater against `releases` as `current` and waits until
+    /// it has decided: an installer is ready, or the first pass ended.
+    async fn check(current: &str, releases: &[(&str, bool)]) -> (Status, CacheDir, usize) {
+        let dir = CacheDir::new();
+        let (url, downloads) = serve(releases);
+        let mut updater = Updater::with_source(dir.path(), &url, current.parse().unwrap(), false);
+        updater.set_enabled(true);
+        let mut status = Status::UpToDate { release: None };
+        for _ in 0..200 {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            status = updater.status.lock().await.clone();
+            if matches!(status, Status::ReadyToUpdate { .. } | Status::UpToDate { release: Some(_) }) {
+                break;
+            }
+        }
+        updater.set_enabled(false);
+        let downloads = downloads.load(std::sync::atomic::Ordering::SeqCst);
+        (status, dir, downloads)
+    }
+
+    #[test]
+    fn only_newer_versions_count() {
+        let v = |s: &str| s.parse::<semver::Version>().unwrap();
+        assert!(!has_latest(&v("1.0.1"), &v("1.0.0")));
+        assert!(has_latest(&v("1.0.0"), &v("1.0.0")));
+        assert!(has_latest(&v("1.0.0"), &v("1.0.1-dev")));
+        assert!(has_latest(&v("1.0.0-rc.1"), &v("1.0.0")));
+        assert!(!has_latest(&v("1.0.0"), &v("1.0.0-rc.1")));
+    }
+
+    #[tokio::test]
+    async fn newer_release_is_downloaded() {
+        let (status, dir, downloads) = check("1.0.0", &[("v1.0.1", false), ("v1.0.0", false), ("v0.9.0", false)]).await;
+        let Status::ReadyToUpdate { release } = status else {
+            panic!("expected an update, got {status:?}");
+        };
+        assert_eq!(release.version, "1.0.1".parse().unwrap());
+        assert_eq!(release.info, "notes for v1.0.1");
+        assert_eq!(downloads, 1);
+        assert_eq!(std::fs::read(dir.path().join(PENDING_FILENAME)).unwrap(), INSTALLER);
+        assert!(!dir.path().join(INCOMPLETE_FILENAME).exists());
+    }
+
+    #[tokio::test]
+    async fn older_release_is_ignored() {
+        let (status, dir, downloads) = check("1.0.1-dev", &[("v1.0.0", false)]).await;
+        assert_eq!(status, Status::UpToDate { release: Some(None) });
+        assert_eq!(downloads, 0);
+        assert!(!dir.path().join(PENDING_FILENAME).exists());
+    }
+
+    #[tokio::test]
+    async fn same_release_is_up_to_date() {
+        let (status, dir, downloads) = check("1.0.0", &[("v1.0.0", false), ("v0.9.0", false)]).await;
+        let Status::UpToDate { release: Some(Some(release)) } = status else {
+            panic!("expected up to date, got {status:?}");
+        };
+        assert_eq!(release.version, "1.0.0".parse().unwrap());
+        assert_eq!(downloads, 0);
+        assert!(!dir.path().join(PENDING_FILENAME).exists());
+    }
+
+    #[tokio::test]
+    async fn prerelease_is_not_offered() {
+        let (status, _dir, downloads) = check("1.0.0", &[("v1.0.1-rc.1", true), ("v1.0.0", false)]).await;
+        assert!(matches!(status, Status::UpToDate { release: Some(Some(_)) }), "{status:?}");
+        assert_eq!(downloads, 0);
+    }
 }
