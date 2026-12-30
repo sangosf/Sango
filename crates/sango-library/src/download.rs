@@ -317,6 +317,8 @@ mod tests {
         let p1 = pack_as("p", "1.0.0", "first");
         let http = serve(author_list(&[("1.0.0", &p1)]), &[("p-1.0.0.sangomod", &p1)]);
         crate::mods::fetch_remote(&http, &storage, &config).await.unwrap();
+        assert!(!storage.is_file(&dir.join("p-1.0.0.sangomod")), "only when asked for");
+        assert!(matches!(download(&http, &storage, &config, "p", &v1, |_| true).await, Ok(Outcome::Installed)));
         assert_eq!(storage.read(&dir.join("p-1.0.0.sangomod")).unwrap(), p1);
         assert!(!storage.is_file(&dir.join("q-1.0.0.sangomod")), "only the name the main list gave");
 
@@ -328,7 +330,7 @@ mod tests {
             author_list(&[("1.0.0", &p1b), ("1.1.0", &p11)]),
             &[("p-1.0.0.sangomod", &p1b), ("p-1.1.0.sangomod", &p11)],
         );
-        crate::mods::fetch_remote(&http, &storage, &config).await.unwrap();
+        assert!(matches!(download(&http, &storage, &config, "p", &v11, |_| true).await, Ok(Outcome::Installed)));
         assert_eq!(storage.read(&dir.join("p-1.0.0.sangomod")).unwrap(), p1, "a published version never changes");
         assert_eq!(storage.read(&dir.join("p-1.1.0.sangomod")).unwrap(), p11);
         let merged = Index::parse(&String::from_utf8_lossy(&storage.read(&dir.join("index.json")).unwrap())).unwrap();

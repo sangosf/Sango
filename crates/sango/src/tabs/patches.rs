@@ -3,8 +3,8 @@
 
 use crate::i18n::t;
 use crate::library::game;
-use crate::library::mods::{self, Kind, Netplay, Package};
-use crate::library::download::VersionKey;
+use crate::library::mods::{self, Kind, Netplay, Offer, Package};
+use crate::library::download::{Download, Downloads, VersionKey};
 use crate::ui::style::{self, STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_TITLE};
 use crate::ui::widgets;
 use iced::widget::space::horizontal as horizontal_space;
@@ -28,9 +28,12 @@ pub enum Message {
     ReadmeLinkClicked(iced::widget::markdown::Uri),
     /// Read the mod list again (fetching it first when it's a URL).
     Refresh,
-    /// Package downloads report here (the Play tab starts one for a
-    /// lobby opponent, the Replays tab for a replay); the tab has
-    /// nothing to show for them, but a finished one is rescanned in.
+    /// Download a listed package that isn't here.
+    Download(VersionKey),
+    CancelDownload(VersionKey),
+    /// Package downloads report here, this tab's own and those a lobby
+    /// opponent, a replay or a live match needs: a finished one is
+    /// rescanned in.
     InstallProgress(VersionKey, u64, u64),
     InstallFinished(VersionKey, Result<(), String>),
     InstallCancelled(VersionKey),
@@ -100,9 +103,15 @@ pub enum Effect {
     RevealPath(std::path::PathBuf),
     /// Rescan, which reads the mod list again.
     Reload,
-    /// A Tango download failed — anything queued behind it gives up.
+    /// Start a package download, or stop it.
+    Install(VersionKey),
+    CancelInstall(VersionKey),
+    /// A download failed: anything queued behind it gives up.
     InstallFailed,
-    /// A Tango download landed — rescan.
+    /// A download landed: rescan, leaving the open save as it is.
+    Installed,
+    /// A package was made here, perhaps over the picked one: rescan and
+    /// build the open save again.
     Rescan,
     ToggleFavorite(String),
     /// Ask for the edited ROMs (Make a Patch).
@@ -150,18 +159,90 @@ pub(crate) fn package_description(lang: &LanguageIdentifier, package: &Package) 
     }
 }
 
-/// Every version of `name`, newest first.
-fn versions_of(name: &str) -> Vec<Arc<Package>> {
-    let mut out: Vec<_> = mods::all().iter().filter(|p| p.manifest.name == name).cloned().collect();
-    out.sort_by(|a, b| b.manifest.version.cmp(&a.manifest.version));
+/// A package version the tab lists: one that's here, or one a web list
+/// has for download.
+#[derive(Clone)]
+enum Listed {
+    Here(Arc<Package>),
+    Offer(Offer),
+}
+
+impl Listed {
+    fn name(&self) -> &str {
+        match self {
+            Listed::Here(p) => &p.manifest.name,
+            Listed::Offer(o) => &o.name,
+        }
+    }
+    fn version(&self) -> &semver::Version {
+        match self {
+            Listed::Here(p) => &p.manifest.version,
+            Listed::Offer(o) => &o.version,
+        }
+    }
+    fn kind(&self) -> Kind {
+        match self {
+            Listed::Here(p) => p.manifest.kind,
+            Listed::Offer(o) => o.entry.kind,
+        }
+    }
+    fn title(&self, lang: &LanguageIdentifier) -> String {
+        match self {
+            Listed::Here(p) => package_title(lang, p),
+            Listed::Offer(o) => o.entry.title.clone(),
+        }
+    }
+    fn is_redacted(&self) -> bool {
+        mods::is_redacted(self.name(), self.version())
+    }
+}
+
+/// Everything the tab lists. Redacted versions only when they're here:
+/// there's no reason to download one by hand.
+fn listed() -> Vec<Listed> {
+    let mut out: Vec<Listed> = mods::all().iter().cloned().map(Listed::Here).collect();
+    out.extend(
+        mods::offers()
+            .iter()
+            .filter(|o| !mods::is_redacted(&o.name, &o.version))
+            .cloned()
+            .map(Listed::Offer),
+    );
     out
+}
+
+/// Every version of `name`, newest first, redacted ones last.
+fn versions_of(name: &str) -> Vec<Listed> {
+    let mut out: Vec<_> = listed().into_iter().filter(|l| l.name() == name).collect();
+    out.sort_by(|a, b| a.is_redacted().cmp(&b.is_redacted()).then_with(|| b.version().cmp(a.version())));
+    out
+}
+
+/// A download's size, for its button.
+fn size_label(offer: &Offer) -> String {
+    match offer.entry.size.unwrap_or(0) {
+        0 => String::new(),
+        n if n < 1_000_000 => format!("{} KB", n.div_ceil(1000)),
+        n => format!("{:.1} MB", n as f64 / 1_000_000.0),
+    }
+}
+
+/// The Download button's text, with the size when the list gives it.
+pub(crate) fn download_label(lang: &LanguageIdentifier, offer: &Offer) -> String {
+    let size = size_label(offer);
+    let label = t!(lang, "patches-download");
+    if size.is_empty() {
+        label
+    } else {
+        format!("{label} ({size})")
+    }
 }
 
 impl PatchesState {
     pub fn update(&mut self, msg: Message) -> Option<Effect> {
         match msg {
             Message::Selected(name) => {
-                let newest = versions_of(&name).first().map(|p| p.manifest.version.clone());
+                let newest = versions_of(&name).first().map(|l| l.version().clone());
                 if self.selected.as_deref() != Some(name.as_str()) {
                     self.detail_enter.start(iced::time::Instant::now());
                 }
@@ -178,9 +259,11 @@ impl PatchesState {
             Message::RevealPackage(p) => Some(Effect::RevealPath(p)),
             Message::ReadmeLinkClicked(url) => Some(Effect::OpenPath(url.to_string())),
             Message::Refresh => Some(Effect::Reload),
+            Message::Download(key) => Some(Effect::Install(key)),
+            Message::CancelDownload(key) => Some(Effect::CancelInstall(key)),
             Message::InstallProgress(..) | Message::InstallCancelled(_) => None,
             Message::InstallFinished(key, res) => match res {
-                Ok(()) => Some(Effect::Rescan),
+                Ok(()) => Some(Effect::Installed),
                 Err(e) => {
                     log::warn!("installing {} {}: {e}", key.0, key.1);
                     Some(Effect::InstallFailed)
@@ -238,8 +321,10 @@ impl PatchesState {
         if self.readme_cache_key.as_ref() == Some(&key) {
             return;
         }
-        let readme = mods::find(&key.0, &key.1).and_then(|p| p.readme.clone());
-        self.readme_cache_key = Some(key);
+        // Not here (yet): read again once it's downloaded.
+        let package = mods::find(&key.0, &key.1);
+        self.readme_cache_key = package.is_some().then_some(key);
+        let readme = package.and_then(|p| p.readme.clone());
         self.readme_items = readme
             .map(|md| iced::widget::markdown::parse(&crate::ui::markdown_with_line_breaks(&md)).collect())
             .unwrap_or_default();
@@ -249,6 +334,7 @@ impl PatchesState {
         &'a self,
         lang: &'a LanguageIdentifier,
         config: &'a crate::config::Config,
+        downloads: &'a Downloads,
         // The startup scan hasn't landed yet; until it does, the list
         // holds only the built-ins.
         scanning: bool,
@@ -260,7 +346,7 @@ impl PatchesState {
         let left = self.package_list(lang, config, scanning);
         let right: Element<'_, Message> = match self.selected.as_ref().filter(|n| !versions_of(n).is_empty()) {
             Some(name) => crate::ui::anim::slide_in_opt(
-                self.package_detail(lang, config, name),
+                self.package_detail(lang, config, downloads, name),
                 self.detail_enter.progress(iced::time::Instant::now()),
                 iced::Vector::new(0.0, 28.0),
             ),
@@ -324,36 +410,34 @@ impl PatchesState {
         scanning: bool,
     ) -> Element<'a, Message> {
         let query = self.search.trim().to_lowercase();
-        let mut newest: std::collections::BTreeMap<String, Arc<Package>> = Default::default();
-        for p in mods::all().iter() {
-            let keep = newest
-                .get(&p.manifest.name)
-                .is_none_or(|q| q.manifest.version < p.manifest.version);
-            if keep {
-                newest.insert(p.manifest.name.clone(), p.clone());
+        let mut newest: std::collections::BTreeMap<String, Listed> = Default::default();
+        let mut here = std::collections::HashSet::new();
+        for l in listed() {
+            if matches!(l, Listed::Here(_)) {
+                here.insert(l.name().to_owned());
+            }
+            let rank = |l: &Listed| (!l.is_redacted(), l.version().clone());
+            if newest.get(l.name()).is_none_or(|q| rank(q) < rank(&l)) {
+                newest.insert(l.name().to_owned(), l);
             }
         }
-        let mut rows: Vec<Arc<Package>> = newest
+        let mut rows: Vec<(String, Listed)> = newest
             .into_values()
-            .filter(|p| self.filter.accepts(p.manifest.kind))
-            .filter(|p| {
-                query.is_empty()
-                    || p.manifest.name.to_lowercase().contains(&query)
-                    || p.manifest.title.to_lowercase().contains(&query)
-                    || package_title(lang, p).to_lowercase().contains(&query)
+            .filter(|l| self.filter.accepts(l.kind()))
+            .map(|l| (l.title(lang), l))
+            .filter(|(title, l)| {
+                query.is_empty() || l.name().to_lowercase().contains(&query) || title.to_lowercase().contains(&query)
             })
             .collect();
-        rows.sort_by(|a, b| {
-            let fa = config.favorite_patches.contains(&a.manifest.name);
-            let fb = config.favorite_patches.contains(&b.manifest.name);
-            fb.cmp(&fa)
-                .then_with(|| a.manifest.kind.cmp(&b.manifest.kind))
-                .then_with(|| a.manifest.title.cmp(&b.manifest.title))
+        rows.sort_by(|(ta, a), (tb, b)| {
+            let fa = config.favorite_patches.contains(a.name());
+            let fb = config.favorite_patches.contains(b.name());
+            fb.cmp(&fa).then_with(|| a.kind().cmp(&b.kind())).then_with(|| ta.cmp(tb))
         });
 
         let mut list = column![].spacing(2).padding([8, 0]);
-        for (idx, p) in rows.into_iter().enumerate() {
-            let name = p.manifest.name.clone();
+        for (idx, (title, l)) in rows.into_iter().enumerate() {
+            let name = l.name().to_owned();
             let selected = self.selected.as_deref() == Some(name.as_str());
             let mut title_row = row![].spacing(6).align_y(Alignment::Center);
             if config.favorite_patches.contains(&name) {
@@ -363,8 +447,17 @@ impl PatchesState {
                     }
                 }));
             }
-            title_row = title_row.push(text(package_title(lang, &p)).size(TEXT_BODY));
-            let caption = format!("{} - {}", kind_label(lang, p.manifest.kind), name);
+            title_row = title_row.push(text(title).size(TEXT_BODY).width(Fill));
+            // Nothing of it is here yet.
+            if !here.contains(&name) {
+                title_row = title_row.push(
+                    Icon::Download
+                        .widget()
+                        .size(TEXT_BODY)
+                        .style(widgets::list_caption_style(selected)),
+                );
+            }
+            let caption = format!("{} - {}", kind_label(lang, l.kind()), name);
             list = list.push(
                 button(
                     column![
@@ -408,17 +501,28 @@ impl PatchesState {
         &'a self,
         lang: &'a LanguageIdentifier,
         config: &crate::config::Config,
+        downloads: &'a Downloads,
         name: &str,
     ) -> Element<'a, Message> {
         let versions = versions_of(name);
-        let package = self
+        let shown = self
             .version
             .as_ref()
-            .and_then(|v| versions.iter().find(|p| &p.manifest.version == v))
+            .and_then(|v| versions.iter().find(|l| l.version() == v))
             .or(versions.first())
             .cloned()
             .expect("the caller checked there is a version");
-        let m = &package.manifest;
+        let version = shown.version().clone();
+        let (description, authors, source, games, netplay) = match &shown {
+            Listed::Here(p) => {
+                let m = &p.manifest;
+                (package_description(lang, p), &m.authors, &m.source, &m.games, &m.netplay)
+            }
+            Listed::Offer(o) => {
+                let e = &o.entry;
+                (e.description.clone(), &e.authors, &e.source, &e.games, &e.netplay)
+            }
+        };
 
         let is_fav = config.favorite_patches.contains(name);
         let favorite_toggle = {
@@ -448,11 +552,11 @@ impl PatchesState {
             )
             .gap(4)
         };
-        let version_choices: Vec<semver::Version> = versions.iter().map(|p| p.manifest.version.clone()).collect();
+        let version_choices: Vec<semver::Version> = versions.iter().map(|l| l.version().clone()).collect();
         let header = row![
             favorite_toggle,
-            container(text(package_title(lang, &package)).size(TEXT_TITLE)).padding([4, 0]).width(Fill),
-            widgets::picker(version_choices, Some(m.version.clone()), Message::VersionSelected),
+            container(text(shown.title(lang)).size(TEXT_TITLE)).padding([4, 0]).width(Fill),
+            widgets::picker(version_choices, Some(version.clone()), Message::VersionSelected),
         ]
         .spacing(8)
         .align_y(Alignment::Start);
@@ -466,8 +570,7 @@ impl PatchesState {
             .align_y(Alignment::Center)
             .into()
         };
-        let mut games: Vec<String> = m
-            .games
+        let mut games: Vec<String> = games
             .iter()
             .map(|t| match crate::library::game::find_by_rom_info(&t.code, t.revision) {
                 Some(g) => game::display_name(lang, &g),
@@ -475,48 +578,87 @@ impl PatchesState {
             })
             .collect();
         games.sort();
-        let netplay = match &m.netplay {
+        let netplay = match netplay {
             Netplay::Isolated => t!(lang, "patches-netplay-isolated"),
             Netplay::Vanilla => t!(lang, "patches-netplay-vanilla"),
             Netplay::Group(group) => t!(lang, "patches-netplay-group", group = group.clone()),
         };
 
         let mut details = column![].spacing(3);
-        let description = package_description(lang, &package);
         if !description.is_empty() {
             details = details.push(text(description).size(TEXT_BODY));
         }
-        details = details.push(detail_row(t!(lang, "patches-details-kind"), kind_label(lang, m.kind)));
-        if !m.authors.is_empty() {
-            let authors = crate::library::mods::display_authors(&m.authors);
+        details = details.push(detail_row(t!(lang, "patches-details-kind"), kind_label(lang, shown.kind())));
+        if !authors.is_empty() {
+            let authors = crate::library::mods::display_authors(authors);
             details = details.push(detail_row(t!(lang, "patches-details-authors"), authors.join(", ")));
         }
-        if let Some(source) = &m.source {
+        if let Some(source) = source {
             details = details.push(detail_row(t!(lang, "patches-details-source"), source.clone()));
         }
         details = details.push(detail_row(t!(lang, "patches-details-games"), games.join(", ")));
         details = details.push(detail_row(t!(lang, "patches-netplay-compatibility"), netplay));
-
-        let mut actions = row![].spacing(8).align_y(Alignment::Center);
-        match &package.file {
-            Some(path) => {
-                actions = actions.push(widgets::icon_button(
-                    Icon::FolderOpen,
-                    t!(lang, "patches-reveal-package"),
-                    Message::RevealPackage(path.clone()),
-                    STANDARD_PADDING,
-                ));
-            }
-            None => {
-                actions = actions.push(
-                    text(t!(lang, "patches-built-in"))
-                        .size(TEXT_CAPTION)
-                        .style(widgets::muted_text_style),
-                );
-            }
+        if shown.is_redacted() {
+            details = details.push(
+                text(t!(lang, "patches-redacted-note"))
+                    .size(TEXT_CAPTION)
+                    .style(widgets::danger_text_style),
+            );
         }
 
-        let readme_body: Element<'_, Message> = if self.readme_items.is_empty() {
+        let mut actions = row![].spacing(8).align_y(Alignment::Center);
+        match &shown {
+            Listed::Offer(o) => {
+                let key = o.key();
+                actions = actions.push(match downloads.get(&key) {
+                    Some(d) if d.is_running() => widgets::download_row(
+                        match d.percent() {
+                            Some(percent) => t!(lang, "patches-downloading-progress", percent = percent as i64),
+                            None => t!(lang, "patches-downloading"),
+                        },
+                        d.fraction(),
+                        false,
+                        None,
+                        Some((t!(lang, "patches-cancel"), Message::CancelDownload(key))),
+                    ),
+                    Some(Download::Failed) => widgets::download_row(
+                        t!(lang, "patches-download-failed"),
+                        None,
+                        true,
+                        Some((t!(lang, "patches-retry"), Message::Download(key))),
+                        None,
+                    ),
+                    _ => widgets::labeled_icon_button(
+                        Icon::Download,
+                        download_label(lang, o),
+                        Message::Download(key),
+                        STANDARD_PADDING,
+                        widgets::neutral,
+                    ),
+                });
+            }
+            Listed::Here(package) => match &package.file {
+                Some(path) => {
+                    actions = actions.push(widgets::icon_button(
+                        Icon::FolderOpen,
+                        t!(lang, "patches-reveal-package"),
+                        Message::RevealPackage(path.clone()),
+                        STANDARD_PADDING,
+                    ));
+                }
+                None => {
+                    actions = actions.push(
+                        text(t!(lang, "patches-built-in"))
+                            .size(TEXT_CAPTION)
+                            .style(widgets::muted_text_style),
+                    );
+                }
+            },
+        }
+
+        let readme_body: Element<'_, Message> = if matches!(shown, Listed::Offer(_)) {
+            text(t!(lang, "patches-readme-after-download")).size(TEXT_CAPTION).into()
+        } else if self.readme_items.is_empty() {
             text(t!(lang, "patches-readme-placeholder")).size(TEXT_CAPTION).into()
         } else {
             let theme = crate::ui::theme::theme_for(config);
@@ -537,7 +679,7 @@ impl PatchesState {
         .style(widgets::pane);
         let readme_pane = container(
             sango_ui::scroll_memory::remember_scroll(
-                ("patches-readme", name, m.version.to_string()),
+                ("patches-readme", name, version.to_string()),
                 scrollable(sango_ui::widgets::scroll_snap(container(readme_body).padding(style::PANE_PADDING).width(Fill)))
                     .style(widgets::chunky_scrollable),
             ),

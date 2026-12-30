@@ -186,7 +186,7 @@ pub fn button_in_strip<'a>(loadout: &Selection, lang: &LanguageIdentifier, open:
     btn.into()
 }
 
-pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Option<&mods::Error>) -> Element<'a, Message> {
+pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Option<&mods::Error>, downloads: &crate::library::download::Downloads) -> Element<'a, Message> {
     let (the_mod, picked) = split(loadout);
     let Some(game) = loadout.game() else {
         return column![].into();
@@ -333,7 +333,13 @@ pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Opt
         .filter(|p| seen.insert(p.manifest.name.clone()))
         .collect();
     available.sort_by(|a, b| a.manifest.title.cmp(&b.manifest.title));
-    let available_count = available.len();
+    // Listed on the web and not here: a click downloads them.
+    let offers: Vec<mods::Offer> = mods::new_offers()
+        .into_iter()
+        .filter(|o| o.entry.kind == Kind::Patch && o.entry.games.contains(&mods::target(game)))
+        .collect();
+    let here_count = available.len();
+    let available_count = here_count + offers.len();
     let mut library = column![].spacing(widgets::row_gap()).width(Fill);
     for (idx, p) in available.into_iter().enumerate() {
         let name = p.manifest.name.clone();
@@ -381,6 +387,46 @@ pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Opt
         };
         library = library.push(
             iced::widget::tooltip(row_el, widgets::tooltip_bubble(tip), iced::widget::tooltip::Position::Left).gap(4),
+        );
+    }
+    for (idx, o) in offers.into_iter().enumerate() {
+        let key = o.key();
+        let download = downloads.get(&key);
+        let running = download.is_some_and(|d| d.is_running());
+        let failed = download.is_some() && !running;
+        let state = match download {
+            Some(d) if d.is_running() => match d.percent() {
+                Some(percent) => t!(lang, "patches-downloading-progress", percent = percent as i64),
+                None => t!(lang, "patches-downloading"),
+            },
+            Some(_) => t!(lang, "patches-download-failed"),
+            None => crate::tabs::patches::download_label(lang, &o),
+        };
+        let state_style = if failed { widgets::danger_text_style } else { widgets::muted_text_style };
+        let mut inner = column![text(format!("{} {}", o.entry.title, o.version)).size(TEXT_BODY)]
+            .spacing(2)
+            .width(Fill);
+        if !o.entry.description.is_empty() {
+            inner = inner.push(
+                text(o.entry.description.clone())
+                    .size(TEXT_CAPTION)
+                    .style(widgets::muted_text_style),
+            );
+        }
+        inner = inner.push(
+            row![
+                Icon::Download.widget().size(TEXT_CAPTION).style(state_style),
+                text(state).size(TEXT_CAPTION).style(state_style),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        );
+        library = library.push(
+            button(container(inner).width(Fill).padding(ROW_INNER_PADDING))
+                .width(Fill)
+                .padding(0)
+                .style(widgets::list_item(false, here_count + idx))
+                .on_press_maybe((!running).then_some(Message::RetryDownload(key))),
         );
     }
     let library_body: Element<'a, Message> = if available_count == 0 {

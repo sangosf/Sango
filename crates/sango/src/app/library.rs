@@ -652,6 +652,8 @@ impl App {
 
     pub(super) fn finish_rescan(&mut self, followup: RescanFollowup, succeeded: bool) -> iced::Task<Message> {
         self.rescans_in_flight = self.rescans_in_flight.saturating_sub(1);
+        // A package just downloaded has its README now.
+        self.patches.refresh_readme();
         match followup {
             RescanFollowup::Boot | RescanFollowup::DataFolder | RescanFollowup::Welcome => {
                 self.library_scan = if succeeded { LibraryScan::Complete } else { LibraryScan::Failed };

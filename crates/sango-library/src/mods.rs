@@ -341,6 +341,7 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
 
     let mut listed_files = std::collections::HashSet::new();
     let mut redacted = std::collections::BTreeSet::new();
+    let mut offers = Vec::new();
     // The lists fetched from the web, each kept with its packages.
     for remote in &settings.remotes {
         let list_path = remote.dir.join(sango_mods::index::FILE_NAME);
@@ -357,6 +358,7 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
                 &mut problems,
                 &mut listed_files,
                 &mut redacted,
+                &mut offers,
                 &mut reads,
             );
         }
@@ -380,6 +382,7 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
             &mut problems,
             &mut listed_files,
             &mut redacted,
+            &mut offers,
             &mut reads,
         );
     }
@@ -408,6 +411,11 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
     // keyed by it (the save rows' and the editor's modded card art) stays
     // good, so saving a save doesn't flash the clean cart's art while
     // they're rebuilt (owner, 2026-12-15).
+    let mut seen = std::collections::HashSet::new();
+    offers.retain(|o| {
+        let here = packages.iter().any(|p| p.manifest.name == o.name && p.manifest.version == o.version);
+        !here && seen.insert(o.key())
+    });
     let mut catalog = CATALOG.write().unwrap();
     let unchanged = catalog.as_ref().is_some_and(|old| {
         old.len() == packages.len() && old.iter().zip(&packages).all(|(a, b)| same_package(a, b))
@@ -416,6 +424,7 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
         *catalog = Some(Arc::new(packages));
     }
     *REDACTED.write().unwrap() = redacted;
+    *OFFERS.write().unwrap() = Some(Arc::new(offers));
     *LAST_SCAN.lock().unwrap() = reads.tracked.then(|| {
         let key = ScanKey {
             settings,
@@ -441,6 +450,7 @@ fn read_list(
     problems: &mut Vec<String>,
     listed_files: &mut std::collections::HashSet<PathBuf>,
     redacted: &mut std::collections::BTreeSet<ModKey>,
+    offers: &mut Vec<Offer>,
     reads: &mut Reads,
 ) {
     let push = |packages: &mut Vec<Arc<Package>>, p: Package| {
@@ -477,6 +487,14 @@ fn read_list(
             base.join(&entry.path)
         };
         listed_files.insert(file.clone());
+        if remote {
+            // Those here are taken out once the scan knows them all.
+            offers.push(Offer {
+                name: name.clone(),
+                version: version.clone(),
+                entry: entry.clone(),
+            });
+        }
         reads.look(storage, &file);
         // A remote list names every package it has; only the ones
         // fetched so far are here.
@@ -519,6 +537,51 @@ pub fn is_redacted(name: &str, version: &semver::Version) -> bool {
     REDACTED.read().unwrap().contains(&(name.to_owned(), version.clone()))
 }
 
+/// A package version a web list has that isn't here: it can be
+/// downloaded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Offer {
+    pub name: String,
+    pub version: semver::Version,
+    pub entry: Entry,
+}
+
+impl Offer {
+    pub fn key(&self) -> ModKey {
+        (self.name.clone(), self.version.clone())
+    }
+}
+
+/// What the web lists have that isn't here. Set by [`scan`].
+static OFFERS: RwLock<Option<Arc<Vec<Offer>>>> = RwLock::new(None);
+
+/// Every version the web lists have that isn't here, redacted ones
+/// included (an opponent or a replay may need one).
+pub fn offers() -> Arc<Vec<Offer>> {
+    OFFERS.read().unwrap().clone().unwrap_or_default()
+}
+
+/// Whether this version isn't here but can be downloaded.
+pub fn can_download(name: &str, version: &semver::Version) -> bool {
+    offers().iter().any(|o| o.name == name && &o.version == version)
+}
+
+/// For each package, the newest version to offer a player for download:
+/// not redacted, and newer than every version already here.
+pub fn new_offers() -> Vec<Offer> {
+    let here = all();
+    let mut newest: std::collections::BTreeMap<String, Offer> = Default::default();
+    for o in offers().iter().filter(|o| !is_redacted(&o.name, &o.version)) {
+        let older = here
+            .iter()
+            .any(|p| p.manifest.name == o.name && p.manifest.version >= o.version && !is_redacted(&o.name, &p.manifest.version));
+        if !older && newest.get(&o.name).is_none_or(|q| q.version < o.version) {
+            newest.insert(o.name.clone(), o.clone());
+        }
+    }
+    newest.into_values().collect()
+}
+
 /// Whether two reads of a package are the same package: manifest, files,
 /// texts and where it was read from.
 fn same_package(a: &Package, b: &Package) -> bool {
@@ -530,8 +593,10 @@ fn same_package(a: &Package, b: &Package) -> bool {
 }
 
 /// Bring every web mod list up to date: each list and its authors'
-/// lists (when they changed, by ETag) and every package they name that
-/// isn't here yet. Call [`scan`] after.
+/// lists, when they changed (by ETag). No package: those are downloaded
+/// when a player asks for one, or a lobby, a replay or a live match
+/// needs it ([`crate::download`]). Call [`scan`] after, which says what
+/// can be downloaded ([`offers`]).
 pub async fn fetch_remote(
     http: &dyn crate::http::Http,
     storage: &dyn Storage,
@@ -539,11 +604,7 @@ pub async fn fetch_remote(
 ) -> Result<(), String> {
     let mut errors = Vec::new();
     for remote in remotes(config) {
-        let fetched = match fetch_one(http, storage, config, &remote).await {
-            Ok(()) => fetch_packages(http, storage, &remote).await,
-            Err(e) => Err(e),
-        };
-        if let Err(e) = fetched {
+        if let Err(e) = fetch_one(http, storage, config, &remote).await {
             errors.push(e);
         }
     }
@@ -696,88 +757,6 @@ async fn fetch_one(
     }
     // From before the list was kept as served.
     let _ = storage.remove_file(&remote.dir.join("index.etag"));
-    Ok(())
-}
-
-/// A downloaded package file as it was when it last matched its list
-/// entry: the file's size and time, and the entry's size and hash.
-#[derive(PartialEq)]
-struct Verified {
-    len: u64,
-    modified: u64,
-    size: Option<u64>,
-    sha256: Option<String>,
-}
-
-/// The downloaded packages last found to match their entries, by file.
-/// A file that still has the same size and time is the bytes that
-/// matched, so [`fetch_packages`] doesn't read and hash every package
-/// again on each rescan.
-static VERIFIED: std::sync::Mutex<std::collections::BTreeMap<PathBuf, Verified>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
-
-/// Every package a web list names that isn't in its folder yet or no
-/// longer matches the list.
-async fn fetch_packages(http: &dyn crate::http::Http, storage: &dyn Storage, remote: &Remote) -> Result<(), String> {
-    let Some(index) = read_index(storage, &remote.dir.join(sango_mods::index::FILE_NAME)) else {
-        return Ok(());
-    };
-    let files = storage.list(std::slice::from_ref(&remote.dir)).await;
-    let stamps: std::collections::HashMap<&Path, (u64, u64)> = files
-        .entries()
-        .iter()
-        .filter_map(|e| Some((e.path.as_path(), (e.len, e.modified?))))
-        .collect();
-    for (name, version, entry) in index.entries() {
-        let file = remote.dir.join(format!("{name}-{version}.{}", sango_mods::package::EXTENSION));
-        // Taken before the read, so a file changing in between is read
-        // again next time, never missed.
-        let stamp = stamps.get(file.as_path()).map(|&(len, modified)| Verified {
-            len,
-            modified,
-            size: entry.size,
-            sha256: entry.sha256.clone(),
-        });
-        let known = stamp.is_some() && VERIFIED.lock().unwrap().get(&file) == stamp.as_ref();
-        let current = known
-            || crate::storage::read_opt(storage, &file)
-                .ok()
-                .flatten()
-                .is_some_and(|raw| entry.verify(&raw).is_ok());
-        {
-            let mut verified = VERIFIED.lock().unwrap();
-            match stamp.filter(|_| current) {
-                Some(stamp) => verified.insert(file.clone(), stamp),
-                None => verified.remove(&file),
-            };
-        }
-        if current {
-            continue;
-        }
-        let package_url = entry.package_url(&remote.url);
-        let body = match http
-            .get(crate::http::Request {
-                url: &package_url,
-                if_none_match: None,
-                max_len: entry.size,
-                on_progress: None,
-            })
-            .await
-        {
-            Ok(crate::http::Fetch::Body { body, .. }) => body,
-            Ok(_) => continue,
-            Err(e) => {
-                log::warn!("mods: {package_url}: {e}");
-                continue;
-            }
-        };
-        if let Err(e) = entry.verify(&body) {
-            log::warn!("mods: {package_url}: {e}");
-            continue;
-        }
-        crate::storage::write_atomic(storage, &file, &body).map_err(|e| e.to_string())?;
-        log::info!("mods: fetched {name} {version}");
-    }
     Ok(())
 }
 
@@ -1532,48 +1511,49 @@ bytes = \"00\"
     }
 
     #[tokio::test]
-    async fn a_downloaded_package_is_hashed_again_only_when_its_file_changed() {
-        const LIST: &str = "https://memo.example.invalid/mods/index.json";
+    async fn a_web_list_offers_its_packages_and_downloads_none() {
+        const LIST: &str = "https://offer.example.invalid/mods/index.json";
+        let _turn = SCAN_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let storage = Timed::default();
         let mut config = Config::default();
-        config.data_path = PathBuf::from("/memo");
+        config.data_path = PathBuf::from("/offer");
         config.main_mod_list = "off".into();
         config.mod_list = LIST.into();
-        let (package, raw) = titled("memo", "a");
-        let (_, other) = titled("memo", "b");
+        let v = semver::Version::new(1, 0, 0);
+        let (package, raw) = titled("offered", "a");
         let mut index = Index::default();
         index.insert(
-            "memo".into(),
-            semver::Version::new(1, 0, 0),
-            Entry::describe(&package.manifest, "memo-1.0.0.sangomod".into(), &raw),
+            "offered".into(),
+            v.clone(),
+            Entry::describe(&package.manifest, "offered-1.0.0.sangomod".into(), &raw),
         );
         let http = Served(
             [
                 (LIST.to_owned(), index.to_json().into_bytes()),
-                ("https://memo.example.invalid/mods/memo-1.0.0.sangomod".to_owned(), raw.clone()),
+                ("https://offer.example.invalid/mods/offered-1.0.0.sangomod".to_owned(), raw.clone()),
             ]
             .into(),
         );
-        let file = remote_dir(&config).join("memo-1.0.0.sangomod");
-        let reads = || storage.reads.lock().unwrap().get(&file).copied().unwrap_or(0);
+        let file = remote_dir(&config).join("offered-1.0.0.sangomod");
+        let rescan = || async {
+            fetch_remote(&http, &storage, &config).await.unwrap();
+            let listing = storage.list(&scan_roots(&config)).await;
+            scan(&storage, &config, &listing)
+        };
 
-        fetch_remote(&http, &storage, &config).await.unwrap();
-        assert_eq!(storage.read(&file).unwrap(), raw, "fetched");
-        let after_fetch = reads();
-        fetch_remote(&http, &storage, &config).await.unwrap();
-        assert_eq!(reads(), after_fetch + 1, "checked once");
-        fetch_remote(&http, &storage, &config).await.unwrap();
-        assert_eq!(reads(), after_fetch + 1, "then known good");
+        assert!(rescan().await.is_empty());
+        assert!(!storage.is_file(&file) && find("offered", &v).is_none());
+        assert!(can_download("offered", &v));
 
-        // Changed on disk (a new time): checked, found wrong, fetched again.
-        storage.write(&file, &other).unwrap();
-        fetch_remote(&http, &storage, &config).await.unwrap();
-        assert_eq!(reads(), after_fetch + 2);
-        assert_eq!(storage.files.read(&file).unwrap(), raw, "fetched again");
-        // Deleted: fetched again.
-        storage.remove_file(&file).unwrap();
-        fetch_remote(&http, &storage, &config).await.unwrap();
-        assert_eq!(storage.files.read(&file).unwrap(), raw);
+        crate::download::download(&http, &storage, &config, "offered", &v, |_| true).await.unwrap();
+        assert!(rescan().await.is_empty());
+        assert!(find("offered", &v).is_some() && !can_download("offered", &v));
+
+        // Spoiled on disk: not used, and offered again.
+        storage.write(&file, &titled("offered", "b").1).unwrap();
+        assert_eq!(rescan().await.len(), 1);
+        assert!(find("offered", &v).is_none() && can_download("offered", &v));
+        *OFFERS.write().unwrap() = None;
     }
 
     #[tokio::test]

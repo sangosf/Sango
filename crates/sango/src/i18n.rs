@@ -119,6 +119,9 @@ mod tests {
             for key in [
                 "LANGUAGE",
                 "play-mods-no-mod",
+                "patches-download",
+                "patches-redacted-note",
+                "patches-readme-after-download",
                 "tab-spectate",
                 "settings-hide-netgraph",
                 "settings-video-filter-none",

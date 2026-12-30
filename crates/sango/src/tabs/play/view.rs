@@ -60,6 +60,7 @@ impl State {
             save_loading,
             streamer_mode,
             config,
+            downloads,
             scanning,
             band.phase,
         );
@@ -183,6 +184,7 @@ impl State {
         save_loading: bool,
         streamer_mode: bool,
         config: &'a config::Config,
+        downloads: &'a crate::library::download::Downloads,
         scanning: bool,
         netplay_phase: &'a crate::netplay::Phase,
     ) -> Element<'a, Message> {
@@ -226,7 +228,7 @@ impl State {
         }
         // The Patches Selection screen takes the save view's place.
         if self.patches_open && loadout.game().is_some() {
-            return patches_screen::view(loadout, lang, self.mods_error.as_ref()).map(Message::Loadout);
+            return patches_screen::view(loadout, lang, self.mods_error.as_ref(), downloads).map(Message::Loadout);
         }
         // The picked DATA file of the save is empty: nothing to show.
         if loaded.is_none() {

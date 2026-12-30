@@ -364,7 +364,12 @@ impl App {
                 .map(Message::Replays),
             Tab::Patches => self
                 .patches
-                .view(lang, &self.config, self.library_scan == LibraryScan::Pending)
+                .view(
+                    lang,
+                    &self.config,
+                    self.downloads.entries(),
+                    self.library_scan == LibraryScan::Pending,
+                )
                 .map(Message::Patches),
             Tab::Debug if self.debug_backdrop_only => {
                 // The backdrop alone: an empty layer that a click or

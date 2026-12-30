@@ -240,7 +240,7 @@ Every copy of Sango reads Sango's main mod list, so a package listed there is av
    "sources": { "my_patch": "https://example.com/sango/index.json" }
    ```
 
-3. From then on you publish by uploading files: a new version is a new `.sangomod` plus a fresh `index.json`. Players see it within 15 minutes, and opponents and replays download it when they need it.
+3. From then on you publish by uploading files: a new version is a new `.sangomod` plus a fresh `index.json`. Players see it within 15 minutes. Nothing downloads by itself: a player downloads it with a button in Sango, and opponents, replays and spectators get it when they need it.
 
 The rules:
 

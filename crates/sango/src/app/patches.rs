@@ -16,15 +16,18 @@ impl App {
             E::RevealPath(p) => reveal_path(p),
             // A rescan reads the mod list again, fetching a remote one.
             E::Reload => self.rescan_off_thread(RescanFollowup::ForceRebuildLoaded),
-            E::Rescan => {
-                // ForceRebuildLoaded, not Refresh: the selection tuple
-                // is unchanged by an install, so `refresh_loaded` would
-                // take its early-return and leave the Play tab showing
-                // the game unpatched.
+            // ForceRebuildLoaded, not Refresh: the package made may have
+            // replaced the picked one, and the selection reads the same.
+            E::Rescan => self.rescan_off_thread(RescanFollowup::ForceRebuildLoaded),
+            E::Install(key) => self.install_package(key),
+            E::CancelInstall(key) => self.cancel_download(key),
+            E::Installed => {
                 let followup = if self.replay_controller.has_pending() {
                     RescanFollowup::RetryPendingWatch
                 } else {
-                    RescanFollowup::ForceRebuildLoaded
+                    // A picked package was here already, so the open save
+                    // stands, unsaved edits with it.
+                    RescanFollowup::Refresh
                 };
                 self.rescan_off_thread(followup)
             }

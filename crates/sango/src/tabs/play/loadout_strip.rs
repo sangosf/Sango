@@ -51,7 +51,7 @@ pub enum Effect {
     /// The selected save's file was picked: remember it for the save
     /// and rebuild the `LoadedSave`.
     DataFileSelected(u8),
-    /// Start a failed package download again.
+    /// Start a package download (again).
     RetryDownload,
     /// Open or close the Patches Selection screen.
     TogglePatchesScreen,

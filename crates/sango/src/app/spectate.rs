@@ -33,6 +33,8 @@ pub(super) struct PendingWatch {
     code: String,
     status: Arc<sango_spectate::watch::WatchStatus>,
     feed: Arc<LiveFeed>,
+    /// The packages downloaded for it, each once.
+    fetched: std::collections::HashSet<sango_library::mods::ModKey>,
 }
 
 /// What the watch hands on, for the replay player to read.
@@ -246,8 +248,52 @@ impl App {
             Box::new(FeedSink(feed.clone())),
         );
         self.spectate.watch_started();
-        self.pending_watch = Some(PendingWatch { watch, code, status, feed });
+        self.pending_watch = Some(PendingWatch {
+            watch,
+            code,
+            status,
+            feed,
+            fetched: Default::default(),
+        });
         iced::Task::none()
+    }
+
+    /// A Mod or Patch the match was started with that isn't here is
+    /// downloaded before the match opens; its moves keep coming in
+    /// meanwhile. `None` when nothing (more) is to be waited for: what
+    /// can't be downloaded is said when the match fails to open.
+    fn fetch_for_watch(&mut self, header: &[u8]) -> Option<iced::Task<Message>> {
+        use crate::library::download::Download;
+        let replay = sango_replay::Replay::decode(header).ok()?;
+        let key = [replay.metadata.side(0), replay.metadata.side(1)]
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s.game_info.as_ref())
+            .flat_map(|info| info.mods.iter())
+            .filter_map(|m| Some((m.name.clone(), semver::Version::parse(&m.version).ok()?)))
+            .find(|(name, version)| {
+                sango_library::mods::find(name, version).is_none() && sango_library::mods::can_download(name, version)
+            })?;
+        let asked = self.pending_watch.as_ref()?.fetched.contains(&key);
+        match self.downloads.entries().get(&key) {
+            Some(d) if d.is_running() => return Some(iced::Task::none()),
+            Some(Download::Failed) if asked => {
+                self.spectate.watch_failed(crate::i18n::t!(&self.config.language, "lobby-compat-patch-failed"));
+                self.pending_watch = None;
+                return Some(iced::Task::none());
+            }
+            _ => {}
+        }
+        // Downloaded, and being read in.
+        if self.is_rescanning() {
+            return Some(iced::Task::none());
+        }
+        if asked {
+            return None;
+        }
+        log::info!("spectate: the match needs {} {}, fetching", key.0, key.1);
+        self.pending_watch.as_mut()?.fetched.insert(key.clone());
+        Some(self.install_package(key))
     }
 
     /// Whether [`Message::LiveTick`] needs to run: a watch waiting for
@@ -267,13 +313,16 @@ impl App {
             }
             let header = pending.feed.header.lock().unwrap().clone();
             if let Some(header) = header.filter(|_| !pending.feed.inputs.is_empty()) {
+                if let Some(task) = self.fetch_for_watch(&header) {
+                    return task;
+                }
                 if !verified {
                     if self.rom_actions.iter().any(|action| matches!(action, RomAction::OpenLivePlayback)) {
                         return iced::Task::none();
                     }
                     return self.verify_roms_then(RomAction::OpenLivePlayback);
                 }
-                let PendingWatch { watch, code, status, feed } = self.pending_watch.take().unwrap();
+                let PendingWatch { watch, code, status, feed, .. } = self.pending_watch.take().unwrap();
                 let hiding = std::sync::Arc::new(sango_match::spectator::Hiding::new(shown_of(status.joined().as_ref())));
                 hiding.set_hidden_noise(self.config.spectate_hidden_noise());
                 let live = session::LiveWatch::new(watch, status, code);
@@ -533,6 +582,12 @@ impl App {
                         .scanners
                         .watch_missing([&sides[0], &sides[1]])
                         .into_iter()
+                        // Joining downloads it.
+                        .filter(|w| match w {
+                            sango_library::catalog::WatchMissing::Mod { name, version } => !semver::Version::parse(version)
+                                .is_ok_and(|v| sango_library::mods::can_download(name, &v)),
+                            _ => true,
+                        })
                         .map(|w| missing_text(&lang, &roms_folder, w))
                         .collect();
                     tabs::spectate::ListEntry { m, missing }
