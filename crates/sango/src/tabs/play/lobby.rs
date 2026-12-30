@@ -94,12 +94,12 @@ impl<'a> Lobby<'a> {
         let compat_ok = self.status().compat_ok();
         let failed = self.failed();
         let matchup_pane = self.matchup_pane(failed);
-        // The bar is one row while everything fits in it, so it has to
+        // What doesn't fit in the bar's row goes under it, so it has to
         // know its width.
         let command_pane = iced::widget::responsive(move |size| {
             let inner = size.width - 2.0 * style::PANE_PADDING;
-            let stacked = !failed && inner < self.one_row_width();
-            self.command_pane(&self.status(), compat_ok, failed, stacked)
+            let below = if failed { 0 } else { self.settings_below(inner) };
+            self.command_pane(&self.status(), compat_ok, failed, below)
         })
         .height(Length::Shrink);
         container(
@@ -170,10 +170,11 @@ impl<'a> Lobby<'a> {
     /// purpose; the icon + danger text of the status line carry the
     /// message, the wash just sets the mood.
     ///
-    /// `stacked` is the shape for a window too narrow for one row: the
-    /// settings go under Leave, the status and Ready, on two lines if
-    /// they need them. Leave and Ready always keep their full size.
-    fn command_pane(&self, status: &Status<'_>, compat_ok: bool, failed: bool, stacked: bool) -> Element<'a, Message> {
+    /// `below` is how many of the settings go under the row, from the
+    /// first one on, in a window too narrow for all of them (see
+    /// [`Self::settings_below`]). Leave and Ready always keep their full
+    /// size.
+    fn command_pane(&self, status: &Status<'_>, compat_ok: bool, failed: bool, below: usize) -> Element<'a, Message> {
         // 2 px between the lines: all three (status, connection,
         // Frame Delay warning) then fit in COMMAND_BAR_CONTENT while each
         // is one line, so the warning coming and going doesn't change the
@@ -204,18 +205,31 @@ impl<'a> Lobby<'a> {
         // stay packed against the right edge; Leave sits tighter to
         // the status than the right-side zones sit to each other —
         // they read as one "where things stand" group.
-        let bar: Element<'a, Message> = if stacked {
-            // Leave and Ready stay at the top beside a status of any
-            // height; a shorter one is centered on them.
+        let mut settings = if failed { Vec::new() } else { self.settings() };
+        let beside = settings.split_off(below);
+        // Top-aligned, so the captions sit on one line like a table header
+        // row, whatever each control's height is.
+        let cluster = |settings| {
+            iced::widget::Row::with_children(settings)
+                .spacing(SETTINGS_SPACING)
+                .align_y(Alignment::Start)
+        };
+        let bar: Element<'a, Message> = if below > 0 {
+            // Everything in the row stays at its top, beside a status of
+            // any height; a status shorter than the buttons is centered on
+            // them.
             let status_box = row![
                 iced::widget::Space::new().height(Length::Fixed(READY_HEIGHT)),
                 status_col.width(Fill)
             ]
             .align_y(Alignment::Center);
-            let top = row![self.leave_button(), status_box, self.ready_button(compat_ok)]
-                .spacing(LEAVE_SPACING)
-                .align_y(Alignment::Start);
-            column![top, self.settings_cluster()].spacing(10).into()
+            let left = row![self.leave_button(), status_box].spacing(LEAVE_SPACING).width(Fill);
+            let mut top = row![left].spacing(BAR_SPACING).align_y(Alignment::Start);
+            if !beside.is_empty() {
+                top = top.push(cluster(beside));
+            }
+            let top = top.push(self.ready_button(compat_ok));
+            column![top, cluster(settings).wrap().vertical_spacing(8)].spacing(10).into()
         } else {
             let leave = container(self.leave_button())
                 .height(Length::Fixed(COMMAND_BAR_CONTENT))
@@ -229,7 +243,7 @@ impl<'a> Lobby<'a> {
                 .width(Length::Fill);
             let mut bar = row![left].spacing(BAR_SPACING).align_y(Alignment::Center);
             if !failed {
-                bar = bar.push(self.settings_cluster()).push(self.ready_button(compat_ok));
+                bar = bar.push(cluster(beside)).push(self.ready_button(compat_ok));
             }
             bar.into()
         };
@@ -265,9 +279,10 @@ impl<'a> Lobby<'a> {
             .into()
     }
 
-    /// The width the bar needs to hold everything in one row, in the
-    /// current language.
-    fn one_row_width(&self) -> f32 {
+    /// How many settings don't fit in a row `width` wide with Leave, the
+    /// status and Ready, in the current language. They go under the row in
+    /// their order: Match type first, then the Frame delay, and so on.
+    fn settings_below(&self, width: f32) -> usize {
         let caption = |label: String| label_width(&label, TEXT_CAPTION);
         let icon_button = |size: f32, pad: f32| size + 2.0 * pad;
         // The picker is as wide as its widest option, plus its arrow.
@@ -279,13 +294,22 @@ impl<'a> Lobby<'a> {
             + TEXT_BODY
             + 3.0 * STANDARD_PADDING[1];
         let delay = DELAY_SLIDER + DELAY_VALUE + icon_button(TEXT_BODY, STANDARD_PADDING[1]) + 2.0 * DELAY_SPACING;
-        let settings = caption(t!(self.lang, "lobby-match-type")).max(picker)
-            + caption(t!(self.lang, "settings-netplay-frame-delay")).max(delay)
-            + caption(t!(self.lang, "spectate-dont-allow")).max(TEXT_HEADING)
-            + caption(t!(self.lang, "lobby-reveal-mine")).max(TEXT_HEADING)
-            + 3.0 * SETTINGS_SPACING;
+        // In the order of [`Self::settings`].
+        let settings = [
+            caption(t!(self.lang, "lobby-match-type")).max(picker),
+            caption(t!(self.lang, "settings-netplay-frame-delay")).max(delay),
+            caption(t!(self.lang, "spectate-dont-allow")).max(TEXT_HEADING),
+            caption(t!(self.lang, "lobby-reveal-mine")).max(TEXT_HEADING),
+        ];
         let ready = READY_TEXT + READY_ICON_GAP + label_width(&self.widest_ready_label(), READY_TEXT) + 2.0 * READY_PAD[1];
-        icon_button(TEXT_BODY, LEAVE_PAD[1]) + LEAVE_SPACING + STATUS_MIN_WIDTH + settings + ready + 2.0 * BAR_SPACING
+        let rest = icon_button(TEXT_BODY, LEAVE_PAD[1]) + LEAVE_SPACING + STATUS_MIN_WIDTH + BAR_SPACING + ready;
+        (0..settings.len())
+            .find(|&below| {
+                let beside = &settings[below..];
+                let cluster = beside.iter().sum::<f32>() + (beside.len() - 1) as f32 * SETTINGS_SPACING;
+                rest + BAR_SPACING + cluster <= width
+            })
+            .unwrap_or(settings.len())
     }
 
     /// With SF3's own input delay removed, the original hardware's is 2
@@ -608,14 +632,14 @@ impl<'a> Lobby<'a> {
         )
     }
 
-    /// The match settings, clustered as labeled columns — a muted
+    /// The match settings as labeled columns, in their order — a muted
     /// caption over each control, every setting the same shape so the
     /// group reads as one coherent block between the status and the
     /// actions. (These were stacked label/control rows when the lobby
     /// filled a whole tab body; the band wants its height back, and
     /// the caption-over-control shape keeps the settings scannable in
     /// a single horizontal pass.)
-    fn settings_cluster(&self) -> Element<'a, Message> {
+    fn settings(&self) -> Vec<Element<'a, Message>> {
         let lang = self.lang;
         let inert = self.inert();
         // Caption on top, control centered in a fixed-height slot
@@ -730,15 +754,7 @@ impl<'a> Lobby<'a> {
                 .into(),
         );
 
-        // Top-align so the captions sit on one line like a table
-        // header row, whatever each control's height is. In a narrow
-        // window the ones that don't fit go on a second line.
-        iced::widget::row![match_col, delay_col, spectators_col, blind_col]
-            .spacing(SETTINGS_SPACING)
-            .align_y(Alignment::Start)
-            .wrap()
-            .vertical_spacing(8)
-            .into()
+        vec![match_col, delay_col, spectators_col, blind_col]
     }
 
     /// Match-type pick_list — options pulled from the current local
