@@ -34,6 +34,17 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The tag sets the version people see, but the program reports the
+      # one in crates/sango/Cargo.toml. Stop before anything is built when
+      # they differ (a v1.0.0 tag on a 1.0.0-rc.1 tree).
+      - name: Tag matches the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/sango/Cargo.toml | head -n 1)
+          if [ "v$version" != "${{ github.ref_name }}" ]; then
+            echo "tag ${{ github.ref_name }} but crates/sango/Cargo.toml says $version" >&2
+            exit 1
+          fi
+
       # Resolve the pushed tag back to its annotated message (if any).
       # Lightweight tags have no message; the release body falls back to
       # empty in that case, matching what `gh release create` would do.
@@ -63,6 +74,10 @@ jobs:
   release-win32-x64:
     runs-on: windows-2022
     needs: create-release
+    # Uploads the installer to the draft release. A new repository's
+    # token is read-only unless a job asks for more.
+    permissions:
+      contents: write
     env:
       CMAKE_POLICY_VERSION_MINIMUM: 3.5
 
