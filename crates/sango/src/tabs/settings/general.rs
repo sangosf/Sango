@@ -192,37 +192,30 @@ pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a con
             t!(lang, "settings-group-mods"),
             vec![mod_list_row(lang, config)],
         ),
-        settings_group(
+    ];
+    // Shown in every build. One without an updater (see
+    // `updater::AVAILABLE`) keeps what is picked for a build that has it.
+    let page = page
+        .push(settings_group(
+            t!(lang, "settings-group-updates"),
+            vec![
+                option_row(
+                    t!(lang, "settings-disable-updater"),
+                    toggle(!config.enable_updater, Message::ToggleDisableUpdater),
+                ),
+                option_row(
+                    t!(lang, "settings-allow-prerelease-upgrades"),
+                    toggle(config.allow_prerelease_upgrades, Message::ToggleAllowPrereleaseUpgrades),
+                ),
+            ],
+        ))
+        .push(settings_group(
             t!(lang, "settings-group-other"),
             vec![option_row(
                 t!(lang, "settings-show-first-launch"),
                 toggle(config.show_first_launch, Message::ToggleShowFirstLaunch),
             )],
-        ),
-    ];
-    // A build without an updater (see `updater::AVAILABLE`) still shows
-    // the settings, saying it doesn't update: what is picked here is
-    // kept for a build that does.
-    let updater_note = if crate::updater::AVAILABLE {
-        t!(lang, "settings-disable-updater-note")
-    } else {
-        t!(lang, "settings-disable-updater-note-unavailable")
-    };
-    let page = page.push(settings_group(
-        t!(lang, "settings-group-updates"),
-        vec![
-            widgets::option_row_noted(
-                t!(lang, "settings-disable-updater"),
-                updater_note,
-                true,
-                toggle(!config.enable_updater, Message::ToggleDisableUpdater),
-            ),
-            option_row(
-                t!(lang, "settings-allow-prerelease-upgrades"),
-                toggle(config.allow_prerelease_upgrades, Message::ToggleAllowPrereleaseUpgrades),
-            ),
-        ],
-    ));
+        ));
     page.spacing(24)
     .padding(style::PANE_PADDING)
     .into()
