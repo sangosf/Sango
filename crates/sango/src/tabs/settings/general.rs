@@ -32,7 +32,13 @@ fn accent_choice(lang: &LanguageIdentifier, accent: config::AccentColor) -> Choi
     )
 }
 
-fn firmware_color_picker<'a>(lang: &LanguageIdentifier, selected: Option<u8>) -> Element<'a, Message> {
+/// The DS firmware color's dropdown with a swatch of the picked one
+/// (also on the welcome screen's Nickname page).
+pub(crate) fn firmware_color_picker<'a, M: Clone + 'a>(
+    lang: &LanguageIdentifier,
+    selected: Option<u8>,
+    on_selected: impl Fn(u8) -> M + 'a,
+) -> Element<'a, M> {
     use crate::ui::theme::DS_FIRMWARE_PALETTE;
     let names = [
         "greyish-blue", "brown", "red", "light-pink", "orange", "yellow", "lime", "light-green", "dark-green",
@@ -51,7 +57,7 @@ fn firmware_color_picker<'a>(lang: &LanguageIdentifier, selected: Option<u8>) ->
             ..Default::default()
         })
     });
-    row![widgets::picker(options, choice, |c: Choice<u8>| Message::FirmwareColorChanged(c.value))]
+    row![widgets::picker(options, choice, move |c: Choice<u8>| on_selected(c.value))]
         .push_maybe(swatch)
         .spacing(8)
         .align_y(iced::Alignment::Center)
@@ -174,7 +180,7 @@ pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a con
                 }),
                 option_row::<Message>(
                     t!(lang, "settings-ds-firmware-color"),
-                    firmware_color_picker(lang, config.firmware_color),
+                    firmware_color_picker(lang, config.firmware_color, Message::FirmwareColorChanged),
                 ),
             ],
         ),

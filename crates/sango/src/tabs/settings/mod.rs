@@ -32,6 +32,7 @@ use about::settings_about;
 pub use about::AboutMarkdown;
 use audio::settings_audio;
 use bindings::settings_input;
+pub(crate) use general::firmware_color_picker;
 use general::settings_general;
 use graphics::settings_graphics;
 use netplay::settings_netplay;

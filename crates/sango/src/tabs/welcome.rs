@@ -15,6 +15,7 @@ pub enum Message {
     Continue,
     LanguageSelected(LanguageIdentifier),
     UiScaleChanged(f32),
+    FirmwareColorChanged(u8),
     OpenRomsFolder,
     OpenSavesFolder,
     /// Rescan the roms and saves folders.
@@ -263,7 +264,7 @@ fn warning_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
 
 /// The first-launch setup screen, one page at a time: an introduction
 /// (with the UI scale), the ROMs, the saves (optional), then the
-/// nickname. The title,
+/// nickname and the DS firmware color. The title,
 /// language picker and page indicator stay on top of every page, the
 /// Back / Next (Finish) buttons at the bottom.
 pub fn view<'a>(
@@ -279,6 +280,7 @@ pub fn view<'a>(
     // just moving on).
     checking: bool,
     ui_scale: f32,
+    firmware_color: Option<u8>,
     // The Debug tab is on: the ROMs page shows its debug buttons.
     show_debug: bool,
 ) -> Element<'a, Message> {
@@ -583,15 +585,7 @@ pub fn view<'a>(
         text(t!(lang, "welcome-step-nickname-description"))
             .size(TEXT_CAPTION)
             .style(widgets::muted_text_style),
-        labeled::<Message>(
-            t!(lang, "settings-nickname"),
-            text_input("", &state.nickname_draft)
-                .on_input(Message::NicknameChanged)
-                .on_submit(Message::Continue)
-                .padding(STANDARD_PADDING)
-                .width(Length::Fixed(280.0))
-                .style(widgets::chunky_text_input),
-        ),
+        nickname_row(lang, &state.nickname_draft, firmware_color),
     ]
     .spacing(6);
 
@@ -680,6 +674,28 @@ pub fn view<'a>(
     iced::widget::stack![card, debug_buttons(&state.debug)].into()
 }
 
+/// The nickname box and, to its right, the DS firmware color. The box
+/// takes what width the color's names leave.
+fn nickname_row<'a>(lang: &LanguageIdentifier, nickname: &str, firmware_color: Option<u8>) -> Element<'a, Message> {
+    row![
+        labeled(
+            t!(lang, "settings-nickname"),
+            text_input("", nickname)
+                .on_input(Message::NicknameChanged)
+                .on_submit(Message::Continue)
+                .padding(STANDARD_PADDING)
+                .width(Fill)
+                .style(widgets::chunky_text_input),
+        ),
+        labeled(
+            t!(lang, "settings-ds-firmware-color"),
+            crate::tabs::settings::firmware_color_picker(lang, firmware_color, Message::FirmwareColorChanged),
+        ),
+    ]
+    .spacing(16)
+    .into()
+}
+
 /// The ROMs page's debug buttons, top left: a row per SF3 release and
 /// for Star Force 1 / 2, one button per state (the scan's first), the
 /// picked one lit, to see every text the page can show and when Next
@@ -756,6 +772,7 @@ mod tests {
                 false,
                 false,
                 1.25,
+                None,
                 false,
             );
             for size in [Size::new(960.0, 620.0), Size::new(1536.0, 864.0)] {
@@ -773,6 +790,44 @@ mod tests {
                     panel.bounds().width, size.width,
                 );
             }
+        }
+    }
+
+    /// Every language's color names, in the app's own fonts, leave the
+    /// nickname box a usable width inside the card.
+    #[test]
+    fn the_firmware_color_fits_beside_the_nickname() {
+        load_fonts();
+        let renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
+            crate::ui::style::DEFAULT_FONT,
+            Pixels(crate::ui::style::TEXT_BODY),
+        ));
+        // The card's width less its padding.
+        let width = 560.0 - 2.0 * 24.0;
+        for lang in SUPPORTED_LANGS.iter() {
+            for color in 0..sango_net_protocol::control::DS_FIRMWARE_COLOR_COUNT {
+                let mut row = nickname_row(lang, "Player", Some(color));
+                let mut tree = Tree::new(&row);
+                let limits = layout::Limits::new(Size::ZERO, Size::new(width, 200.0));
+                let node = row.as_widget_mut().layout(&mut tree, &renderer, &limits);
+                let [nickname, picker] = node.children() else { panic!("two controls") };
+                let (nickname, picker) = (nickname.bounds(), picker.bounds());
+                assert!(nickname.width >= 200.0, "{lang}, color {color}: nickname box {} wide", nickname.width);
+                assert!(picker.x + picker.width <= width, "{lang}, color {color}: past the card's edge");
+            }
+        }
+    }
+
+    fn load_fonts() {
+        let mut system = iced_tiny_skia::graphics::text::font_system().write().unwrap();
+        for font in [
+            crate::FONT_NOTO_SANS,
+            crate::FONT_NOTO_SANS_JP,
+            crate::FONT_NOTO_SANS_SC,
+            crate::FONT_NOTO_SANS_TC,
+            lucide_icons::LUCIDE_FONT_BYTES,
+        ] {
+            system.load_font(std::borrow::Cow::Borrowed(font));
         }
     }
 

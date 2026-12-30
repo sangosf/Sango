@@ -396,6 +396,11 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            M::FirmwareColorChanged(color) => {
+                self.config.firmware_color = Some(color);
+                self.persist_config();
+                iced::Task::none()
+            }
             M::Next if wizard && (page != Page::Roms || (roms_ready && !self.is_rescanning() && self.rom_actions.is_empty())) => {
                 self.welcome.page = page.next();
                 iced::Task::none()

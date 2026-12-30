@@ -78,6 +78,7 @@ impl App {
                 self.is_rescanning(),
                 !self.rom_actions.is_empty(),
                 self.config.ui_scale,
+                self.config.firmware_color,
                 self.config.show_debug_tab,
             )
             .map(Message::Welcome);
