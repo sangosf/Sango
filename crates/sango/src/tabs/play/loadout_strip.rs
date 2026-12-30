@@ -90,6 +90,7 @@ pub fn local_settings(
         blind_setup: lobby.blind_setup,
         spectators: lobby.spectators,
         firmware_color: config.firmware_color,
+        sf3_sim15: config.sf3_sim15,
     }
 }
 

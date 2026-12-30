@@ -87,27 +87,27 @@ pub enum SharedSetting {
     Sim15,
 }
 
-/// The settings that keep two players of `game` apart, from the sim
-/// version each reports: each with whether it is `local`'s side that has
-/// it off (else the other's). Empty when settings don't explain the
+/// The settings two players of `game` have different when their sim
+/// versions (`sims`: the local one, the other's) don't match: each with
+/// whether it is the local side that has it off (else the other's).
+/// `sim15` is each side's own sim 15 setting, which a sim version hides
+/// while the direct input is off. Empty when settings don't explain the
 /// difference, so one of the two builds is older.
-pub fn setting_mismatches(game: GameRef, local: u32, remote: u32) -> Vec<(SharedSetting, bool)> {
+pub fn setting_mismatches(game: GameRef, sims: (u32, u32), sim15: (bool, bool)) -> Vec<(SharedSetting, bool)> {
     #[cfg(feature = "gamesupport-sf3")]
     if is_sf3(game) {
-        return sf3_setting_mismatches(local, remote, sango_sf3::pvp::long_slices());
+        return sf3_setting_mismatches(sims, sim15);
     }
-    let _ = (game, local, remote);
+    let _ = (game, sims, sim15);
     Vec::new()
 }
 
-/// [`setting_mismatches`], with this side's own sim 15 setting, which its
-/// sim version doesn't tell while the direct input is off.
 #[cfg(feature = "gamesupport-sf3")]
-fn sf3_setting_mismatches(local: u32, remote: u32, local_sim15: bool) -> Vec<(SharedSetting, bool)> {
+fn sf3_setting_mismatches((local, remote): (u32, u32), sim15: (bool, bool)) -> Vec<(SharedSetting, bool)> {
     use sango_sf3::pvp::settings_of;
     let mut off = Vec::new();
-    // Another engine half is another build.
-    if local >> 16 != remote >> 16 {
+    // The same sim plays together, and another engine half is another build.
+    if local == remote || local >> 16 != remote >> 16 {
         return off;
     }
     let (Some(mine), Some(theirs)) = (settings_of(local as u16), settings_of(remote as u16)) else {
@@ -116,9 +116,10 @@ fn sf3_setting_mismatches(local: u32, remote: u32, local_sim15: bool) -> Vec<(Sh
     if mine.0 != theirs.0 {
         off.push((SharedSetting::DirectInput, !mine.0));
     }
-    let my_sim15 = mine.1.unwrap_or(local_sim15);
-    if theirs.1.is_some_and(|theirs| theirs != my_sim15) {
-        off.push((SharedSetting::Sim15, !my_sim15));
+    // What a sim tells goes before what its player reports.
+    let (mine, theirs) = (mine.1.unwrap_or(sim15.0), theirs.1.unwrap_or(sim15.1));
+    if mine != theirs {
+        off.push((SharedSetting::Sim15, !mine));
     }
     off
 }
@@ -689,20 +690,42 @@ mod tests {
     #[test]
     fn a_sim_mismatch_names_the_setting_that_is_off() {
         use SharedSetting::{DirectInput, Sim15};
-        let sim = |n: u32| (6 << 16) | n;
-        let check = |local, remote, sim15| sf3_setting_mismatches(sim(local), sim(remote), sim15);
-        assert_eq!(check(14, 15, false), [(Sim15, true)]);
-        assert_eq!(check(15, 14, true), [(Sim15, false)]);
-        assert_eq!(check(8, 14, false), [(DirectInput, true)]);
-        assert_eq!(check(14, 8, false), [(DirectInput, false)]);
-        // Both off here; the other way round, only what the peer's sim tells.
-        assert_eq!(check(8, 15, false), [(DirectInput, true), (Sim15, true)]);
-        assert_eq!(check(8, 15, true), [(DirectInput, true)]);
-        assert_eq!(check(15, 8, true), [(DirectInput, false)]);
+        // A player's sim and settings, from what they have on.
+        let player = |direct: bool, sim15: bool| {
+            let sim = match (direct, sim15) {
+                (false, _) => 8,
+                (true, false) => 14,
+                (true, true) => 15,
+            };
+            ((6 << 16) | sim, sim15)
+        };
+        let settings = [(false, false), (false, true), (true, false), (true, true)];
+        for mine in settings {
+            for theirs in settings {
+                let ((local, my_sim15), (remote, their_sim15)) = (player(mine.0, mine.1), player(theirs.0, theirs.1));
+                let mut expected = Vec::new();
+                // With the direct input off on both sides, sim 15 changes nothing.
+                if mine.0 || theirs.0 {
+                    if mine.0 != theirs.0 {
+                        expected.push((DirectInput, !mine.0));
+                    }
+                    if mine.1 != theirs.1 {
+                        expected.push((Sim15, !mine.1));
+                    }
+                }
+                assert_eq!(
+                    sf3_setting_mismatches((local, remote), (my_sim15, their_sim15)),
+                    expected,
+                    "{mine:?} against {theirs:?}"
+                );
+            }
+        }
         // An older or newer build, by the game's half or the engine's.
-        assert_eq!(check(14, 12, false), []);
-        assert_eq!(check(14, 16, false), []);
-        assert_eq!(sf3_setting_mismatches(sim(14), (5 << 16) | 15, false), []);
+        let sim = |n: u32| (6 << 16) | n;
+        let none = (false, false);
+        assert_eq!(sf3_setting_mismatches((sim(14), sim(12)), none), []);
+        assert_eq!(sf3_setting_mismatches((sim(14), sim(16)), none), []);
+        assert_eq!(sf3_setting_mismatches((sim(14), (5 << 16) | 15), none), []);
     }
 
     #[test]

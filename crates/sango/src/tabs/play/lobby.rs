@@ -397,11 +397,12 @@ impl<'a> Lobby<'a> {
     fn setting_mismatch(&self) -> Option<String> {
         use sango_library::game::SharedSetting;
         let lang = self.lang;
-        let local = self.state.local.as_ref()?.game_info.as_ref()?;
-        let remote = self.state.remote.as_ref()?.game_info.as_ref()?;
+        let (mine, theirs) = (self.state.local.as_ref()?, self.state.remote.as_ref()?);
+        let (local, remote) = (mine.game_info.as_ref()?, theirs.game_info.as_ref()?);
+        let sim15 = (mine.sf3_sim15, theirs.sf3_sim15);
         let (family, variant) = &local.family_and_variant;
         let game = sango_library::game::find_by_family_and_variant(family, *variant)?;
-        let lines: Vec<String> = sango_library::game::setting_mismatches(game, local.sim_version, remote.sim_version)
+        let lines: Vec<String> = sango_library::game::setting_mismatches(game, (local.sim_version, remote.sim_version), sim15)
             .into_iter()
             .map(|(setting, yours)| {
                 let setting = match setting {

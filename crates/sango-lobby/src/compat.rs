@@ -122,6 +122,7 @@ mod tests {
             blind_setup: false,
             spectators: Default::default(),
             firmware_color: None,
+            sf3_sim15: false,
             game_info: Some(protocol::GameInfo {
                 family_and_variant: ("example".into(), 0),
                 patch: None,

@@ -1156,6 +1156,7 @@ mod tests {
                 blind_setup: false,
             spectators: Default::default(),
                 firmware_color: None,
+                sf3_sim15: false,
                 game_info: Some(info),
             }
         };

@@ -140,4 +140,7 @@ pub mod derive;
 // alone (`sango_mods::apply::carry_over`), so the same Mod and Patches
 // now build a different cart than a 0x5f peer builds for them. The wire
 // format is unchanged; bumped so both PCs run the same carts.
-pub const PROTOCOL_VERSION: u32 = 0x60;
+// 0x61 (Sango): `Settings` carries the player's Star Force 3 sim 15
+// setting (`sf3_sim15`), so the lobby can name every setting that keeps
+// two players apart on both sides. Simulation is unchanged.
+pub const PROTOCOL_VERSION: u32 = 0x61;
