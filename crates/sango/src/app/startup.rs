@@ -49,10 +49,15 @@ impl App {
         let mut updater = updater::Updater::new(&updater_cache, config.allow_prerelease_upgrades);
         // Apply any installer left over from a previous
         // session BEFORE the UI comes up — if it succeeds,
-        // do_update exits the process here.
+        // do_update exits the process here. With automatic updates
+        // off, one left over is thrown away instead.
         if updater::AVAILABLE {
             let _ = std::fs::create_dir_all(&updater_cache);
-            updater.finish_update();
+            if config.enable_updater {
+                updater.finish_update();
+            } else {
+                updater.discard_downloads();
+            }
         }
         if updater::AVAILABLE && config.enable_updater {
             updater.set_enabled(true);

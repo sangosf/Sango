@@ -214,7 +214,7 @@ impl State {
             Message::ToggleFullscreen(b) => Some(ConfigChange::Fullscreen(b)),
             Message::ResolutionChanged((w, h)) => Some(ConfigChange::Resolution(w, h)),
             Message::UiScaleChanged(s) => Some(ConfigChange::UiScale(s)),
-            Message::ToggleEnableUpdater(b) => Some(ConfigChange::EnableUpdater(b)),
+            Message::ToggleDisableUpdater(b) => Some(ConfigChange::EnableUpdater(!b)),
             Message::ToggleAllowPrereleaseUpgrades(b) => Some(ConfigChange::AllowPrereleaseUpgrades(b)),
             Message::VolumeChanged(v) => Some(ConfigChange::Volume(v)),
             Message::ToggleKeepAudioPitch(b) => Some(ConfigChange::KeepAudioPitch(b)),

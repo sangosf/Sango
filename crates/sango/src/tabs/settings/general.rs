@@ -200,25 +200,29 @@ pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a con
             )],
         ),
     ];
-    // No Updates group while Sango has no release feed of its own
-    // (see `updater::AVAILABLE`).
-    let page = if crate::updater::AVAILABLE {
-        page.push(settings_group(
-            t!(lang, "settings-group-updates"),
-            vec![
-                option_row(
-                    t!(lang, "settings-enable-updater"),
-                    toggle(config.enable_updater, Message::ToggleEnableUpdater),
-                ),
-                option_row(
-                    t!(lang, "settings-allow-prerelease-upgrades"),
-                    toggle(config.allow_prerelease_upgrades, Message::ToggleAllowPrereleaseUpgrades),
-                ),
-            ],
-        ))
+    // A build without an updater (see `updater::AVAILABLE`) still shows
+    // the settings, saying it doesn't update: what is picked here is
+    // kept for a build that does.
+    let updater_note = if crate::updater::AVAILABLE {
+        t!(lang, "settings-disable-updater-note")
     } else {
-        page
+        t!(lang, "settings-disable-updater-note-unavailable")
     };
+    let page = page.push(settings_group(
+        t!(lang, "settings-group-updates"),
+        vec![
+            widgets::option_row_noted(
+                t!(lang, "settings-disable-updater"),
+                updater_note,
+                true,
+                toggle(!config.enable_updater, Message::ToggleDisableUpdater),
+            ),
+            option_row(
+                t!(lang, "settings-allow-prerelease-upgrades"),
+                toggle(config.allow_prerelease_upgrades, Message::ToggleAllowPrereleaseUpgrades),
+            ),
+        ],
+    ));
     page.spacing(24)
     .padding(style::PANE_PADDING)
     .into()

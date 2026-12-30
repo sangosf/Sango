@@ -91,7 +91,8 @@ pub enum Message {
     /// New windowed size picked, as `(width, height)`.
     ResolutionChanged((f32, f32)),
     UiScaleChanged(f32),
-    ToggleEnableUpdater(bool),
+    /// Ticked = no automatic updates (`enable_updater` off).
+    ToggleDisableUpdater(bool),
     ToggleAllowPrereleaseUpgrades(bool),
     VolumeChanged(f32),
     ToggleKeepAudioPitch(bool),

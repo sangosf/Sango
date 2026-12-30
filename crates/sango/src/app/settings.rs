@@ -46,7 +46,7 @@ impl App {
             }
             // Kicks the installer and exits the process on success.
             Some(E::InstallUpdate) => {
-                if crate::updater::AVAILABLE {
+                if crate::updater::AVAILABLE && self.config.enable_updater {
                     self.updater.finish_update();
                 }
                 return iced::Task::none();

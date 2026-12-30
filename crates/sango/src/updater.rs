@@ -25,8 +25,9 @@ use tokio::io::AsyncWriteExt;
 // from a stable-channel user, and then only until the next stable).
 /// Off until Sango has a release feed of its own: the URL below is
 /// upstream Tango's, so updating would replace Sango with Tango. While
-/// false the updater never starts, a downloaded installer is never run
-/// and Settings/About don't show updater controls.
+/// false the updater never starts and a downloaded installer is never
+/// run; Settings still shows the setting, saying this build doesn't
+/// update, and About shows no updater status.
 pub const AVAILABLE: bool = false;
 
 const GITHUB_RELEASES_URL: &str = "https://api.github.com/repos/tangobattle/tango/releases?per_page=10";
@@ -188,6 +189,14 @@ impl Updater {
         }
     }
 
+    /// Throws away a downloaded installer, whole or partial, so turning
+    /// automatic updates off also cancels one waiting for the next start.
+    pub fn discard_downloads(&self) {
+        for name in [PENDING_FILENAME, INCOMPLETE_FILENAME, IN_PROGRESS_FILENAME] {
+            let _ = std::fs::remove_file(self.path.join(name));
+        }
+    }
+
     pub fn status_blocking(&self) -> Status {
         self.status.blocking_lock().clone()
     }
@@ -197,6 +206,17 @@ impl Updater {
             self.start();
         } else {
             self.stop();
+            self.discard_downloads();
+            // The task holds the lock only between awaits, never across
+            // one, so this waits at most for one assignment. Not
+            // `blocking_lock`, which panics on a runtime thread.
+            loop {
+                if let Ok(mut status) = self.status.try_lock() {
+                    *status = Status::UpToDate { release: None };
+                    break;
+                }
+                std::thread::yield_now();
+            }
         }
     }
 
@@ -220,6 +240,7 @@ impl Updater {
         let allow_prerelease = self.allow_prerelease_upgrades;
         let releases_url = self.releases_url.clone();
 
+        let cancelled = cancellation_token.clone();
         tokio::task::spawn(async move {
             // ETag of the last poll we fully processed. GitHub honors
             // If-None-Match with a 304 (which doesn't count against
@@ -344,6 +365,11 @@ impl Updater {
                                 total,
                             };
                         }
+                    }
+                    // Turned off mid-download: keep nothing.
+                    if cancelled.is_cancelled() {
+                        let _ = std::fs::remove_file(&incomplete_path);
+                        return Ok(());
                     }
                     std::fs::rename(incomplete_path, path.join(PENDING_FILENAME))?;
                     *status.lock().await = Status::ReadyToUpdate { release };
@@ -494,7 +520,8 @@ mod tests {
                 break;
             }
         }
-        updater.set_enabled(false);
+        // Stopped the way quitting stops it, which keeps a download.
+        drop(updater);
         let downloads = downloads.load(std::sync::atomic::Ordering::SeqCst);
         (status, dir, downloads)
     }
@@ -539,6 +566,24 @@ mod tests {
         assert_eq!(release.version, "1.0.0".parse().unwrap());
         assert_eq!(downloads, 0);
         assert!(!dir.path().join(PENDING_FILENAME).exists());
+    }
+
+    #[tokio::test]
+    async fn turning_off_discards_the_download() {
+        let dir = CacheDir::new();
+        let (url, _) = serve(&[("v1.0.1", false)]);
+        let mut updater = Updater::with_source(dir.path(), &url, "1.0.0".parse().unwrap(), false);
+        updater.set_enabled(true);
+        for _ in 0..200 {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            if matches!(*updater.status.lock().await, Status::ReadyToUpdate { .. }) {
+                break;
+            }
+        }
+        assert!(dir.path().join(PENDING_FILENAME).exists());
+        updater.set_enabled(false);
+        assert!(!dir.path().join(PENDING_FILENAME).exists());
+        assert_eq!(updater.status.lock().await.clone(), Status::UpToDate { release: None });
     }
 
     #[tokio::test]
