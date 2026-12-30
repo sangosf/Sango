@@ -103,7 +103,9 @@ pub fn build(
     // The game's own cart, what a replacement is compared with and what a
     // replacement's patch applies to.
     let patches = stack.iter().any(|p| {
-        p.manifest.changes.iter().any(|c| matches!(c, Change::ReplaceFile { patch: Some(_), .. }))
+        p.manifest.changes.iter().any(|c| {
+            matches!(c, Change::ReplaceFile { patch: Some(_), .. } | Change::AddFile { patch: Some(_), .. })
+        })
     });
     let pristine = if stack.len() > 1 || patches { Some(Cart::parse(clean.clone())?) } else { None };
     let mut rom = clean;
@@ -187,16 +189,32 @@ fn apply_one(
 
     for change in package.manifest.changes.iter().filter(|c| c.applies_to(target)) {
         match change {
-            Change::AddFile { file, from_package, .. } => {
+            Change::AddFile {
+                file,
+                from_package,
+                patch,
+                patch_of,
+                ..
+            } => {
                 cart = flush(cart, &mut pending)?;
-                let data = package
-                    .files
-                    .get(from_package)
-                    .ok_or_else(|| Error::MissingPackageFile {
-                        package: label.clone(),
-                        file: from_package.clone(),
-                    })?
-                    .clone();
+                let path = from_package.as_ref().or(patch.as_ref()).expect("validated");
+                let raw = package.files.get(path).ok_or_else(|| Error::MissingPackageFile {
+                    package: label.clone(),
+                    file: path.clone(),
+                })?;
+                let data = match patch_of {
+                    Some(of) => {
+                        let of: Region = of.parse()?;
+                        let own = pristine
+                            .and_then(|p| p.get(&of))
+                            .ok_or_else(|| Error::NoSuchRegion(of.clone()))?;
+                        bps::Patch::decode(raw)
+                            .map_err(|e| Error::Bps(label.clone(), e.to_string()))?
+                            .apply(own)
+                            .map_err(|e| Error::Bps(label.clone(), format!("{file}: {e}")))?
+                    }
+                    None => raw.clone(),
+                };
                 let added = cart.with_additions(
                     &[crate::nds::NewFile {
                         path: file.clone(),

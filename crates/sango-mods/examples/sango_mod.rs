@@ -61,7 +61,12 @@ fn pack(folder: &Path, out: Option<PathBuf>) -> Result<PathBuf, String> {
             }
             | Change::ReplaceFile { patch: Some(name), .. } => name,
             Change::Bps { patch, .. } => patch,
-            Change::AddFile { from_package, .. } | Change::AddOverlay { from_package, .. } => from_package,
+            Change::AddFile {
+                from_package: Some(name),
+                ..
+            }
+            | Change::AddFile { patch: Some(name), .. } => name,
+            Change::AddOverlay { from_package, .. } => from_package,
             _ => continue,
         };
         let data = std::fs::read(folder.join(name)).map_err(|e| format!("{name}: {e}"))?;
@@ -182,6 +187,52 @@ fn strip(folder: &Path, roms: &[String]) -> Result<(), String> {
                         from_package: None,
                         patch: Some(name),
                         games: if groups.len() == 1 { filter.clone() } else { Some(list.clone()) },
+                    });
+                }
+            }
+            Change::AddFile { file, from_package: Some(path), games: filter, .. } => {
+                let new = std::fs::read(folder.join(&path)).map_err(|e| format!("{path}: {e}"))?;
+                // What each version's cart gives it, one patch per
+                // distinct cart region.
+                let mut groups: Vec<(Option<(sango_mods::Region, Vec<u8>)>, Vec<RomTarget>)> = Vec::new();
+                for g in &games {
+                    let cart = clean(*g).ok_or_else(|| format!("{file}: give the clean ROM for {g}"))?;
+                    let started = std::time::Instant::now();
+                    let found = sango_mods::own::sources(cart, &[&new]).remove(0);
+                    println!("{file} on {g}: searched in {:.0?}, {found:?}", started.elapsed());
+                    let own = found.map(|(region, _)| {
+                        let data = cart.get(&region).unwrap_or_default().to_vec();
+                        (region, data)
+                    });
+                    match groups.iter_mut().find(|(o, _)| *o == own) {
+                        Some((_, list)) => list.push(*g),
+                        None => groups.push((own, vec![*g])),
+                    }
+                }
+                let one = groups.len() == 1;
+                for (i, (own, list)) in groups.into_iter().enumerate() {
+                    let games = if one { filter.clone() } else { Some(list) };
+                    let Some((region, own)) = own else {
+                        changes.push(Change::AddFile {
+                            file: file.clone(),
+                            from_package: Some(path.clone()),
+                            patch: None,
+                            patch_of: None,
+                            games,
+                        });
+                        continue;
+                    };
+                    let patch = sango_mods::bps_encode::encode(&own, &new);
+                    let name = if one { format!("{path}.bps") } else { format!("{path}.{i}.bps") };
+                    let carried = sango_mods::bps_encode::new_bytes(&patch).map_err(|e| e.to_string())?;
+                    println!("{file}: {} bytes -> {name}, from {region} ({} bytes, {carried} new)", new.len(), patch.len());
+                    std::fs::write(folder.join(&name), &patch).map_err(|e| format!("{name}: {e}"))?;
+                    changes.push(Change::AddFile {
+                        file: file.clone(),
+                        from_package: None,
+                        patch: Some(name),
+                        patch_of: Some(region.to_string()),
+                        games,
                     });
                 }
             }

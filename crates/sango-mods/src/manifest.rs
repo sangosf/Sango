@@ -522,7 +522,16 @@ pub enum Change {
     /// renumbered for it (see [`crate::nds::Cart::with_additions`]).
     AddFile {
         file: String,
-        from_package: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from_package: Option<String>,
+        /// Instead of `from_package`: a BPS patch inside the package that
+        /// turns `patch_of`, a region of the clean cart, into the new
+        /// file, so what the file copies from the game comes from the
+        /// player's own cart (see [`crate::own`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        patch: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        patch_of: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         games: Option<Vec<RomTarget>>,
     },
@@ -668,7 +677,20 @@ impl Manifest {
                 // A Patch may carry one too: it then has to go on a plain
                 // cart, which apply::build checks.
                 Change::Bps { .. } => {}
-                Change::AddFile { file, .. } => {
+                Change::AddFile {
+                    file,
+                    from_package,
+                    patch,
+                    patch_of,
+                    ..
+                } => {
+                    match (from_package, patch, patch_of) {
+                        (Some(_), None, None) => {}
+                        (None, Some(_), Some(of)) => {
+                            of.parse::<Region>()?;
+                        }
+                        _ => return bad(format!("{file}: give from_package, or patch and patch_of")),
+                    }
                     if !matches!(file.parse::<Region>()?, Region::File(_)) {
                         return bad(format!("{file}: add_file adds a file; use add_overlay for code"));
                     }

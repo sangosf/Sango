@@ -116,6 +116,18 @@ file = "datbin/jpn/font12_12.bin"
 from_package = "files/font12_12.bin"
 ```
 
+When the new file copies something from the game (a font built from the game's own letters, say), ship a patch instead, so the package carries only what's new. `patch_of` names the part of the game it starts from:
+
+```toml
+[[changes]]
+type = "add_file"
+file = "datbin/jpn/font12_12.bin"
+patch = "files/font12_12.bin.bps"
+patch_of = "arm9"
+```
+
+**Package a Mod or Patch** and `sango_mod diff` look for such copies and write it this way by themselves; `sango_mod strip <folder> <clean.nds> …` does it for a package you already have. Only exact copies are found.
+
 **Add an ARM9 overlay** (new code). It has to take the next free overlay id; the fields are its overlay table entry, which the game loads it by. Its file goes after the last overlay's.
 
 ```toml

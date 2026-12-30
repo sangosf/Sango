@@ -586,6 +586,35 @@ fn reload_editor_defaults_to_mods_only() {
 }
 
 #[test]
+fn a_new_file_copied_from_the_game_ships_as_a_patch_of_it() {
+    // Varied bytes in a.bin, and a new file holding a run of them (at no
+    // round offset) between bytes of its own.
+    let own: Vec<u8> = (0..0x300u32).map(|i| (i * i * 7 + i / 3) as u8).collect();
+    let clean = Cart::parse(test_rom()).unwrap().rebuild(&[(file("a.bin"), own.clone())].into()).unwrap();
+    let mut new = vec![9u8; 100];
+    new.extend((0..28u8).map(|i| i.wrapping_mul(31)));
+    new.extend_from_slice(&own[0x35..0x235]);
+    new.extend((0..90u8).map(|i| i ^ 0x5a));
+    let edited = Cart::parse(clean.clone())
+        .unwrap()
+        .with_additions(&[crate::nds::NewFile { path: "dir/c.bin".into(), data: new.clone() }], &[])
+        .unwrap();
+    let pairs = [crate::diff::Pair { target: target("CRBE_00"), clean, edited }];
+    let (package, _) = crate::diff::package("copies", &pairs).unwrap();
+    let Change::AddFile { from_package: None, patch: Some(path), patch_of: Some(of), .. } = &package.manifest.changes[0] else {
+        panic!("{:?}", package.manifest.changes);
+    };
+    assert_eq!(of, "a.bin");
+    assert!(crate::bps_encode::new_bytes(&package.files[path]).unwrap() < 0x100);
+    assert!(crate::diff::check(&package, &pairs).unwrap().is_empty());
+    // And through its file.
+    let mut raw = std::io::Cursor::new(Vec::new());
+    crate::package::write(&package, None, &mut raw).unwrap();
+    let (read, _) = crate::package::read(raw).unwrap();
+    assert!(crate::diff::check(&read, &pairs).unwrap().is_empty());
+}
+
+#[test]
 fn files_and_overlays_can_be_added() {
     let add = |file: &str, with: &str| format!("[[changes]]\ntype = \"add_file\"\nfile = \"{file}\"\nfrom_package = \"{with}\"\n");
     let overlay = "[[changes]]\ntype = \"add_overlay\"\noverlay = 2\nfrom_package = \"ov\"\nram_address = 0x02100000\nbss_size = 0x10\n";

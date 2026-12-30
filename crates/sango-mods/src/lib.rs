@@ -20,6 +20,7 @@ pub mod footprint;
 pub mod index;
 pub mod manifest;
 pub mod nds;
+pub mod own;
 pub mod package;
 
 pub use apply::{build, Built, Package};
