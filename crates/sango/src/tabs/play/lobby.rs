@@ -50,6 +50,7 @@ const LEAVE_PAD: [f32; 2] = [10.0, 12.0];
 const READY_TEXT: f32 = 16.0;
 const READY_PAD: [f32; 2] = [10.0, 16.0];
 const READY_ICON_GAP: f32 = 8.0;
+const READY_HEIGHT: f32 = READY_TEXT * 1.3 + 2.0 * READY_PAD[0];
 /// The least room the status gets beside the controls. With less than
 /// this the settings go on a line of their own.
 const STATUS_MIN_WIDTH: f32 = 200.0;
@@ -174,8 +175,9 @@ impl<'a> Lobby<'a> {
     /// they need them. Leave and Ready always keep their full size.
     fn command_pane(&self, status: &Status<'_>, compat_ok: bool, failed: bool, stacked: bool) -> Element<'a, Message> {
         // 2 px between the lines: all three (status, connection,
-        // Frame Delay warning) then fit in COMMAND_BAR_CONTENT, so the
-        // warning coming and going doesn't change the bar's height.
+        // Frame Delay warning) then fit in COMMAND_BAR_CONTENT while each
+        // is one line, so the warning coming and going doesn't change the
+        // bar's height there.
         //
         // A setting that keeps the players apart is named on lines of its
         // own over the bar instead: the status is too narrow for that.
@@ -196,32 +198,32 @@ impl<'a> Lobby<'a> {
             status_col = status_col.push(line);
         }
         // Leave's wrapper carries the bar's fixed content height (see
-        // COMMAND_BAR_CONTENT) — a strut, not a clip: if the failure
-        // text ever wraps taller, the row still grows around it. The
+        // COMMAND_BAR_CONTENT) — a strut, not a clip: if the
+        // status wraps taller, the row still grows around it. The
         // status stack soaks up the slack so the settings + Ready
         // stay packed against the right edge; Leave sits tighter to
         // the status than the right-side zones sit to each other —
         // they read as one "where things stand" group.
-        let leave = container(self.leave_button())
-            .height(Length::Fixed(COMMAND_BAR_CONTENT))
-            .align_y(iced::alignment::Vertical::Center);
         let bar: Element<'a, Message> = if stacked {
-            let top = row![leave, status_col.width(Fill), self.ready_button(compat_ok)]
+            // Leave and Ready stay at the top beside a status of any
+            // height; a shorter one is centered on them.
+            let status_box = row![
+                iced::widget::Space::new().height(Length::Fixed(READY_HEIGHT)),
+                status_col.width(Fill)
+            ]
+            .align_y(Alignment::Center);
+            let top = row![self.leave_button(), status_box, self.ready_button(compat_ok)]
                 .spacing(LEAVE_SPACING)
-                .align_y(Alignment::Center);
-            column![top, self.settings_cluster()].spacing(8).into()
+                .align_y(Alignment::Start);
+            column![top, self.settings_cluster()].spacing(10).into()
         } else {
-            // While the bar holds its settings, the status stack keeps the
-            // bar's height whatever lines it shows (centered in it), so the
-            // Frame Delay warning appearing moves nothing else. A failed
-            // lobby's status may wrap taller: the row grows around it then.
-            let mut status_box = container(status_col).width(Length::Fill);
-            if !failed {
-                status_box = status_box
-                    .height(Length::Fixed(COMMAND_BAR_CONTENT))
-                    .align_y(iced::alignment::Vertical::Center);
-            }
-            let left = row![leave, status_box]
+            let leave = container(self.leave_button())
+                .height(Length::Fixed(COMMAND_BAR_CONTENT))
+                .align_y(iced::alignment::Vertical::Center);
+            // The row grows when the status needs more lines than fit (a
+            // Frame Delay warning in a narrower window), with the controls
+            // in the middle of it.
+            let left = row![leave, status_col.width(Fill)]
                 .spacing(LEAVE_SPACING)
                 .align_y(Alignment::Center)
                 .width(Length::Fill);
