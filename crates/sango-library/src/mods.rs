@@ -387,8 +387,12 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
         );
     }
 
-    // Loose packages anywhere under the mods folder.
-    for entry in listing.entries() {
+    // Loose packages anywhere under the mods folder. Copies left from a
+    // web list that isn't read any more come last: a package made here
+    // under the same version is the one to show.
+    let fetched = |e: &&FileEntry| e.path.starts_with(remote_dir(config)) || e.path.starts_with(config.mods_path().join("sango"));
+    let (left_over, own): (Vec<_>, Vec<_>) = listing.entries().iter().partition(fetched);
+    for entry in own.into_iter().chain(left_over) {
         let path = &entry.path;
         let bundled = config.bundled_mods_dir.as_ref().is_some_and(|d| path.starts_with(d));
         if path.extension().is_none_or(|e| e != sango_mods::package::EXTENSION)
@@ -1554,6 +1558,23 @@ bytes = \"00\"
         assert_eq!(rescan().await.len(), 1);
         assert!(find("offered", &v).is_none() && can_download("offered", &v));
         *OFFERS.write().unwrap() = None;
+    }
+
+    #[tokio::test]
+    async fn a_package_made_here_comes_before_a_web_list_left_behind() {
+        let _turn = SCAN_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let storage = Timed::default();
+        let mut config = Config::default();
+        config.data_path = PathBuf::from("/left");
+        config.main_mod_list = "off".into();
+        let (_, old) = titled("zz_made", "old");
+        let (_, new) = titled("zz_made", "new");
+        storage.write(&remote_dir(&config).join("zz_made-1.0.0.sangomod"), &old).unwrap();
+        storage.write(&config.mods_path().join("zz_made-1.0.0.sangomod"), &new).unwrap();
+        let listing = storage.list(&scan_roots(&config)).await;
+        scan(&storage, &config, &listing);
+        let found = find("zz_made", &semver::Version::new(1, 0, 0)).unwrap();
+        assert_eq!(found.manifest.title, "new");
     }
 
     #[tokio::test]
