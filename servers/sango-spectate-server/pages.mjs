@@ -1066,7 +1066,7 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
       if (!shotsDir || !sendFile(res, head, join(shotsDir, shot[1]), "image/webp")) notFound(res, head);
       return;
     }
-    const mod = /^\/mods\/(index\.json|[a-z0-9_]+-\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\.sangomod)$/.exec(path);
+    const mod = /^\/mods\/(index\.json|[A-Za-z0-9][A-Za-z0-9_-]*-\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\.sangomod)$/.exec(path);
     if (mod) {
       if (!modsDir || !sendModFile(res, head, req, mod[1])) notFound(res, head);
       return;
