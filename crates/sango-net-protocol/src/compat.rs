@@ -19,7 +19,16 @@ pub struct Facts {
     pub matching_mods: bool,
     /// A package the opponent uses that isn't here yet, to download.
     pub missing_package: Option<(String, semver::Version)>,
-    /// A package the opponent uses that is here under the same name and
-    /// version, but does something else to the ROM.
-    pub different_package: Option<(String, semver::Version)>,
+    /// A package either player uses that both have under one name and
+    /// version, but that does different things to the ROM.
+    pub different_package: Option<DifferentPackage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DifferentPackage {
+    pub name: String,
+    pub version: semver::Version,
+    /// Whether our file is the one on Sango's mod list (then theirs
+    /// isn't). `None`: the list doesn't have this version.
+    pub ours_is_listed: Option<bool>,
 }

@@ -566,10 +566,15 @@ impl<'a> Lobby<'a> {
                     Verdict::SimVersionTooNew => t!(lang, "lobby-compat-sim-too-new"),
                     Verdict::DifferentMatchTypes => t!(lang, "lobby-compat-match-mismatch"),
                     Verdict::DifferentMods => t!(lang, "lobby-compat-mods-mismatch"),
-                    Verdict::DifferentFiles { name, version } => {
-                        let title = crate::library::mods::find(name, version)
-                            .map_or_else(|| name.clone(), |p| p.manifest.title.clone());
-                        t!(lang, "lobby-compat-mods-different-files", package = format!("{title} {version}"))
+                    Verdict::DifferentFiles(d) => {
+                        let title = crate::library::mods::find(&d.name, &d.version)
+                            .map_or_else(|| d.name.clone(), |p| p.manifest.title.clone());
+                        let package = format!("{title} {}", d.version);
+                        match d.ours_is_listed {
+                            Some(true) => t!(lang, "lobby-compat-mods-theirs-not-listed", package = package),
+                            Some(false) => t!(lang, "lobby-compat-mods-ours-not-listed", package = package),
+                            None => t!(lang, "lobby-compat-mods-different-files", package = package),
+                        }
                     }
                 };
                 let style: fn(&iced::Theme) -> iced::widget::text::Style = if status.compat_ok() {

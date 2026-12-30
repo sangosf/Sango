@@ -125,6 +125,7 @@ mod tests {
             spectators: Default::default(),
             firmware_color: None,
             sf3_sim15: false,
+            peer_mods: Vec::new(),
             game_info: Some(protocol::GameInfo {
                 family_and_variant: ("example".into(), 0),
                 patch: None,

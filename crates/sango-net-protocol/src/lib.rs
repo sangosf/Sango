@@ -145,5 +145,7 @@ pub mod derive;
 // two players apart on both sides. Simulation is unchanged.
 // 0x62 (Sango): `PatchInfo` carries a hash of what the sender's copy of
 // the Mod or Patch does to the ROM, and the lobby refuses two different
-// files under one name and version. Simulation is unchanged.
+// files under one name and version. `Settings` also carries the sender's
+// copies of the packages the receiver uses, so both lobbies say so.
+// Simulation is unchanged.
 pub const PROTOCOL_VERSION: u32 = 0x62;

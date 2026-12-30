@@ -91,6 +91,12 @@ pub fn local_settings(
         spectators: lobby.spectators,
         firmware_color: config.firmware_color,
         sf3_sim15: config.sf3_sim15,
+        peer_mods: lobby
+            .remote
+            .as_ref()
+            .and_then(|remote| remote.game_info.as_ref())
+            .map(|info| crate::library::mods::copies_of(&info.mods))
+            .unwrap_or_default(),
     }
 }
 

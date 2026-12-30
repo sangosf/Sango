@@ -170,6 +170,10 @@ pub struct Settings {
     /// doesn't tell it while their direct wireless input is off, and the
     /// lobby names every setting the two players differ on.
     pub sf3_sim15: bool,
+    /// The sender's copies of the packages the receiver uses, so the
+    /// receiver hears about a different file too, even when the sender
+    /// doesn't use the package.
+    pub peer_mods: Vec<PatchInfo>,
 }
 
 pub const DS_FIRMWARE_COLOR_COUNT: u8 = 16;

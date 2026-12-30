@@ -61,7 +61,7 @@ pub enum Verdict {
     DifferentMods,
     /// Both have this package, but the two files do different things to
     /// the ROM, so the match would desync.
-    DifferentFiles { name: String, version: semver::Version },
+    DifferentFiles(sango_net_protocol::compat::DifferentPackage),
     /// Tags agree but the picked match types diverge.
     DifferentMatchTypes,
 }
@@ -83,8 +83,8 @@ pub fn check(local: &protocol::Settings, remote: &protocol::Settings, facts: Fac
     if let Some((name, version)) = facts.missing_package.clone() {
         return Verdict::MissingPatch { name, version };
     }
-    if let Some((name, version)) = facts.different_package.clone() {
-        return Verdict::DifferentFiles { name, version };
+    if let Some(different) = facts.different_package.clone() {
+        return Verdict::DifferentFiles(different);
     }
     if !facts.matching_mods {
         return Verdict::DifferentMods;
@@ -129,6 +129,7 @@ mod tests {
             spectators: Default::default(),
             firmware_color: None,
             sf3_sim15: false,
+            peer_mods: Vec::new(),
             game_info: Some(protocol::GameInfo {
                 family_and_variant: ("example".into(), 0),
                 patch: None,
@@ -198,10 +199,14 @@ mod tests {
             Verdict::MissingPatch { .. }
         ));
         let different = Facts {
-            different_package: Some(("patch".into(), semver::Version::new(1, 0, 0))),
+            different_package: Some(sango_net_protocol::compat::DifferentPackage {
+                name: "patch".into(),
+                version: semver::Version::new(1, 0, 0),
+                ours_is_listed: None,
+            }),
             ..facts()
         };
-        assert!(matches!(check(&local, &remote, different), Verdict::DifferentFiles { .. }));
+        assert!(matches!(check(&local, &remote, different), Verdict::DifferentFiles(_)));
         remote.game_info.as_mut().unwrap().sim_version = 2;
         assert_eq!(check(&local, &remote, facts()), Verdict::SimVersionTooOld);
         remote.game_info.as_mut().unwrap().sim_version = 4;

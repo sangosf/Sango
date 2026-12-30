@@ -229,11 +229,16 @@ impl Catalog {
                 .game_info
                 .iter()
                 .flat_map(|info| &info.mods)
+                .chain(&remote.peer_mods)
                 .find(|p| {
                     let ours = crate::mods::find(&p.name, &p.version).map(|ours| ours.rom_hash());
                     ours.zip(p.hash).is_some_and(|(ours, theirs)| ours != theirs)
                 })
-                .map(|p| (p.name.clone(), p.version.clone())),
+                .map(|p| sango_net_protocol::compat::DifferentPackage {
+                    name: p.name.clone(),
+                    version: p.version.clone(),
+                    ours_is_listed: crate::mods::is_the_listed_file(&p.name, &p.version),
+                }),
         }
     }
 

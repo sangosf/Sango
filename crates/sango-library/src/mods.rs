@@ -342,6 +342,7 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
     let mut listed_files = std::collections::HashSet::new();
     let mut redacted = std::collections::BTreeSet::new();
     let mut offers = Vec::new();
+    let mut main_offers = 0;
     // The lists fetched from the web, each kept with its packages.
     for remote in &settings.remotes {
         let list_path = remote.dir.join(sango_mods::index::FILE_NAME);
@@ -362,7 +363,16 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
                 &mut reads,
             );
         }
+        if remote.dir == config.mods_path().join("sango") {
+            main_offers = offers.len();
+        }
     }
+    // The main list is read first, so its entry is each key's first.
+    let main_hashes: Vec<(ModKey, String)> = if config.main_mod_list.trim().eq_ignore_ascii_case("off") {
+        Vec::new()
+    } else {
+        offers.iter().take(main_offers).filter_map(|o: &Offer| Some((o.key(), o.entry.sha256.clone()?))).collect()
+    };
     if let Source::Local(list_path) = &settings.source {
         let base = list_path.parent().map(Path::to_path_buf).unwrap_or_default();
         if *list_path == config.mods_path().join(sango_mods::index::FILE_NAME) && !storage.is_file(list_path) {
@@ -415,6 +425,25 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
     // keyed by it (the save rows' and the editor's modded card art) stays
     // good, so saving a save doesn't flash the clean cart's art while
     // they're rebuilt (owner, 2026-12-15).
+    // The main list's files against the ones here. Its own downloads were
+    // checked as they were read.
+    let main_dir = config.mods_path().join("sango");
+    let mut listed_file = std::collections::BTreeMap::new();
+    for (key, sha256) in main_hashes {
+        let Some(file) = packages
+            .iter()
+            .find(|p| p.manifest.name == key.0 && p.manifest.version == key.1)
+            .and_then(|p| p.file.as_ref())
+        else {
+            continue;
+        };
+        let same = file.starts_with(&main_dir)
+            || match storage.read(file) {
+                Ok(raw) => sango_mods::index::sha256_hex(&raw).eq_ignore_ascii_case(&sha256),
+                Err(_) => continue,
+            };
+        listed_file.insert(key, same);
+    }
     let mut seen = std::collections::HashSet::new();
     offers.retain(|o| {
         let here = packages.iter().any(|p| p.manifest.name == o.name && p.manifest.version == o.version);
@@ -428,6 +457,7 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
         *catalog = Some(Arc::new(packages));
     }
     *REDACTED.write().unwrap() = redacted;
+    *LISTED_FILE.write().unwrap() = listed_file;
     *OFFERS.write().unwrap() = Some(Arc::new(offers));
     *LAST_SCAN.lock().unwrap() = reads.tracked.then(|| {
         let key = ScanKey {
@@ -539,6 +569,33 @@ static REDACTED: RwLock<std::collections::BTreeSet<ModKey>> = RwLock::new(std::c
 /// Whether a list says nobody should pick this version any more.
 pub fn is_redacted(name: &str, version: &semver::Version) -> bool {
     REDACTED.read().unwrap().contains(&(name.to_owned(), version.clone()))
+}
+
+/// For each package here that Sango's main list has too: whether the
+/// file here is the one the list gives. Set by [`scan`].
+static LISTED_FILE: RwLock<std::collections::BTreeMap<ModKey, bool>> = RwLock::new(std::collections::BTreeMap::new());
+
+/// Whether the file here is the one on Sango's main list; `None` when
+/// the list doesn't have this version (or it isn't here).
+pub fn is_the_listed_file(name: &str, version: &semver::Version) -> Option<bool> {
+    LISTED_FILE.read().unwrap().get(&(name.to_owned(), version.clone())).copied()
+}
+
+/// This player's copies of the packages `theirs` names, for the lobby to
+/// compare (`Settings::peer_mods`). Only those that are here.
+pub fn copies_of(
+    theirs: &[sango_net_protocol::control::PatchInfo],
+) -> Vec<sango_net_protocol::control::PatchInfo> {
+    theirs
+        .iter()
+        .filter_map(|p| {
+            Some(sango_net_protocol::control::PatchInfo {
+                name: p.name.clone(),
+                version: p.version.clone(),
+                hash: Some(find(&p.name, &p.version)?.rom_hash()),
+            })
+        })
+        .collect()
 }
 
 /// A package version a web list has that isn't here: it can be
@@ -1161,6 +1218,7 @@ mod tests {
             spectators: Default::default(),
                 firmware_color: None,
                 sf3_sim15: false,
+                peer_mods: Vec::new(),
                 game_info: Some(info),
             }
         };
@@ -1182,7 +1240,18 @@ mod tests {
         assert_eq!(catalog.compatibility_facts(&without, &with).different_package, None);
         let mut other = with.clone();
         other.game_info.as_mut().unwrap().mods[0].hash = Some([0; 32]);
-        assert_eq!(catalog.compatibility_facts(&without, &other).different_package, Some(key("sf3_jp_sound")));
+        let different = |settings: &protocol::Settings| {
+            let found = catalog.compatibility_facts(&without, settings).different_package;
+            found.map(|d| ((d.name, d.version), d.ours_is_listed))
+        };
+        assert_eq!(different(&other), Some((key("sf3_jp_sound"), None)));
+        // Heard from the side that uses it too: the peer's copy of ours.
+        let mut answer = without.clone();
+        answer.peer_mods = copies_of(&with.game_info.as_ref().unwrap().mods);
+        assert_eq!(answer.peer_mods.len(), 1);
+        assert_eq!(different(&answer), None);
+        answer.peer_mods[0].hash = Some([0; 32]);
+        assert_eq!(different(&answer), Some((key("sf3_jp_sound"), None)));
     }
 
     #[test]
@@ -1582,6 +1651,37 @@ bytes = \"00\"
         scan(&storage, &config, &listing);
         let found = find("zz_made", &semver::Version::new(1, 0, 0)).unwrap();
         assert_eq!(found.manifest.title, "new");
+    }
+
+    #[tokio::test]
+    async fn a_file_that_isnt_the_main_lists_is_told_apart() {
+        const LIST: &str = "https://main.example.invalid/mods/index.json";
+        let _turn = SCAN_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let storage = Timed::default();
+        let mut config = Config::default();
+        config.data_path = PathBuf::from("/told");
+        config.main_mod_list = LIST.into();
+        let v = semver::Version::new(1, 0, 0);
+        let (package, raw) = titled("told", "a");
+        let mut index = Index::default();
+        index.insert("told".into(), v.clone(), Entry::describe(&package.manifest, "told-1.0.0.sangomod".into(), &raw));
+        let http = Served([(LIST.to_owned(), index.to_json().into_bytes())].into());
+        let own = config.mods_path().join("told-1.0.0.sangomod");
+        let rescan = || async {
+            fetch_remote(&http, &storage, &config).await.unwrap();
+            let listing = storage.list(&scan_roots(&config)).await;
+            scan(&storage, &config, &listing);
+        };
+        rescan().await;
+        assert_eq!(is_the_listed_file("told", &v), None, "not here");
+        storage.write(&own, &raw).unwrap();
+        rescan().await;
+        assert_eq!(is_the_listed_file("told", &v), Some(true));
+        storage.write(&own, &titled("told", "another").1).unwrap();
+        rescan().await;
+        assert_eq!(is_the_listed_file("told", &v), Some(false));
+        *OFFERS.write().unwrap() = None;
+        LISTED_FILE.write().unwrap().clear();
     }
 
     #[tokio::test]
