@@ -174,8 +174,8 @@ fn game_of(rom: &[u8]) -> sango_gamesupport::GameRef {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // SF3_SIM15=1: sim 15 (the Settings > Netplay toggle) instead of 14.
-    sango_sf3::pvp::set_long_slices(std::env::var_os("SF3_SIM15").is_some());
+    // SF3_SIM14=1: sim 14 (the Settings > Netplay toggle) instead of 15.
+    sango_sf3::pvp::set_long_slices(std::env::var_os("SF3_SIM14").is_none());
     let flag = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
     let ticks: u32 = flag("--ticks").map(|v| v.parse().unwrap()).unwrap_or(6600);
     let seed: u64 = flag("--seed").map(|v| v.parse().unwrap()).unwrap_or(1);

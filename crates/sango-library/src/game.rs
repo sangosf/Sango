@@ -69,13 +69,14 @@ pub fn set_sf3_direct_input(on: bool) {
     let _ = on;
 }
 
-/// Star Force 3 matches on sim 15 (sim 14 with CPU slices of up to 1024 system
-/// cycles instead of 256), for every match started from here on. Peers
+/// Star Force 3 matches on sim 14 instead of the default sim 15 (sim 14
+/// with CPU slices of up to 1024 system cycles instead of 256), for
+/// every match started from here on. Peers
 /// must agree; the game's sim version follows it, so the lobby turns
 /// away a peer on the other one. A no-op without SF3 support.
-pub fn set_sf3_sim15(on: bool) {
+pub fn set_sf3_sim14(on: bool) {
     #[cfg(feature = "gamesupport-sf3")]
-    sango_sf3::pvp::set_long_slices(on);
+    sango_sf3::pvp::set_long_slices(!on);
     #[cfg(not(feature = "gamesupport-sf3"))]
     let _ = on;
 }
@@ -84,13 +85,13 @@ pub fn set_sf3_sim15(on: bool) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SharedSetting {
     DirectInput,
-    Sim15,
+    Sim14,
 }
 
 /// The settings two players of `game` have different when their sim
 /// versions (`sims`: the local one, the other's) don't match: each with
 /// whether it is the local side that has it off (else the other's).
-/// `sim15` is each side's own sim 15 setting, which a sim version hides
+/// `sim15` is whether each side is on sim 15 (its Sim 14 setting off), which a sim version hides
 /// while the direct input is off. Empty when settings don't explain the
 /// difference, so one of the two builds is older.
 pub fn setting_mismatches(game: GameRef, sims: (u32, u32), sim15: (bool, bool)) -> Vec<(SharedSetting, bool)> {
@@ -119,7 +120,8 @@ fn sf3_setting_mismatches((local, remote): (u32, u32), sim15: (bool, bool)) -> V
     // What a sim tells goes before what its player reports.
     let (mine, theirs) = (mine.1.unwrap_or(sim15.0), theirs.1.unwrap_or(sim15.1));
     if mine != theirs {
-        off.push((SharedSetting::Sim15, !mine));
+        // On sim 15 is what having the Sim 14 setting off means.
+        off.push((SharedSetting::Sim14, mine));
     }
     off
 }
@@ -689,7 +691,7 @@ mod tests {
     #[cfg(feature = "gamesupport-sf3")]
     #[test]
     fn a_sim_mismatch_names_the_setting_that_is_off() {
-        use SharedSetting::{DirectInput, Sim15};
+        use SharedSetting::{DirectInput, Sim14};
         // A player's sim and settings, from what they have on.
         let player = |direct: bool, sim15: bool| {
             let sim = match (direct, sim15) {
@@ -704,13 +706,13 @@ mod tests {
             for theirs in settings {
                 let ((local, my_sim15), (remote, their_sim15)) = (player(mine.0, mine.1), player(theirs.0, theirs.1));
                 let mut expected = Vec::new();
-                // With the direct input off on both sides, sim 15 changes nothing.
+                // With the direct input off on both sides, the Sim 14 setting changes nothing.
                 if mine.0 || theirs.0 {
                     if mine.0 != theirs.0 {
                         expected.push((DirectInput, !mine.0));
                     }
                     if mine.1 != theirs.1 {
-                        expected.push((Sim15, !mine.1));
+                        expected.push((Sim14, mine.1));
                     }
                 }
                 assert_eq!(

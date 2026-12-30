@@ -42,8 +42,8 @@ fn pct(v: &mut [f64], p: f64) -> f64 {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // SF3_SIM15=1: sim 15 (the Settings > Netplay toggle) instead of 14.
-    sango_sf3::pvp::set_long_slices(std::env::var_os("SF3_SIM15").is_some());
+    // SF3_SIM14=1: sim 14 (the Settings > Netplay toggle) instead of 15.
+    sango_sf3::pvp::set_long_slices(std::env::var_os("SF3_SIM14").is_none());
     let rom = std::fs::read(&args[0]).expect("rom");
     let saves = [
         std::fs::read(&args[1]).expect("save0"),

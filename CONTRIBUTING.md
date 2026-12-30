@@ -213,7 +213,7 @@ your own ROM and a recording or two saves. Each file's header says more.
 | `pacing_probe` | `<rom> <save0> <save1> [ticks 600]` | Counts per tick which outer-loop and scene-runner branches ran in battle pacing. Needs ROM, two saves. |
 | `replay_check` | `<replay.sangoreplay> <rom.nds> <out.csv>` | Re-simulates a recording, logs lanes, HP and pads per tick to CSV, summarizes disagreements. Needs replay, ROM. |
 | `replay_hashes` | `play <replay.sangoreplay> <rom dir> <out.txt> [--mods DIR] [...] \| diff <a.txt> <b.txt> \| info <replay>...` | Per-tick state hashes of a recording to prove emulator changes alter nothing; diff and info modes. Needs replay, ROM folder. |
-| `rollback_cost` | `<rom.nds> <save0> <save1> [ticks 3000] [lag 0 3 5]` | Times rollbacks at given input lags with a bot opponent; SF3_SIM15, RC_HOLD env vars. Needs ROM, saves. |
+| `rollback_cost` | `<rom.nds> <save0> <save1> [ticks 3000] [lag 0 3 5]` | Times rollbacks at given input lags with a bot opponent; SF3_SIM14, RC_HOLD env vars. Needs ROM, saves. |
 | `rollback_snapshot_check` | `<rom.nds> <save0> <save1> [--lag N] [--ticks N] [--viewer-hiding] [--replay-engine N]` | Checks spectator snapshots taken from rollback settled state replay identically; times export. Needs ROM, two saves. |
 | `sf3_bot_replay` | `<rom0.nds> <rom1.nds> <save0> <save1> <out.sangoreplay> [--ticks N] [--seed S] [--match T,S] [--stats]` | Two seeded random bots play a match, written out as a .sangoreplay. Needs two clean ROMs, two saves. |
 | `spectate_card_art` | `<out dir> <rom.nds>...` | Writes live-hud.json, the Spectate card HUD pieces for the relay. Needs an SF3 ROM; used by portraits.sh. |

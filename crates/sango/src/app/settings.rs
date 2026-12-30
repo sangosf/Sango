@@ -290,9 +290,9 @@ impl App {
             }
             // The same: sampled when the next match starts, and by the
             // lobby's sim-version check.
-            C::Sf3Sim15(b) => {
-                self.config.sf3_sim15 = b;
-                sango_library::game::set_sf3_sim15(b);
+            C::Sf3Sim14(b) => {
+                self.config.sf3_sim14 = b;
+                sango_library::game::set_sf3_sim14(b);
             }
             // Sampled when the next single-player session starts.
             C::Sf3SoloInput(b) => self.config.sf3_solo_input = b,

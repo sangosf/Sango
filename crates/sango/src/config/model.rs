@@ -167,9 +167,11 @@ pub struct Config {
     /// Live spectating "???? ??????????" in the screen settings, so
     /// trailer footage doesn't give the feature away.
     pub hide_spectate_name: bool,
-    /// Settings > Netplay: Star Force 3 matches on sim 15 (longer CPU
-    /// slices) instead of sim 14. Both players must agree.
-    pub sf3_sim15: bool,
+    /// Settings > Netplay: Star Force 3 matches on sim 14 instead of
+    /// sim 15 (longer CPU slices). Both players must agree. A config
+    /// from when sim 14 was the default has the opposite `sf3_sim15`,
+    /// which is ignored: everyone starts on sim 15.
+    pub sf3_sim14: bool,
     /// Settings > Netplay: in a match, show the frame before instead of one that
     /// may show a guessed opponent input (late input only).
     pub hold_guessed_frames: bool,
@@ -399,7 +401,7 @@ impl Default for Config {
             net_sim_tester: false,
             hide_spectate_name: false,
             replay_as_match: false,
-            sf3_sim15: false,
+            sf3_sim14: false,
             hold_guessed_frames: false,
             show_fps: false,
             game_window: GameWindow::Main,

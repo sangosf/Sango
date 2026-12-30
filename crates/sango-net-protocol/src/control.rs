@@ -166,7 +166,8 @@ pub struct Settings {
     pub spectators: Spectators,
     /// Index in the DS firmware palette (0–15), or absent.
     pub firmware_color: Option<u8>,
-    /// The sender's Star Force 3 sim 15 setting. Their `sim_version`
+    /// Whether the sender's Star Force 3 matches are on sim 15 (the
+    /// default; their Sim 14 setting is off). Their `sim_version`
     /// doesn't tell it while their direct wireless input is off, and the
     /// lobby names every setting the two players differ on.
     pub sf3_sim15: bool,

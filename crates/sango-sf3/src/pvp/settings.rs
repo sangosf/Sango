@@ -21,13 +21,13 @@ pub fn direct_input() -> bool {
     DIRECT_INPUT.load(Ordering::Relaxed)
 }
 
-/// Sim 15's longer CPU slices for matches started from here on (the
-/// Settings > Netplay toggle). Like the feed, both peers must agree, so it is part of
-/// the sim version and the lobby turns away a peer on the other one. Off
-/// by default: sim 14.
-static LONG_SLICES: AtomicBool = AtomicBool::new(false);
+/// Sim 15's longer CPU slices for matches started from here on (off
+/// with the Settings > Netplay toggle for sim 14). Like the feed, both peers must agree, so it is part of
+/// the sim version and the lobby turns away a peer on the other one. On
+/// by default: sim 15.
+static LONG_SLICES: AtomicBool = AtomicBool::new(true);
 
-/// Flip sim 15 for every match started from here on.
+/// Sim 15 (on) or 14 (off) for every match started from here on.
 pub fn set_long_slices(on: bool) {
     LONG_SLICES.store(on, Ordering::Relaxed);
 }

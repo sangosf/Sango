@@ -23,9 +23,9 @@ pub enum Message {
     /// "Star Force 3: direct input" toggled. Persisted to
     /// `config.sf3_direct_input`; applies to matches started afterwards.
     ToggleSf3DirectInput(bool),
-    /// "Sim 15" toggled. Persisted to `config.sf3_sim15`; applies to
+    /// "Sim 14" toggled. Persisted to `config.sf3_sim14`; applies to
     /// matches started afterwards.
-    ToggleSf3Sim15(bool),
+    ToggleSf3Sim14(bool),
     /// "Remove Game default Input Delay in single player" toggled.
     /// Persisted to `config.sf3_solo_input`; applies to single-player
     /// sessions started afterwards.
@@ -145,7 +145,7 @@ pub enum ConfigChange {
     RelayMode(config::RelayMode),
     ShowOpponentSetup(bool),
     Sf3DirectInput(bool),
-    Sf3Sim15(bool),
+    Sf3Sim14(bool),
     Sf3SoloInput(bool),
     HoldGuessed(bool),
     ModList(String),

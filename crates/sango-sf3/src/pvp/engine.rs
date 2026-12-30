@@ -121,11 +121,12 @@ impl sango_backend_melonds::GameSupport for Pvp {
     ///    long) was a set behind for the rest of the match, so the next
     ///    round's Custom Screen took its OK a frame apart on the two
     ///    consoles and the round went on from there apart.
-    /// 15: 14 with 11's CPU slices (the Settings > Netplay toggle).
+    /// 15: 14 with 11's CPU slices. The default; the Settings > Netplay
+    ///    toggle goes back to 14.
     ///
     /// The next simulation revision is 16.
     ///
-    /// Recordings at 1, 6, 7, 8, 9, 10, 11, 12 and 13 still replay as they were made
+    /// Recordings at 1, 6, 7, 8, 9, 10, 11, 12, 13 and 14 still replay as they were made
     /// ([`replays`](sango_backend_melonds::GameSupport::replays)).
     fn sim_version(&self) -> u16 {
         if self.direct() {

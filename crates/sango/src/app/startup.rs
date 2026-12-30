@@ -10,7 +10,7 @@ impl App {
         sango_ui::widgets::set_ui_scale(config.ui_scale);
         sango_ui::widgets::set_debug_mode(config.show_debug_tab);
         sango_library::game::set_sf3_direct_input(config.sf3_direct_input);
-        sango_library::game::set_sf3_sim15(config.sf3_sim15);
+        sango_library::game::set_sf3_sim14(config.sf3_sim14);
         sango_session::pvp::HOLD_GUESSED.store(config.hold_guessed_frames, std::sync::atomic::Ordering::Relaxed);
         sango_library::game::set_sf3_no_battle_music(config.sf3_no_battle_music);
 

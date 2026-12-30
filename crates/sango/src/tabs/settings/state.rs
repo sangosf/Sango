@@ -140,7 +140,7 @@ impl State {
             Message::RelayModeChanged(m) => Some(ConfigChange::RelayMode(m)),
             Message::ToggleShowOpponentSetup(b) => Some(ConfigChange::ShowOpponentSetup(b)),
             Message::ToggleSf3DirectInput(b) => Some(ConfigChange::Sf3DirectInput(b)),
-            Message::ToggleSf3Sim15(b) => Some(ConfigChange::Sf3Sim15(b)),
+            Message::ToggleSf3Sim14(b) => Some(ConfigChange::Sf3Sim14(b)),
             Message::ToggleSf3SoloInput(b) => Some(ConfigChange::Sf3SoloInput(b)),
             Message::ToggleHoldGuessed(b) => Some(ConfigChange::HoldGuessed(b)),
             Message::ModListChanged(s) => Some(ConfigChange::ModList(s)),

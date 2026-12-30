@@ -432,7 +432,7 @@ impl<'a> Lobby<'a> {
             .map(|(setting, yours)| {
                 let setting = match setting {
                     SharedSetting::DirectInput => t!(lang, "lobby-setting-direct-input"),
-                    SharedSetting::Sim15 => t!(lang, "lobby-setting-sim15"),
+                    SharedSetting::Sim14 => t!(lang, "lobby-setting-sim14"),
                 };
                 if yours {
                     t!(lang, "lobby-compat-setting-off-yours", setting = setting)

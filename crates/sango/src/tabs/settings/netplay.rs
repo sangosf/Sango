@@ -64,8 +64,8 @@ pub(super) fn settings_netplay<'a>(lang: &'a LanguageIdentifier, config: &'a con
             toggle(config.sf3_direct_input, Message::ToggleSf3DirectInput),
         ),
         option_row(
-            t!(lang, "settings-sf3-sim15"),
-            toggle(config.sf3_sim15, Message::ToggleSf3Sim15),
+            t!(lang, "settings-sf3-sim14"),
+            toggle(config.sf3_sim14, Message::ToggleSf3Sim14),
         ),
     ]);
     danger.push(widgets::option_row_noted(

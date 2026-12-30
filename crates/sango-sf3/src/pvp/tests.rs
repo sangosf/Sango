@@ -10,18 +10,19 @@ fn the_sim_version_follows_the_direct_input_setting() {
     assert_eq!(super::US_RJ.sim_version(), 8);
     assert_eq!(read_back(), Some((false, None)));
     super::set_direct_input(true);
-    assert_eq!(super::US_RJ.sim_version(), 14);
-    assert_eq!(read_back(), Some((true, Some(false))));
-    assert_eq!(super::US_RJ_DIRECT.sim_version(), 14);
-    assert_eq!(super::US_RJ_DATASHARING.sim_version(), 8);
-    // The Netplay setting's longer slices: sim 15, never 11 or 13 any more.
-    super::set_long_slices(true);
+    // Sim 15 (the longer slices) by default, never 11 or 13 any more.
     assert_eq!(super::US_RJ.sim_version(), 15);
     assert_eq!(read_back(), Some((true, Some(true))));
-    // Another build's: no setting of ours explains it.
-    assert_eq!(super::settings_of(12), None);
+    assert_eq!(super::US_RJ_DIRECT.sim_version(), 15);
+    assert_eq!(super::US_RJ_DATASHARING.sim_version(), 8);
+    // The Netplay setting: sim 14.
     super::set_long_slices(false);
     assert_eq!(super::US_RJ.sim_version(), 14);
+    assert_eq!(read_back(), Some((true, Some(false))));
+    // Another build's: no setting of ours explains it.
+    assert_eq!(super::settings_of(12), None);
+    super::set_long_slices(true);
+    assert_eq!(super::US_RJ.sim_version(), 15);
 }
 
 /// Recordings from before the Custom Screen timer still replay, each

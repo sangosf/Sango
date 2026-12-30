@@ -121,7 +121,7 @@ fn every_key() -> serde_json::Value {
         "net_sim_tester": true,
         "hide_spectate_name": true,
         "replay_as_match": true,
-        "sf3_sim15": true,
+        "sf3_sim14": true,
         "hold_guessed_frames": true,
         "fast_vsync": true,
         "show_replay_inputs": true,
@@ -200,6 +200,17 @@ fn a_default_config_writes_the_same_keys() {
         keys(&serde_json::to_value(Config::default()).unwrap()),
         keys(&every_key())
     );
+}
+
+/// Sim 15 was a setting before it was the default: whatever a config
+/// from then says, it starts on the default now.
+#[test]
+fn the_old_sim_15_setting_does_not_carry_over() {
+    for old in [true, false] {
+        let config: Config = serde_json::from_value(serde_json::json!({ "sf3_sim15": old })).unwrap();
+        assert!(!config.sf3_sim14);
+        assert!(serde_json::to_value(&config).unwrap().get("sf3_sim15").is_none());
+    }
 }
 
 /// An older build's "everything" (0x3ff, before the setup was an item)
