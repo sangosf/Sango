@@ -15,11 +15,6 @@ use std::sync::Arc;
 use sweeten::widget::{column, row, text_input};
 use unic_langid::LanguageIdentifier;
 
-/// Gold tone used for filled favorite stars. Hardcoded (not from
-/// the theme palette) so it reads as "this is a favorite" on both
-/// light and dark themes, regardless of the configured accent.
-const FAVORITE_GOLD: iced::Color = iced::Color::from_rgb(1.0, 0.78, 0.0);
-
 #[derive(Debug, Clone)]
 pub enum Message {
     Selected(String),
@@ -441,11 +436,7 @@ impl PatchesState {
             let selected = self.selected.as_deref() == Some(name.as_str());
             let mut title_row = row![].spacing(6).align_y(Alignment::Center);
             if config.favorite_patches.contains(&name) {
-                title_row = title_row.push(text("\u{2605}").size(TEXT_BODY).style(|_: &iced::Theme| {
-                    iced::widget::text::Style {
-                        color: Some(FAVORITE_GOLD),
-                    }
-                }));
+                title_row = title_row.push(widgets::favorite_star(TEXT_BODY, true));
             }
             title_row = title_row.push(text(title).size(TEXT_BODY).width(Fill));
             // Nothing of it is here yet.
@@ -531,16 +522,8 @@ impl PatchesState {
             } else {
                 t!(lang, "patches-favorite")
             };
-            let glyph = if is_fav { "\u{2605}" } else { "\u{2606}" };
-            let star = text(glyph)
-                .size(TEXT_TITLE)
-                .style(move |theme: &iced::Theme| iced::widget::text::Style {
-                    color: Some(if is_fav {
-                        FAVORITE_GOLD
-                    } else {
-                        theme.extended_palette().background.weak.text
-                    }),
-                });
+            // As tall as the title's line beside it.
+            let star = container(widgets::favorite_star(TEXT_TITLE, is_fav)).center_y(Length::Fixed(TEXT_TITLE * 1.3));
             let btn = button(star)
                 .padding([4, 6])
                 .style(widgets::flat)

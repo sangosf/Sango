@@ -18,6 +18,9 @@ pub use chrome::*;
 
 pub mod constellations;
 
+mod favorite_star;
+pub use favorite_star::favorite_star;
+
 mod match_graph;
 pub use match_graph::*;
 
