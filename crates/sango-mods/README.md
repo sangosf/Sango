@@ -234,4 +234,11 @@ The rules:
 
 - Your list can only publish the package name we gave you. Any other name on it is ignored, so a new package needs a new entry from us.
 - A published version never changes. Sango remembers each version's hash the first time it sees it, and refuses a different file under the same version. Fixing something always means a new version number.
-- Removing a version from your list stops new downloads, but players who already have it keep it, and their replays keep playing.
+- To withdraw a version, a broken one say, keep its file and its entry, and name it in your list's `redacted`:
+
+  ```json
+  "redacted": { "my_patch": ["1.0.0"] }
+  ```
+
+  Nobody can pick it any more, but matches with players who still use it, and replays made with it, keep working. `sango_mod index` keeps this part when it writes the list again.
+- Don't remove a version from your list: opponents and replays that need it couldn't download it any more.

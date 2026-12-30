@@ -48,6 +48,19 @@
 //! [`Index::merge_source`] takes the author's list in: only that name,
 //! and only versions with `size` and `sha256`.
 //!
+//! `redacted` names versions nobody should pick any more, a broken one
+//! say. They stay in the list (and on the site): Sango stops offering
+//! them, but an opponent who still uses one, a replay and a live match
+//! that were played with one keep working, and nothing is deleted from
+//! anyone's PC.
+//!
+//! ```json
+//! "redacted": { "sf3_example": ["1.0.0"] }
+//! ```
+//!
+//! The main list can redact any package's versions, an author's list
+//! those of its own package.
+//!
 //! Fields this Sango doesn't know are ignored, so a list can gain new
 //! ones without every older copy of Sango refusing it whole.
 
@@ -68,6 +81,9 @@ pub struct Index {
     /// Package name → the address of its author's own list.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sources: BTreeMap<String, String>,
+    /// Package name → versions that can't be picked any more.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub redacted: BTreeMap<String, Vec<semver::Version>>,
 }
 
 impl Default for Index {
@@ -76,6 +92,7 @@ impl Default for Index {
             format: FORMAT,
             packages: BTreeMap::new(),
             sources: BTreeMap::new(),
+            redacted: BTreeMap::new(),
         }
     }
 }
@@ -238,10 +255,21 @@ impl Index {
             entry.path = entry.package_url(list_url);
             self.insert(n.clone(), version.clone(), entry);
         }
+        for version in author.redacted.get(name).into_iter().flatten() {
+            let list = self.redacted.entry(name.to_owned()).or_default();
+            if !list.contains(version) {
+                list.push(version.clone());
+            }
+        }
         if !author.sources.is_empty() {
             skipped.push(format!("{list_url}: an author's list can't hand packages on"));
         }
         skipped
+    }
+
+    /// Whether nobody should pick this version any more.
+    pub fn is_redacted(&self, name: &str, version: &semver::Version) -> bool {
+        self.redacted.get(name).is_some_and(|versions| versions.contains(version))
     }
 
     /// Every `(name, version, entry)`.
@@ -286,6 +314,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(index.entries().count(), 1);
+    }
+
+    #[test]
+    fn an_author_redacts_only_its_own_package() {
+        let mut main = Index::parse(r#"{"format":1,"redacted":{"q":["2.0.0"]}}"#).unwrap();
+        let author = Index::parse(r#"{"format":1,"redacted":{"p":["1.0.0"],"q":["1.0.0"]}}"#).unwrap();
+        main.merge_source("p", "https://author.example.invalid/p.json", &author);
+        assert!(main.is_redacted("p", &semver::Version::new(1, 0, 0)));
+        assert!(main.is_redacted("q", &semver::Version::new(2, 0, 0)));
+        assert!(!main.is_redacted("q", &semver::Version::new(1, 0, 0)));
     }
 
     #[test]

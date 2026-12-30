@@ -98,6 +98,14 @@ fn index(folder: &Path) -> Result<Index, String> {
     let mut paths = Vec::new();
     find_packages(folder, &mut paths);
     let mut index = Index::default();
+    // What isn't about the files in the folder stays as it was written.
+    let list = folder.join(sango_mods::index::FILE_NAME);
+    if list.is_file() {
+        let raw = std::fs::read_to_string(&list).map_err(|e| format!("{}: {e}", list.display()))?;
+        let old = Index::parse(&raw).map_err(|e| format!("{}: {e}", list.display()))?;
+        index.sources = old.sources;
+        index.redacted = old.redacted;
+    }
     for path in paths {
         let raw = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let (p, _) = package::read(std::io::Cursor::new(&raw)).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -112,7 +120,7 @@ fn index(folder: &Path) -> Result<Index, String> {
         let entry = Entry::describe(&p.manifest, rel, &raw);
         index.insert(p.manifest.name.clone(), p.manifest.version.clone(), entry);
     }
-    std::fs::write(folder.join(sango_mods::index::FILE_NAME), index.to_json()).map_err(|e| e.to_string())?;
+    std::fs::write(&list, index.to_json()).map_err(|e| e.to_string())?;
     Ok(index)
 }
 

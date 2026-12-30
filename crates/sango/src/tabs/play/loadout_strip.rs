@@ -312,6 +312,7 @@ fn sango_versions(loadout: &Selection, name: &str) -> Vec<semver::Version> {
     let mut vs: Vec<semver::Version> = mods::all()
         .iter()
         .filter(|p| p.manifest.name == name && loadout.game().is_some_and(|g| mods::supports(p, g)))
+        .filter(|p| !mods::is_redacted(name, &p.manifest.version))
         .map(|p| p.manifest.version.clone())
         .collect();
     vs.sort_by(|a, b| b.cmp(a));

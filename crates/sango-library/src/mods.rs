@@ -340,6 +340,7 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
     };
 
     let mut listed_files = std::collections::HashSet::new();
+    let mut redacted = std::collections::BTreeSet::new();
     // The lists fetched from the web, each kept with its packages.
     for remote in &settings.remotes {
         let list_path = remote.dir.join(sango_mods::index::FILE_NAME);
@@ -355,6 +356,7 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
                 &mut packages,
                 &mut problems,
                 &mut listed_files,
+                &mut redacted,
                 &mut reads,
             );
         }
@@ -377,6 +379,7 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
             &mut packages,
             &mut problems,
             &mut listed_files,
+            &mut redacted,
             &mut reads,
         );
     }
@@ -412,6 +415,7 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
     if !unchanged {
         *catalog = Some(Arc::new(packages));
     }
+    *REDACTED.write().unwrap() = redacted;
     *LAST_SCAN.lock().unwrap() = reads.tracked.then(|| {
         let key = ScanKey {
             settings,
@@ -436,6 +440,7 @@ fn read_list(
     packages: &mut Vec<Arc<Package>>,
     problems: &mut Vec<String>,
     listed_files: &mut std::collections::HashSet<PathBuf>,
+    redacted: &mut std::collections::BTreeSet<ModKey>,
     reads: &mut Reads,
 ) {
     let push = |packages: &mut Vec<Arc<Package>>, p: Package| {
@@ -458,6 +463,7 @@ fn read_list(
         Ok(index) => index,
         Err(e) => return problems.push(format!("{}: {e}", list_path.display())),
     };
+    redacted.extend(index.redacted.iter().flat_map(|(name, versions)| versions.iter().map(|v| (name.clone(), v.clone()))));
     // Sango's own list in the mods folder follows its files: a package
     // swapped in by hand under the same name and version (one a friend
     // sent) is listed as it is now.
@@ -501,6 +507,16 @@ fn read_list(
             problems.push(format!("{}: {e}", list_path.display()));
         }
     }
+}
+
+/// The versions the lists redact: here or not, they can't be picked, but
+/// they still load for an opponent, a replay or a live match that uses
+/// one. Set by [`scan`].
+static REDACTED: RwLock<std::collections::BTreeSet<ModKey>> = RwLock::new(std::collections::BTreeSet::new());
+
+/// Whether a list says nobody should pick this version any more.
+pub fn is_redacted(name: &str, version: &semver::Version) -> bool {
+    REDACTED.read().unwrap().contains(&(name.to_owned(), version.clone()))
 }
 
 /// Whether two reads of a package are the same package: manifest, files,
@@ -802,13 +818,18 @@ pub fn newer_for(name: &str, than: &semver::Version, game: GameRef) -> Option<se
     all()
         .iter()
         .filter(|p| p.manifest.name == name && &p.manifest.version > than && supports(p, game))
+        .filter(|p| !is_redacted(name, &p.manifest.version))
         .map(|p| p.manifest.version.clone())
         .max()
 }
 
-/// The packages `game` can use, Mods first, then by title.
+/// The packages a player can pick for `game`, Mods first, then by title.
 pub fn available_for(game: GameRef) -> Vec<Arc<Package>> {
-    let mut out: Vec<_> = all().iter().filter(|p| supports(p, game)).cloned().collect();
+    let mut out: Vec<_> = all()
+        .iter()
+        .filter(|p| supports(p, game) && !is_redacted(&p.manifest.name, &p.manifest.version))
+        .cloned()
+        .collect();
     out.sort_by(|a, b| (a.manifest.kind, &a.manifest.title).cmp(&(b.manifest.kind, &b.manifest.title)));
     out
 }
@@ -1553,6 +1574,48 @@ bytes = \"00\"
         storage.remove_file(&file).unwrap();
         fetch_remote(&http, &storage, &config).await.unwrap();
         assert_eq!(storage.files.read(&file).unwrap(), raw);
+    }
+
+    #[tokio::test]
+    async fn a_redacted_version_cant_be_picked_but_still_loads() {
+        let _turn = SCAN_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let storage = Timed::default();
+        let mut config = Config::default();
+        config.data_path = PathBuf::from("/redacted");
+        config.main_mod_list = "off".into();
+        let (package, raw) = titled("pulled", "a");
+        let game = crate::game::GAMES
+            .iter()
+            .copied()
+            .find(|g| supports(&package, g))
+            .unwrap();
+        storage.write(&config.mods_path().join("pulled-1.0.0.sangomod"), &raw).unwrap();
+        let v = semver::Version::new(1, 0, 0);
+        let list = config.mods_path().join(sango_mods::index::FILE_NAME);
+        let mut index = Index::default();
+        let (family, variant) = game.family_and_variant();
+        config
+            .last_mods_per_version
+            .insert(Config::version_key(family, variant), vec![("pulled".into(), v.clone())]);
+        let catalog = crate::Catalog::default();
+        let mut picked_when = |redacted: bool| {
+            index.redacted.clear();
+            if redacted {
+                index.redacted.insert("pulled".into(), vec![v.clone()]);
+            }
+            storage.write(&list, index.to_json().as_bytes()).unwrap();
+            let listing = futures::executor::block_on(storage.list(&scan_roots(&config)));
+            assert!(scan(&storage, &config, &listing).is_empty());
+            assert!(find("pulled", &v).is_some(), "still loads");
+            let mut selection = crate::loadout::Selection::default();
+            selection.pick_game(game, &catalog, &config);
+            let offered = available_for(game).iter().any(|p| p.manifest.name == "pulled");
+            (offered, !selection.mods().is_empty())
+        };
+        assert_eq!(picked_when(false), (true, true));
+        assert_eq!(picked_when(true), (false, false));
+        assert_eq!(picked_when(false), (true, true));
+        *REDACTED.write().unwrap() = Default::default();
     }
 
     #[tokio::test]
