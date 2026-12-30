@@ -69,6 +69,18 @@ pub fn option_row<'a, M: 'a>(label: String, ctrl: impl Into<Element<'a, M>>) -> 
     .into()
 }
 
+/// [`option_row`] for a label too long for a narrow window: it wraps
+/// beside the control, which stays in line with the other rows'.
+pub fn option_row_wrapped<'a, M: 'a>(label: String, ctrl: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    row![text(label).size(TEXT_BODY).width(Length::Fill), ctrl.into()]
+        .spacing(12)
+        .padding([0, 10])
+        .align_y(Alignment::Center)
+        .width(Length::Fill)
+        .height(Length::Fixed(OPTION_ROW_HEIGHT))
+        .into()
+}
+
 /// [`option_row`] for a control that takes whatever width the label
 /// leaves, so its own `Fill` part (a path) gives way in a narrow window
 /// and the buttons beside it keep their full size. It never grows past
