@@ -93,7 +93,6 @@ pub enum Message {
     UiScaleChanged(f32),
     /// Ticked = no automatic updates (`enable_updater` off).
     ToggleDisableUpdater(bool),
-    ToggleAllowPrereleaseUpgrades(bool),
     VolumeChanged(f32),
     ToggleKeepAudioPitch(bool),
     ToggleLowLatencyAudio(bool),
@@ -183,7 +182,6 @@ pub enum ConfigChange {
     Resolution(f32, f32),
     UiScale(f32),
     EnableUpdater(bool),
-    AllowPrereleaseUpgrades(bool),
     Volume(f32),
     KeepAudioPitch(bool),
     LowLatencyAudio(bool),

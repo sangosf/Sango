@@ -27,6 +27,7 @@ mod library;
 mod lobby;
 mod message;
 mod package_notes;
+mod update_note;
 mod patches;
 mod play;
 mod preview_load;

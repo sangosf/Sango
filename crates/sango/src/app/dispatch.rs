@@ -257,6 +257,15 @@ impl App {
                 self.debug_package_note(changes);
                 iced::Task::none()
             }
+            Message::DebugFakeUpdate(on) => {
+                crate::updater::set_fake_update(on);
+                iced::Task::none()
+            }
+            Message::DebugUpdateNote => {
+                self.show_update_note(crate::updater::fake_release());
+                iced::Task::none()
+            }
+            Message::UpdateNote(m) => self.update_update_note(m),
             Message::DebugSnapshotTest(on) => {
                 sango_session::pvp::SNAPSHOT_TEST.store(on, std::sync::atomic::Ordering::Relaxed);
                 iced::Task::none()
@@ -499,6 +508,7 @@ impl App {
             }
             Message::DiscordTick => {
                 self.handle_discord_tick();
+                self.offer_update();
                 iced::Task::none()
             }
             Message::Window(id, ev) => self.update_window(id, ev),

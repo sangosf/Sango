@@ -374,7 +374,6 @@ settings-matchmaking-endpoint = マッチメイキングエンドポイント
 settings-patch-repo = パッチリポジトリ
 settings-enable-patch-autoupdate = パッチを自動更新する
 settings-disable-updater = 自動更新をオフにする
-settings-allow-prerelease-upgrades = プレリリースも対象にする
 settings-window-size = ウィンドウサイズ
 settings-fullscreen = フルスクリーン
 settings-ui-scale = UI拡大率
@@ -1082,6 +1081,12 @@ make-patch-changelog-hint = このバージョンで変わったこと。古い�
 package-note-changes = { $title } { $version } 更新履歴
 package-note-dont-show = 今後表示しない
 package-note-ok = OK
+update-note-title = Sango { $version } が利用できます
+update-note-later = あとで
+debug-updates = 更新
+debug-fake-update = 「アプリ情報」にテスト用の更新を表示
+debug-update-note = 更新のポップアップを表示
+debug-update-tip = 1つ先のバージョンの架空の更新です。何もダウンロード・インストールしません。起動するたびにOFFに戻ります。
 about-sango-credits =
     { "[Sango](https://sango.f-00.xyz/)は、多くの人々の協力によって実現されたものです。" }
 

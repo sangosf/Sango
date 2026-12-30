@@ -111,6 +111,12 @@ pub enum Message {
     /// Debug tab: show the picked Mod's popup now, as an update
     /// (`true`: its CHANGELOG) or as a first pick (its README).
     DebugPackageNote(bool),
+    /// Debug tab: About shows a made-up update ([`crate::updater::fake_release`]).
+    DebugFakeUpdate(bool),
+    /// Debug tab: show the update pop-up now, with the made-up update.
+    DebugUpdateNote,
+    /// The update pop-up's buttons.
+    UpdateNote(super::update_note::UpdateNoteMessage),
     /// Debug tab: single-player run-ahead, 0 to
     /// [`RUN_AHEAD_MAX`](sango_session::singleplayer::RUN_AHEAD_MAX)
     /// frames. Not saved: off at every launch.

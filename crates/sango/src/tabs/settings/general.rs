@@ -203,10 +203,6 @@ pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a con
                     t!(lang, "settings-disable-updater"),
                     toggle(!config.enable_updater, Message::ToggleDisableUpdater),
                 ),
-                option_row(
-                    t!(lang, "settings-allow-prerelease-upgrades"),
-                    toggle(config.allow_prerelease_upgrades, Message::ToggleAllowPrereleaseUpgrades),
-                ),
             ],
         ))
         .push(settings_group(

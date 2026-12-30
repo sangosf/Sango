@@ -46,7 +46,7 @@ impl App {
             }
             // Kicks the installer and exits the process on success.
             Some(E::InstallUpdate) => {
-                if crate::updater::AVAILABLE && self.config.enable_updater {
+                if crate::updater::AVAILABLE && self.config.enable_updater && !crate::updater::fake_update_on() {
                     self.updater.finish_update();
                 }
                 return iced::Task::none();
@@ -251,12 +251,6 @@ impl App {
             C::EnableUpdater(b) => {
                 self.config.enable_updater = b;
                 self.updater.set_enabled(b && crate::updater::AVAILABLE);
-            }
-            C::AllowPrereleaseUpgrades(b) => {
-                // Sampled by Updater at start; takes effect on
-                // next launch. Config change still gets
-                // persisted so it survives the restart.
-                self.config.allow_prerelease_upgrades = b;
             }
             C::Volume(v) => {
                 let v = v.clamp(0.0, 1.0);

@@ -387,7 +387,6 @@ input-gamepad-axis-right-stick-y = Cần analog phải Y
 input-gamepad-axis-trigger-left = Cò trái
 input-gamepad-axis-trigger-right = Cò phải
 settings-disable-updater = Tắt tự động cập nhật
-settings-allow-prerelease-upgrades = Bao gồm bản thử nghiệm khi kiểm tra
 updater-current-version = Phiên bản hiện tại: { $version }
 updater-latest-version = Phiên bản mới nhất: { $version }
 updater-loading = đang kiểm tra…
@@ -1074,6 +1073,12 @@ make-patch-changelog-hint = Những gì phiên bản này đã thay đổi. Hi�
 package-note-changes = Nhật ký thay đổi { $title } { $version }
 package-note-dont-show = Không hiện lại
 package-note-ok = OK
+update-note-title = Đã có Sango { $version }
+update-note-later = Để sau
+debug-updates = Cập nhật
+debug-fake-update = Hiện bản cập nhật giả trong Giới thiệu
+debug-update-note = Hiện cửa sổ cập nhật
+debug-update-tip = Bản cập nhật giả trước một phiên bản: không tải hay cài đặt gì cả. Tắt mỗi lần khởi động.
 about-sango-credits =
     { "[Sango](https://sango.f-00.xyz/) sẽ không trở thành hiện thực nếu không có sự đóng góp của nhiều người đã (trực tiếp hoặc gián tiếp) giúp cho điều này trở nên có thể." }
 

@@ -46,7 +46,7 @@ impl App {
         // download stream tries to write into it, but only while the
         // updater is available: switched off, it leaves no folder.
         let updater_cache = updater::updater_cache_dir(&config);
-        let mut updater = updater::Updater::new(&updater_cache, config.allow_prerelease_upgrades);
+        let mut updater = updater::Updater::new(&updater_cache, false);
         // Apply any installer left over from a previous
         // session BEFORE the UI comes up — if it succeeds,
         // do_update exits the process here. With automatic updates
@@ -142,6 +142,8 @@ impl App {
             lobby_swap: anim::Transition::swap(false),
             lobby_exit_snapshot: None,
             package_note: None,
+            update_note: None,
+            update_offered: None,
             exit_pending: false,
             main_window,
             game_windows: Default::default(),

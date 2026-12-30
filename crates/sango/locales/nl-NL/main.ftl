@@ -393,7 +393,6 @@ input-gamepad-axis-right-stick-y = Rechterstick Y
 input-gamepad-axis-trigger-left = Linker trigger
 input-gamepad-axis-trigger-right = Rechter trigger
 settings-disable-updater = Automatische updates uitschakelen
-settings-allow-prerelease-upgrades = Prereleases meenemen bij update-controle
 updater-current-version = Huidige versie: { $version }
 updater-latest-version = Nieuwste versie: { $version }
 updater-loading = controleren…
@@ -1086,6 +1085,12 @@ make-patch-changelog-hint = Wat deze versie heeft veranderd. Wordt één keer ge
 package-note-changes = { $title } { $version } Changelog
 package-note-dont-show = Niet meer tonen
 package-note-ok = OK
+update-note-title = Sango { $version } is beschikbaar
+update-note-later = Later
+debug-updates = Updates
+debug-fake-update = Een nep-update tonen bij Info
+debug-update-note = Het updatevenster tonen
+debug-update-tip = Een verzonnen update, één versie verder: er wordt niets gedownload of geïnstalleerd. Bij elke start uit.
 about-sango-credits =
     { "[Sango](https://sango.f-00.xyz/) zou geen realiteit zijn zonder het werk van de vele mensen die (direct of indirect) hebben bijgedragen aan de mogelijkheid van dit project." }
 

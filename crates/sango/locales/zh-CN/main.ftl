@@ -385,7 +385,6 @@ settings-data-folder-change = 更改…
 settings-patch-repo = 补丁仓库
 settings-enable-patch-autoupdate = 在后台自动更新补丁
 settings-disable-updater = 关闭自动更新
-settings-allow-prerelease-upgrades = 检查应用更新时包含预发布版本
 settings-netplay-frame-delay = 帧延迟
 settings-use-relay = 使用中继服务器
 settings-use-relay-auto = 自动
@@ -1081,6 +1080,12 @@ make-patch-changelog-hint = 此版本更改了什么。玩家在旧版本之后�
 package-note-changes = { $title } { $version } 更新日志
 package-note-dont-show = 不再显示
 package-note-ok = 确定
+update-note-title = Sango { $version } 已推出
+update-note-later = 稍后
+debug-updates = 更新
+debug-fake-update = 在“关于”中显示测试更新
+debug-update-note = 显示更新弹窗
+debug-update-tip = 一个领先一版的虚构更新：不会下载或安装任何内容。每次启动时关闭。
 about-sango-credits =
     { "[Sango](https://sango.f-00.xyz/) 没有众多人士（直接或间接）的贡献，这一切都不可能实现。" }
 

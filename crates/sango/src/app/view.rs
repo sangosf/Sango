@@ -403,6 +403,7 @@ impl App {
                     self.config.hide_spectate_name,
                     self.config.game_window,
                     self.picked_mod().map(|(_, p)| p.manifest.title.clone()),
+                    crate::updater::fake_update_on(),
                 );
                 // The popup previewed from here shows over this tab.
                 match self.package_note_layer(lang) {
@@ -412,8 +413,12 @@ impl App {
             }
             Tab::Spectate => self.spectate.view(lang, &self.config).map(Message::Spectate),
             Tab::Settings => {
-                tabs::settings::view(lang, &self.config, &self.settings, self.updater.status_blocking(), None)
-                    .map(Message::Settings)
+                let status = if crate::updater::fake_update_on() {
+                    crate::updater::Status::ReadyToUpdate { release: crate::updater::fake_release() }
+                } else {
+                    self.updater.status_blocking()
+                };
+                tabs::settings::view(lang, &self.config, &self.settings, status, None).map(Message::Settings)
             }
         };
 
@@ -424,6 +429,11 @@ impl App {
         // the content sideways while the cyberworld stays fixed
         // (the top bar stays put too); welcome/session swaps glide
         // the whole window up.
+        // An update ready to install, over whichever tab is open.
+        let body = match self.update_note_layer(lang) {
+            Some(note) => iced::widget::stack![body, note].into(),
+            None => body,
+        };
         let mut body_content: Element<'_, Message> = container(body)
             .width(Fill)
             .height(Fill)
@@ -767,6 +777,7 @@ fn debug_view<'a>(
     hide_spectate_name: bool,
     game_window: crate::config::GameWindow,
     picked_mod: Option<String>,
+    fake_update: bool,
 ) -> Element<'a, Message> {
     use iced::widget::{checkbox, scrollable, text};
     use lucide_icons::Icon;
@@ -1016,7 +1027,28 @@ fn debug_view<'a>(
     .width(Fill)
     .style(widgets::panel);
 
-    let mut page = column![editor, netplay, mods, run_ahead, game_window, controls]
+    let updates = container(
+        column![
+            text(t!(lang, "debug-updates")).size(18),
+            checkbox(fake_update)
+                .label(t!(lang, "debug-fake-update"))
+                .on_toggle(Message::DebugFakeUpdate),
+            sango_ui::widgets::labeled_icon_button(
+                Icon::Download,
+                t!(lang, "debug-update-note"),
+                Message::DebugUpdateNote,
+                [6.0, 12.0],
+                sango_ui::widgets::primary_button,
+            ),
+            text(t!(lang, "debug-update-tip")).size(13),
+        ]
+        .spacing(8),
+    )
+    .padding(14)
+    .width(Fill)
+    .style(widgets::panel);
+
+    let mut page = column![editor, netplay, mods, updates, run_ahead, game_window, controls]
         .spacing(14)
         .padding(16);
     if gallery {

@@ -32,6 +32,31 @@ pub const AVAILABLE: bool = false;
 
 const GITHUB_RELEASES_URL: &str = "https://api.github.com/repos/tangobattle/tango/releases?per_page=10";
 
+/// Debug tab: About and the update pop-up show a made-up update, one
+/// patch version ahead of this build. Nothing is downloaded, and Update
+/// now does nothing. Off at every launch.
+static FAKE_UPDATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn fake_update_on() -> bool {
+    FAKE_UPDATE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_fake_update(on: bool) {
+    FAKE_UPDATE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The made-up update the Debug tab shows.
+pub fn fake_release() -> Release {
+    let mut version: semver::Version = env!("CARGO_PKG_VERSION").parse().unwrap();
+    version.patch += 1;
+    version.pre = semver::Prerelease::EMPTY;
+    Release {
+        version,
+        info: "A made-up update from the Debug tab, to see how one looks.\n\nNothing is downloaded or installed."
+            .to_owned(),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Release {
     pub version: semver::Version,

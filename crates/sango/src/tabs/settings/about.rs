@@ -67,7 +67,11 @@ pub(super) fn settings_about<'a>(
         iced::widget::Space::new().height(Length::Fixed(24.0)),
         centered(&EMBLEM),
         tango,
-        updater_section(lang, updater_status, config.enable_updater && crate::updater::AVAILABLE)
+        updater_section(
+            lang,
+            updater_status,
+            (config.enable_updater && crate::updater::AVAILABLE) || crate::updater::fake_update_on()
+        )
     ]
     .spacing(12)
     // Symmetric inner padding so the emblem doesn't rub

@@ -163,6 +163,10 @@ pub struct App {
     pub(super) lobby_exit_snapshot: Option<(netplay::Phase, netplay::LobbyState, netplay::ReadyView)>,
     /// A picked package's README or changes, over the Play tab.
     pub(super) package_note: Option<package_notes::Note>,
+    /// The update pop-up, while up or fading out.
+    pub(super) update_note: Option<update_note::UpdateNote>,
+    /// The version the update pop-up last came up for: once a launch.
+    pub(super) update_offered: Option<semver::Version>,
     /// Set while an application quit waits for PvP's bounded `Goodbye` send.
     /// Repeated close requests during that short window are ignored.
     pub(super) exit_pending: bool,

@@ -393,7 +393,6 @@ input-gamepad-axis-right-stick-y = Analógico direito Y
 input-gamepad-axis-trigger-left = Gatilho esquerdo
 input-gamepad-axis-trigger-right = Gatilho direito
 settings-disable-updater = Desativar atualizações automáticas
-settings-allow-prerelease-upgrades = Incluir prereleases ao buscar atualizações
 updater-current-version = Versão atual: { $version }
 updater-latest-version = Última versão: { $version }
 updater-loading = verificando…
@@ -1086,6 +1085,12 @@ make-patch-changelog-hint = O que esta versão mudou. Aparece uma vez para quem 
 package-note-changes = Registro de alterações de { $title } { $version }
 package-note-dont-show = Não mostrar novamente
 package-note-ok = OK
+update-note-title = Sango { $version } está disponível
+update-note-later = Depois
+debug-updates = Atualizações
+debug-fake-update = Mostrar uma atualização falsa em Sobre
+debug-update-note = Mostrar a janela de atualização
+debug-update-tip = Uma atualização inventada, uma versão à frente: nada é baixado nem instalado. Desligado a cada início.
 about-sango-credits =
     { "[Sango](https://sango.f-00.xyz/) não seria uma realidade sem o trabalho de muitas pessoas que contribuíram para tornar isso possível." }
 

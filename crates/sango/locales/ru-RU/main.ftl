@@ -395,7 +395,6 @@ input-gamepad-axis-right-stick-y = Правый стик Y
 input-gamepad-axis-trigger-left = Левый триггер
 input-gamepad-axis-trigger-right = Правый триггер
 settings-disable-updater = Отключить автоматические обновления
-settings-allow-prerelease-upgrades = Учитывать предварительные версии при проверке
 updater-current-version = Текущая версия: { $version }
 updater-latest-version = Последняя версия: { $version }
 updater-loading = проверка…
@@ -1093,6 +1092,12 @@ make-patch-changelog-hint = Что изменилось в этой версии
 package-note-changes = Список изменений { $title } { $version }
 package-note-dont-show = Больше не показывать
 package-note-ok = ОК
+update-note-title = Доступна версия Sango { $version }
+update-note-later = Позже
+debug-updates = Обновления
+debug-fake-update = Показать тестовое обновление в разделе «О программе»
+debug-update-note = Показать окно обновления
+debug-update-tip = Вымышленное обновление на одну версию вперёд: ничего не скачивается и не устанавливается. Выключается при каждом запуске.
 about-sango-credits =
     { "[Sango](https://sango.f-00.xyz/) не был бы возможен без работы многих людей, которые (непосредственно или косвенно) помогли сделать это возможным." }
 
