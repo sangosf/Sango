@@ -122,6 +122,7 @@ impl App {
             mod_list_refresh_in_flight: false,
             stack_check_seq: 0,
             downloads: downloads::Coordinator::default(),
+            package_updates: Vec::new(),
             replay_controller: replay_controller::Controller::default(),
             updater,
             rescans_in_flight: 0,

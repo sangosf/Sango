@@ -103,6 +103,10 @@ pub struct App {
     /// newer pick replaced is dropped (see `App::update_loadout`).
     pub(super) stack_check_seq: u64,
     pub(super) downloads: downloads::Coordinator,
+    /// Updates of downloaded packages started this run (see
+    /// [`Self::start_package_updates`]). One leaves when its version is
+    /// picked in place of the old one, or its download fails.
+    pub(super) package_updates: Vec<crate::library::mods::Update>,
     /// Self-updater. Polls GitHub every 30 min, streams the
     /// platform installer into the cache dir, and on the
     /// `finish_update` call (or next launch) hands off to the

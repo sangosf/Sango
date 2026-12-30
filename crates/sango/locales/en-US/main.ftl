@@ -422,6 +422,7 @@ patches-scanning = Scanning Mods and Patches…
 patches-readme-placeholder = This package has no README.
 patches-readme-after-download = Download this package to read its README.
 patches-download = Download
+patches-update = Update
 patches-redacted-note = This version was withdrawn, so it can't be picked any more. Matches and replays that use it still work.
 patches-details-authors = Authors:
 patches-details-license = License:

@@ -333,10 +333,12 @@ pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Opt
         .filter(|p| seen.insert(p.manifest.name.clone()))
         .collect();
     available.sort_by(|a, b| a.manifest.title.cmp(&b.manifest.title));
-    // Listed on the web and not here: a click downloads them.
+    // Listed on the web and not here: a click downloads them. An update of
+    // a downloaded one comes by itself, so it shows only when that failed.
     let offers: Vec<mods::Offer> = mods::new_offers()
         .into_iter()
         .filter(|o| o.entry.kind == Kind::Patch && o.entry.games.contains(&mods::target(game)))
+        .filter(|o| mods::update_of(o).is_none() || downloads.get(&o.key()).is_some_and(|d| !d.is_running()))
         .collect();
     let here_count = available.len();
     let available_count = here_count + offers.len();
@@ -403,7 +405,7 @@ pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Opt
             None => crate::tabs::patches::download_label(lang, &o),
         };
         let state_style = if failed { widgets::danger_text_style } else { widgets::muted_text_style };
-        let mut inner = column![text(format!("{} {}", o.entry.title, o.version)).size(TEXT_BODY)]
+        let mut inner = column![text(o.entry.title.clone()).size(TEXT_BODY)]
             .spacing(2)
             .width(Fill);
         if !o.entry.description.is_empty() {

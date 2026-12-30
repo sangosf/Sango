@@ -117,6 +117,16 @@ impl Selection {
         self.retain_mods_for_game();
     }
 
+    /// Move the pick to a package's new version (see
+    /// [`mods::Update::apply`]). Whether anything changed.
+    pub fn apply_update(&mut self, update: &mods::Update) -> bool {
+        let Some(next) = self.game.and_then(|g| update.apply(&self.mods, g)) else {
+            return false;
+        };
+        self.mods = next;
+        true
+    }
+
     pub fn is_playable(&self) -> bool {
         self.game.is_some() && self.save.is_some()
     }
@@ -460,6 +470,22 @@ fn first_available_family_save(catalog: &Catalog, family: &str) -> Option<(rom::
     }
     candidates.sort_by(|a, b| a.1.file_stem().cmp(&b.1.file_stem()).then_with(|| a.1.cmp(&b.1)));
     candidates.into_iter().next()
+}
+
+/// [`Selection::apply_update`] for the picks remembered per version.
+/// Whether any changed.
+pub fn update_remembered(update: &mods::Update, config: &mut Config) -> bool {
+    let mut changed = false;
+    for game in game::GAMES.iter().copied() {
+        let (family, variant) = game.family_and_variant();
+        if let Some(stack) = config.last_mods_per_version.get_mut(&Config::version_key(family, variant)) {
+            if let Some(next) = update.apply(stack, game) {
+                *stack = next;
+                changed = true;
+            }
+        }
+    }
+    changed
 }
 
 #[cfg(test)]

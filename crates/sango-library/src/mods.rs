@@ -449,6 +449,12 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
         let here = packages.iter().any(|p| p.manifest.name == o.name && p.manifest.version == o.version);
         !here && seen.insert(o.key())
     });
+    let web_dirs = [config.mods_path().join("sango"), remote_dir(config)];
+    let downloaded = packages
+        .iter()
+        .filter(|p| p.file.as_ref().is_some_and(|f| web_dirs.iter().any(|d| f.starts_with(d))))
+        .map(|p| (p.manifest.name.clone(), p.manifest.version.clone()))
+        .collect();
     let mut catalog = CATALOG.write().unwrap();
     let unchanged = catalog.as_ref().is_some_and(|old| {
         old.len() == packages.len() && old.iter().zip(&packages).all(|(a, b)| same_package(a, b))
@@ -457,6 +463,7 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
         *catalog = Some(Arc::new(packages));
     }
     *REDACTED.write().unwrap() = redacted;
+    *DOWNLOADED.write().unwrap() = downloaded;
     *LISTED_FILE.write().unwrap() = listed_file;
     *OFFERS.write().unwrap() = Some(Arc::new(offers));
     *LAST_SCAN.lock().unwrap() = reads.tracked.then(|| {
@@ -641,6 +648,55 @@ pub fn new_offers() -> Vec<Offer> {
         }
     }
     newest.into_values().collect()
+}
+
+/// The packages here that came from a web list (not made or put here by
+/// the player). Set by [`scan`].
+static DOWNLOADED: RwLock<std::collections::BTreeSet<ModKey>> = RwLock::new(std::collections::BTreeSet::new());
+
+/// A newer version on a web list of a package downloaded before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Update {
+    pub name: String,
+    /// The newest downloaded version here. It stays, for replays and
+    /// opponents that use it.
+    pub from: semver::Version,
+    pub to: semver::Version,
+}
+
+impl Update {
+    pub fn key(&self) -> ModKey {
+        (self.name.clone(), self.to.clone())
+    }
+
+    /// The pick `stack` has instead once the new version is here, when it
+    /// has the old one: an older version picked on purpose stays, and so
+    /// does one whose new version isn't for `game`.
+    pub fn apply(&self, stack: &[ModKey], game: GameRef) -> Option<Vec<ModKey>> {
+        let at = stack.iter().position(|(n, v)| *n == self.name && *v == self.from)?;
+        find(&self.name, &self.to).filter(|p| supports(p, game))?;
+        let mut next = stack.to_vec();
+        next[at].1 = self.to.clone();
+        Some(next)
+    }
+}
+
+/// The updates there are now. A player's own package gets none: its newer
+/// version on a list is only offered ([`new_offers`]).
+pub fn updates() -> Vec<Update> {
+    new_offers().into_iter().filter_map(|o| update_of(&o)).collect()
+}
+
+/// The update downloading `offer` is, if an older version of it was
+/// downloaded before.
+pub fn update_of(offer: &Offer) -> Option<Update> {
+    let downloaded = DOWNLOADED.read().unwrap();
+    let from = downloaded.iter().filter(|(n, v)| *n == offer.name && *v < offer.version).map(|(_, v)| v).max()?;
+    Some(Update {
+        name: offer.name.clone(),
+        from: from.clone(),
+        to: offer.version.clone(),
+    })
 }
 
 /// Whether two reads of a package are the same package: manifest, files,
@@ -1681,6 +1737,71 @@ bytes = \"00\"
         rescan().await;
         assert_eq!(is_the_listed_file("told", &v), Some(false));
         *OFFERS.write().unwrap() = None;
+        LISTED_FILE.write().unwrap().clear();
+    }
+
+    #[tokio::test]
+    async fn a_downloaded_package_gets_its_update_and_an_own_one_doesnt() {
+        const LIST: &str = "https://update.example.invalid/mods/index.json";
+        let _turn = SCAN_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let game = crate::game::find_by_rom_info(b"CRBE", 0).unwrap();
+        let storage = Timed::default();
+        let mut config = Config::default();
+        config.data_path = PathBuf::from("/update");
+        config.main_mod_list = LIST.into();
+        let (v1, v2) = (semver::Version::new(1, 0, 0), semver::Version::new(1, 1, 0));
+        let pack = |name: &str, version: &semver::Version| {
+            let (mut package, _) = titled(name, "a");
+            package.manifest.version = version.clone();
+            let mut raw = std::io::Cursor::new(Vec::new());
+            sango_mods::package::write(&package, None, &mut raw).unwrap();
+            (package, raw.into_inner())
+        };
+        // The list gives only the newest version of each.
+        let served = |version: &semver::Version| {
+            let mut index = Index::default();
+            let mut files = std::collections::HashMap::new();
+            for name in ["got", "own"] {
+                let (package, raw) = pack(name, version);
+                let file = format!("{name}-{version}.sangomod");
+                files.insert(format!("https://update.example.invalid/mods/{file}"), raw.clone());
+                index.insert(name.into(), version.clone(), Entry::describe(&package.manifest, file, &raw));
+            }
+            files.insert(LIST.to_owned(), index.to_json().into_bytes());
+            Served(files.into_iter().collect())
+        };
+        storage.write(&config.mods_path().join("own-1.0.0.sangomod"), &pack("own", &v1).1).unwrap();
+        let (first, second) = (served(&v1), served(&v2));
+        let rescan = |http| {
+            let (storage, config) = (&storage, &config);
+            async move {
+                fetch_remote(http, storage, config).await.unwrap();
+                let listing = storage.list(&scan_roots(config)).await;
+                scan(storage, config, &listing);
+            }
+        };
+        rescan(&first).await;
+        assert!(updates().is_empty(), "nothing downloaded yet");
+        crate::download::download(&first, &storage, &config, "got", &v1, |_| true).await.unwrap();
+        rescan(&first).await;
+        assert!(updates().is_empty(), "the newest is here");
+
+        rescan(&second).await;
+        let update = Update { name: "got".into(), from: v1.clone(), to: v2.clone() };
+        assert_eq!(updates(), std::slice::from_ref(&update));
+        assert!(new_offers().iter().any(|o| o.name == "own"), "offered, not updated");
+        let picked = vec![("got".to_owned(), v1.clone())];
+        assert_eq!(update.apply(&picked, game), None, "not here yet");
+
+        crate::download::download(&second, &storage, &config, "got", &v2, |_| true).await.unwrap();
+        rescan(&second).await;
+        assert!(updates().is_empty());
+        assert!(find("got", &v1).is_some(), "the old one stays");
+        assert_eq!(update.apply(&picked, game), Some(vec![("got".to_owned(), v2.clone())]));
+        let older = vec![("got".to_owned(), semver::Version::new(0, 9, 0))];
+        assert_eq!(update.apply(&older, game), None, "an older one picked on purpose stays");
+        *OFFERS.write().unwrap() = None;
+        DOWNLOADED.write().unwrap().clear();
         LISTED_FILE.write().unwrap().clear();
     }
 

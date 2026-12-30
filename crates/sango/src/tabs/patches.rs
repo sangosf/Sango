@@ -222,10 +222,12 @@ fn size_label(offer: &Offer) -> String {
     }
 }
 
-/// The Download button's text, with the size when the list gives it.
+/// The Download button's text (Update when an older version is here),
+/// with the size when the list gives it.
 pub(crate) fn download_label(lang: &LanguageIdentifier, offer: &Offer) -> String {
     let size = size_label(offer);
-    let label = t!(lang, "patches-download");
+    let older_here = mods::all().iter().any(|p| p.manifest.name == offer.name && p.manifest.version < offer.version);
+    let label = if older_here { t!(lang, "patches-update") } else { t!(lang, "patches-download") };
     if size.is_empty() {
         label
     } else {
@@ -299,6 +301,15 @@ impl PatchesState {
                     }
                 }
             }
+        }
+    }
+
+    /// An update landed: the package shown goes to its new version, unless
+    /// another one was picked to look at.
+    pub fn show_update(&mut self, update: &mods::Update) {
+        if self.selected.as_ref() == Some(&update.name) && self.version.as_ref() == Some(&update.from) {
+            self.version = Some(update.to.clone());
+            self.refresh_readme();
         }
     }
 

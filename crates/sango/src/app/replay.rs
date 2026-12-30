@@ -28,7 +28,7 @@ impl App {
     pub(super) fn open_verified_replay(&mut self, p: std::path::PathBuf) -> iced::Task<Message> {
         if let Some(key) = self.replay_missing_package(&p) {
             log::info!("replay {} needs {} {}, fetching", p.display(), key.0, key.1);
-            self.replay_controller.defer(p);
+            self.replay_controller.defer(p, key.clone());
             return self.install_package(key);
         }
 

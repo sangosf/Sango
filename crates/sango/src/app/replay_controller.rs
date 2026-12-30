@@ -11,16 +11,23 @@ use std::{
 #[derive(Default)]
 pub struct Controller {
     pending: Option<PathBuf>,
+    /// The package `pending` waits for.
+    needs: Option<crate::library::download::VersionKey>,
     carry_speed: Option<f32>,
     was_playing: bool,
     jobs: HashMap<PathBuf, (Arc<AtomicBool>, iced::task::Handle)>,
 }
 impl Controller {
-    pub fn defer(&mut self, path: PathBuf) {
+    pub fn defer(&mut self, path: PathBuf, needs: crate::library::download::VersionKey) {
         self.pending = Some(path);
+        self.needs = Some(needs);
     }
     pub fn has_pending(&self) -> bool {
         self.pending.is_some()
+    }
+    /// Whether the replay waiting for a download waits for this package.
+    pub fn waits_for(&self, key: &crate::library::download::VersionKey) -> bool {
+        self.pending.is_some() && self.needs.as_ref() == Some(key)
     }
     pub fn take_pending(&mut self) -> Option<PathBuf> {
         self.pending.take()
@@ -82,7 +89,9 @@ mod tests {
     fn download_cancellation_clears_deferred_queue_speed() {
         let mut owner = Controller::default();
         owner.handoff(Some(2.0));
-        owner.defer("replay".into());
+        let key = |minor| ("package".to_owned(), semver::Version::new(1, minor, 0));
+        owner.defer("replay".into(), key(0));
+        assert!(owner.waits_for(&key(0)) && !owner.waits_for(&key(1)));
         owner.cancel_pending();
         assert!(!owner.has_pending());
         assert_eq!(owner.take_speed(), None);

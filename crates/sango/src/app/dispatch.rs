@@ -88,6 +88,11 @@ impl App {
         } else {
             self.update_inner(message)
         };
+        let task = if self.package_updates.is_empty() {
+            task
+        } else {
+            iced::Task::batch([task, self.finish_package_updates()])
+        };
         what.check("handling");
         if let Some((name, started)) = traced_name {
             crate::ui::widgets::switch_trace::note(&format!("handling {name}"), started.elapsed());
@@ -539,14 +544,14 @@ impl App {
             // verdict is looked at again (a no-op outside a lobby).
             Message::Rescanned(followup, succeeded) => {
                 let task = self.finish_rescan(followup, succeeded);
-                iced::Task::batch([task, self.resend_settings_if_lobby()])
+                iced::Task::batch([task, self.resend_settings_if_lobby(), self.start_package_updates()])
             }
             Message::AutoScan => self.auto_scan(),
             Message::AutoScanned(succeeded, roms) => self.finish_auto_scan(succeeded, roms),
             Message::RefreshModList => self.refresh_mod_list(),
             Message::ModListRefreshed => {
                 self.mod_list_refresh_in_flight = false;
-                iced::Task::none()
+                self.start_package_updates()
             }
             Message::RomCheckFinished(root, ready) => self.finish_rom_check(root, ready),
         }

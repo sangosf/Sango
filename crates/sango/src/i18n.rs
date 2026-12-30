@@ -120,6 +120,7 @@ mod tests {
                 "LANGUAGE",
                 "play-mods-no-mod",
                 "patches-download",
+                "patches-update",
                 "patches-redacted-note",
                 "patches-readme-after-download",
                 "tab-spectate",
