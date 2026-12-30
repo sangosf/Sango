@@ -1,75 +1,59 @@
-# Sango
+<div align="center">
 
-Sango provides rollback netplay for Mega Man Star Force 3 (Ryuusei no
-Rockman 3), with a desktop frontend, a save editor, live spectating, and
-replay playback and video export. Bring your own legally dumped ROMs:
-Sango ships none of the game's data and reads what it needs (sounds,
-pictures, text) from the ROMs you import.
+<img src="crates/sango/src/icon.png" width="128" alt="Sango logo">
 
-Sango is a fork of [Tango](https://github.com/tangobattle/tango), the
-rollback netplay frontend for the Mega Man Battle Network games, and
-builds on its emulation and netplay work. Its DS netplay core comes from
-Sango's forks of Tango's [melonds-rs](https://github.com/sangosf/melonds-rs),
-[melonDS](https://github.com/sangosf/melonDS),
-[melonds-rollback](https://github.com/sangosf/melonds-rollback) and
-[getgud](https://github.com/sangosf/getgud). Everyone who made this
-possible is listed in [SANGO_CREDITS.md](SANGO_CREDITS.md) and
-[TANGO_CREDITS.md](TANGO_CREDITS.md).
+<h1>Sango<sup><sup><h6><sub>Sango's name: a pun on the Japanese words for 3 (San) and 号 (Gō), its logo is a fusion of the two characters.</sub></h6></sup></sup></h1>
 
-## Build and run
+**Rollback netplay for the Mega Man Star Force / Ryuusei no Rockman series**
 
-Install Rust stable, a C/C++ compiler, CMake, Ninja, and Protocol Buffers
-(`protoc`). Native dependencies include emulator and networking libraries
-built from source. Platform package lists are in
-[the CI workflow](.github/workflows/ci.yaml), and the release setup is in
-[the release workflow](.github/workflows/release.yaml).
+[Website](https://sango.f-00.xyz) - [Download](https://github.com/sangosf/sango/releases/latest/download/sango-x86_64-windows.exe) - [Community Discord server](https://discord.gg/tW7dxYbgEP)
+
+</div>
+
+Sango is a free and open source rollback netcode solution for the Mega Man Star Force series of games, featuring a save editor, live spectating, replays, and support for Mods and Patches.
+
+No ROMs are included. They have to be dumped from original cartridges.
+
+## Supported games
+
+| Game | Status |
+| --- | --- |
+| Mega Man Star Force 3 / Ryuusei no Rockman 3 | ✅ Supported (US and Japan) |
+| Mega Man Star Force 2 / Ryuusei no Rockman 2 | ❌ (Work in progress) |
+| Mega Man Star Force / Ryuusei no Rockman | ❌ (Work in progress) |
+
+## Supported platforms
+
+| Platform | Status |
+| --- | --- |
+| Windows (64-bit) | Supported |
+| Linux | Supported through [Wine](https://www.winehq.org/), using the Windows version |
+| macOS | Currently unavailable, but planned |
+
+## Getting started
+
+1. Download and run [the installer](https://github.com/sangosf/sango/releases/latest/download/sango-x86_64-windows.exe).
+2. Once the program has opened, follow the setup screen. Clean ROMs of both Black Ace and Red Joker from the same region are required to go past the setup screen.
+3. On the Play tab, pick a game and a save, then select **Search**. Players who enter the same link code are matched together. Not entering a code starts searching for an opponent on the default code. To look for people to play against, joining the [Mega Man Star Force PvP Community](https://discord.gg/tW7dxYbgEP) Discord server is highly recommended.
+
+On Windows, everything is in `%APPDATA%\Sango` unless the data folder is changed in the Settings.
+
+## Building from source
+
+Requires Rust (stable), a C/C++ compiler, CMake, Ninja and Protocol Buffers (`protoc`). On Windows, the MSVC toolchain and [LLVM](https://llvm.org/) are needed. The full setup is in the [release workflow](.github/workflows/release.yaml).
 
 ```sh
 cargo run --release --bin sango
 ```
 
-Use `cargo build --release --bin sango` to build without launching.
-Platform packaging scripts in `linux/`, `macos/`, and `win/` use the
-optimized `release-dist` profile.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is organized and [CONTRIBUTING.md](CONTRIBUTING.md) for the checks to run before a change.
 
-## Find your way around
+## Credits
 
-| Area | Location | Responsibility |
-| --- | --- | --- |
-| Desktop app | `sango` | Application state, tabs, input/audio/video, spectate links, Discord presence |
-| Library | `sango-library` | Game registry, catalogs, shared loadout preparation and stats persistence |
-| Mods and Patches | `sango-mods` | The package format, stacking rules, building the ROM a loadout plays |
-| Sessions | `sango-session` | Single-player, optional netplay, training, replay drivers |
-| Match engine | `sango-match` | Backend interfaces, rollback coordination, audio, telemetry |
-| Emulator | `sango-backend-melonds` | The DS implementation (melonDS) |
-| Lobby and wire protocol | `sango-lobby`, `sango-net-protocol` | Lobby state and wire messages |
-| Transport / platform | `sango-net`, `sango-platform` | Connections, reconnect, shared tasks and timers |
-| Replays | `sango-replay`, `sango-replay-renderer` | Recording format and video export |
-| Spectating | `sango-spectate` | Streaming a live match to the relay and watching one |
-| Game interface | `sango-gamesupport` | ROM identity, save/editor contracts, engine hooks |
-| Per-game support | `sango-<game>` | Registration and game-specific engine integration |
-| Save and ROM data | `sango-<game>-data` | Binary layouts, parsing, assets |
-| Save editors | `sango-<game>-editor` | Per-game editor presentation |
-| Shared game support | `sango-common-data`, `sango-common-editor` | Parsing, editor state and controls |
-| Shared UI | `sango-ui` | Styles, widgets, animation, copy feedback |
-| Matchmaking server | `servers/sango-matchmaking-server/` | Pairs players by link code (Cloudflare Worker, TypeScript, not a Cargo crate) |
-| Spectating relay | `servers/sango-spectate-server/` | Relays live matches to viewers, serves the spectate pages (Node.js, not a Cargo crate) |
-
-Every Rust crate lives in `crates/<crate>/` and is listed in the root
-`Cargo.toml`'s `members`; the two servers live in `servers/`. The game
-crates and `sango-backend-melonds` are in `members` but not in
-`default-members`. A plain root build uses `default-members`.
-
-[ARCHITECTURE.md](ARCHITECTURE.md) lists every crate, says where each
-feature lives, and traces session startup, netplay, and replay processing. [CONTRIBUTING.md](CONTRIBUTING.md) documents checks and
-how to add a game or dependency.
+Sango is based on [Tango](https://github.com/tangobattle/tango) and runs the games using [melonDS](https://melonds.kuribo64.net/). It is built upon the work of many people listed in [SANGO_CREDITS.md](SANGO_CREDITS.md) and [TANGO_CREDITS.md](TANGO_CREDITS.md).
 
 ## License
 
-GPL-3.0-or-later, like Tango; see [LICENSE](LICENSE). Sango links
-GPL-licensed [melonDS](https://melonds.kuribo64.net/), and the game-support
-crates in this repository use the same license. The vendored crates in
-`vendor/` keep their own licenses.
+GPL-3.0-or-later, see [LICENSE](LICENSE). The crates in `vendor/` keep their own licenses.
 
-Mega Man Star Force and Ryuusei no Rockman are trademarks of Capcom. Sango
-is a fan project, not affiliated with or endorsed by Capcom.
+Mega Man Star Force and Ryuusei no Rockman are trademarks of Capcom. Sango is a fan project, not affiliated with or endorsed by Capcom.
