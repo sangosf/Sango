@@ -140,6 +140,7 @@ mod tests {
             matching_tags: true,
             matching_mods: true,
             missing_package: None,
+            different_package: None,
         }
     }
 
@@ -203,6 +204,7 @@ mod tests {
         let missing = ("patch".to_owned(), semver::Version::new(1, 0, 0));
         let fetch = state.reconcile(local, |_, _| compat::Facts {
             missing_package: Some(missing.clone()),
+            different_package: None,
             ..facts(&settings((0, 0)), &settings((0, 0)))
         });
         assert_eq!(fetch, Some(missing));

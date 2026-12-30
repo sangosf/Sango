@@ -482,6 +482,7 @@ play-search-pair-missing = Để tìm trận cần cả hai phiên bản của t
     { $folder }
 lobby-frame-delay-below-hardware = Độ trễ khung hình dưới 3 là thấp hơn so với thiết bị gốc, không được khuyến khích, tự chịu nguy hiểm khi sử dụng.
 lobby-compat-mods-mismatch = Mod và Patches không khớp: các mod chia sẻ phải giống nhau, và mỗi người cần cài đặt tất cả những gì người kia sử dụng.
+lobby-compat-mods-different-files = Bạn và đối thủ có các tệp { $package } khác nhau. Cả hai cần dùng cùng một tệp.
 session-spectate-title = Liên kết và mật khẩu xem trận
 session-spectate-link = Liên kết xem trận
 session-spectate-copy-link = Sao chép liên kết xem trận

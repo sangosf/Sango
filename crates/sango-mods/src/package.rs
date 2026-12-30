@@ -89,6 +89,7 @@ pub fn read(reader: impl Read + Seek) -> Result<(Package, Option<String>), Error
         readme: readme.clone(),
         changelog,
         file: None,
+        hashed: Default::default(),
     };
     Ok((package, readme))
 }

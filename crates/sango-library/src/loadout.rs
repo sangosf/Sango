@@ -138,6 +138,7 @@ impl Selection {
                 .map(|(name, version)| protocol::PatchInfo {
                     name: name.clone(),
                     version: version.clone(),
+                    hash: mods::find(name, version).map(|p| p.rom_hash()),
                 })
                 .collect(),
             sim_version: game.pvp.sim_version(),

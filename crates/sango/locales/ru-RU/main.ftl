@@ -496,6 +496,7 @@ play-search-pair-missing = Для поиска матчей нужны обе в
     { $folder }
 lobby-frame-delay-below-hardware = Задержка кадров меньше 3 меньше, чем у оригинального оборудования. Не рекомендуется, используйте на свой страх и риск.
 lobby-compat-mods-mismatch = Моды и патчи не совместимы: общие моды должны быть одинаковыми, и у каждого из вас должно быть установлено всё, что использует другой.
+lobby-compat-mods-different-files = У вас и соперника разные файлы { $package }. Нужен один и тот же файл.
 session-spectate-title = Ссылка и пароль для зрителей
 session-spectate-link = Ссылка для зрителей
 session-spectate-copy-link = Скопировать ссылку для зрителей

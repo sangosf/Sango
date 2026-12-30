@@ -143,4 +143,7 @@ pub mod derive;
 // 0x61 (Sango): `Settings` carries the player's Star Force 3 sim 15
 // setting (`sf3_sim15`), so the lobby can name every setting that keeps
 // two players apart on both sides. Simulation is unchanged.
-pub const PROTOCOL_VERSION: u32 = 0x61;
+// 0x62 (Sango): `PatchInfo` carries a hash of what the sender's copy of
+// the Mod or Patch does to the ROM, and the lobby refuses two different
+// files under one name and version. Simulation is unchanged.
+pub const PROTOCOL_VERSION: u32 = 0x62;

@@ -19,6 +19,8 @@ pub struct Package {
     pub changelog: Option<String>,
     /// The `.sangomod` it was read from; `None` for a built-in.
     pub file: Option<std::path::PathBuf>,
+    /// [`Package::rom_hash`], once worked out. Leave it empty.
+    pub hashed: std::sync::OnceLock<[u8; 32]>,
 }
 
 impl Package {
@@ -29,7 +31,29 @@ impl Package {
             readme: None,
             changelog: None,
             file: None,
+            hashed: Default::default(),
         }
+    }
+
+    /// A hash of everything the package does to the ROM: its changes and
+    /// the files they carry. Two players whose packages differ here would
+    /// run different carts. The rest (title, README, authors) isn't in
+    /// it, so a new description doesn't keep them apart.
+    pub fn rom_hash(&self) -> [u8; 32] {
+        use sha2::Digest;
+        *self.hashed.get_or_init(|| {
+            let mut hash = sha2::Sha256::new();
+            let mut add = |bytes: &[u8]| {
+                hash.update((bytes.len() as u64).to_le_bytes());
+                hash.update(bytes);
+            };
+            add(&serde_json::to_vec(&self.manifest.changes).expect("changes always serialize"));
+            for (name, data) in &self.files {
+                add(name.as_bytes());
+                add(data);
+            }
+            hash.finalize().into()
+        })
     }
 }
 

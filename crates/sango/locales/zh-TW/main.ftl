@@ -489,6 +489,7 @@ play-search-pair-missing = 搜尋對戰需要這個遊戲的兩個版本。請�
     { $folder }
 lobby-frame-delay-below-hardware = 影格延遲小於 3 的值低於原裝硬體，不建議使用，使用時危險自負。
 lobby-compat-mods-mismatch = 模組和補丁不匹配：共用的必須相同，且雙方都必須安裝對方使用的全部內容。
+lobby-compat-mods-different-files = 你和對手的 { $package } 檔案不同。雙方需要使用相同的檔案。
 session-spectate-title = 觀戰連結與密碼
 session-spectate-link = 觀戰連結
 session-spectate-copy-link = 複製觀戰連結

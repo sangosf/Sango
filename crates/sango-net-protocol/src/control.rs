@@ -128,6 +128,11 @@ pub struct Pong {
 pub struct PatchInfo {
     pub name: String,
     pub version: semver::Version,
+    /// What the sender's copy does to the ROM
+    /// (`sango_mods::Package::rom_hash`), so two different files under
+    /// one name and version don't start a match. `None`: the sender
+    /// doesn't have the package.
+    pub hash: Option<[u8; 32]>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]

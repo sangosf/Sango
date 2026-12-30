@@ -225,6 +225,15 @@ impl Catalog {
                 .flatten()
                 .find(|(name, version)| crate::mods::find(name, version).is_none())
                 .cloned(),
+            different_package: remote
+                .game_info
+                .iter()
+                .flat_map(|info| &info.mods)
+                .find(|p| {
+                    let ours = crate::mods::find(&p.name, &p.version).map(|ours| ours.rom_hash());
+                    ours.zip(p.hash).is_some_and(|(ours, theirs)| ours != theirs)
+                })
+                .map(|p| (p.name.clone(), p.version.clone())),
         }
     }
 

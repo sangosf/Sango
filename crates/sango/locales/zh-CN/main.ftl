@@ -489,6 +489,7 @@ play-search-pair-missing = 搜索对战需要这个游戏的两个版本。请�
     { $folder }
 lobby-frame-delay-below-hardware = 帧延迟低于 3 的值小于原始硬件性能，不推荐使用，使用时危险自负。
 lobby-compat-mods-mismatch = 模组和补丁不匹配：共享的模组必须相同，且双方都需要安装对方所使用的全部内容。
+lobby-compat-mods-different-files = 你和对手的 { $package } 文件不同。双方需要使用相同的文件。
 session-spectate-title = 观战链接和密码
 session-spectate-link = 观战链接
 session-spectate-copy-link = 复制观战链接

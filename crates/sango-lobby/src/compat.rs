@@ -59,6 +59,9 @@ pub enum Verdict {
     /// The two players' Sango Mod and Patches can't play together: the
     /// shared ones differ, or one uses a package the other doesn't have.
     DifferentMods,
+    /// Both have this package, but the two files do different things to
+    /// the ROM, so the match would desync.
+    DifferentFiles { name: String, version: semver::Version },
     /// Tags agree but the picked match types diverge.
     DifferentMatchTypes,
 }
@@ -79,6 +82,9 @@ pub fn check(local: &protocol::Settings, remote: &protocol::Settings, facts: Fac
     // the stacks then match is only known once it's here.
     if let Some((name, version)) = facts.missing_package.clone() {
         return Verdict::MissingPatch { name, version };
+    }
+    if let Some((name, version)) = facts.different_package.clone() {
+        return Verdict::DifferentFiles { name, version };
     }
     if !facts.matching_mods {
         return Verdict::DifferentMods;
@@ -137,6 +143,7 @@ mod tests {
             matching_tags: true,
             matching_mods: true,
             missing_package: None,
+            different_package: None,
         }
     }
     #[test]
@@ -190,6 +197,11 @@ mod tests {
             ),
             Verdict::MissingPatch { .. }
         ));
+        let different = Facts {
+            different_package: Some(("patch".into(), semver::Version::new(1, 0, 0))),
+            ..facts()
+        };
+        assert!(matches!(check(&local, &remote, different), Verdict::DifferentFiles { .. }));
         remote.game_info.as_mut().unwrap().sim_version = 2;
         assert_eq!(check(&local, &remote, facts()), Verdict::SimVersionTooOld);
         remote.game_info.as_mut().unwrap().sim_version = 4;

@@ -19,4 +19,7 @@ pub struct Facts {
     pub matching_mods: bool,
     /// A package the opponent uses that isn't here yet, to download.
     pub missing_package: Option<(String, semver::Version)>,
+    /// A package the opponent uses that is here under the same name and
+    /// version, but does something else to the ROM.
+    pub different_package: Option<(String, semver::Version)>,
 }

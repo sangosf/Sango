@@ -494,6 +494,7 @@ play-search-pair-missing = Voor het zoeken naar wedstrijden zijn beide versies v
     { $folder }
 lobby-frame-delay-below-hardware = Frame Vertraging van minder dan 3 is minder dan originele hardware, niet aanbevolen, gebruik op eigen gevaar.
 lobby-compat-mods-mismatch = Mods en Patches komen niet overeen: gedeelde moeten hetzelfde zijn, en iedereen moet alles wat de ander gebruikt geïnstalleerd hebben.
+lobby-compat-mods-different-files = Jij en je tegenstander hebben verschillende bestanden van { $package }. Jullie hebben allebei hetzelfde bestand nodig.
 session-spectate-title = Kijklink en wachtwoord
 session-spectate-link = Kijklink
 session-spectate-copy-link = Kijklink kopiëren

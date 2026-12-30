@@ -615,6 +615,23 @@ fn a_new_file_copied_from_the_game_ships_as_a_patch_of_it() {
 }
 
 #[test]
+fn the_rom_hash_follows_the_changes_and_not_the_words() {
+    let make = |data: Vec<u8>| with_file(patch("p", &replace("a.bin", "x")), "x", data);
+    let one = make(vec![1; 8]);
+    let mut words = make(vec![1; 8]);
+    words.manifest.description = "other words".into();
+    words.manifest.authors = vec!["someone".into()];
+    words.readme = Some("new".into());
+    assert_eq!(one.rom_hash(), words.rom_hash());
+    assert_ne!(one.rom_hash(), make(vec![2; 8]).rom_hash());
+    assert_ne!(patch("p", &edit("a.bin", 0, "01")).rom_hash(), patch("p", &edit("a.bin", 1, "01")).rom_hash());
+    // The same through its file.
+    let mut raw = std::io::Cursor::new(Vec::new());
+    crate::package::write(&one, None, &mut raw).unwrap();
+    assert_eq!(crate::package::read(raw).unwrap().0.rom_hash(), one.rom_hash());
+}
+
+#[test]
 fn files_and_overlays_can_be_added() {
     let add = |file: &str, with: &str| format!("[[changes]]\ntype = \"add_file\"\nfile = \"{file}\"\nfrom_package = \"{with}\"\n");
     let overlay = "[[changes]]\ntype = \"add_overlay\"\noverlay = 2\nfrom_package = \"ov\"\nram_address = 0x02100000\nbss_size = 0x10\n";

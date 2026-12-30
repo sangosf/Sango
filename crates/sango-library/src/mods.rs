@@ -1174,8 +1174,15 @@ mod tests {
         stranger.game_info.as_mut().unwrap().mods.push(protocol::PatchInfo {
             name: "not_here".into(),
             version: semver::Version::new(1, 0, 0),
+            hash: None,
         });
         assert!(!catalog.compatibility_facts(&without, &stranger).matching_mods);
+
+        // The same name and version, but another file.
+        assert_eq!(catalog.compatibility_facts(&without, &with).different_package, None);
+        let mut other = with.clone();
+        other.game_info.as_mut().unwrap().mods[0].hash = Some([0; 32]);
+        assert_eq!(catalog.compatibility_facts(&without, &other).different_package, Some(key("sf3_jp_sound")));
     }
 
     #[test]

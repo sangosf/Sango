@@ -151,6 +151,7 @@ lobby-setting-direct-input = Direct wireless input
 lobby-setting-sim15 = Sim 15
 lobby-compat-match-mismatch = Match type doesn't match.
 lobby-compat-mods-mismatch = Mods and Patches don't match: shared ones must be the same, and each of you needs everything the other uses installed.
+lobby-compat-mods-different-files = You and your opponent have different files for { $package }. You both need the same file.
 lobby-ready = Ready
 lobby-unready = Unready
 lobby-match-starting = Starting…

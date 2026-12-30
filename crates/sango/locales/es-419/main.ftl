@@ -494,6 +494,7 @@ play-search-pair-missing = Para buscar partidas se necesitan ambas versiones de 
     { $folder }
 lobby-frame-delay-below-hardware = Un retardo de fotogramas menor a 3 es menor que la hardware original, no recomendado, úsalo bajo tu propio peligro.
 lobby-compat-mods-mismatch = Mods y parches no coinciden: los compartidos deben ser los mismos, y cada uno necesita tener todo lo que usa el otro instalado.
+lobby-compat-mods-different-files = Tú y tu oponente tienen archivos diferentes de { $package }. Ambos necesitan el mismo archivo.
 session-spectate-title = Enlace y contraseña de espectador
 session-spectate-link = Enlace de espectador
 session-spectate-copy-link = Copiar enlace de espectador
