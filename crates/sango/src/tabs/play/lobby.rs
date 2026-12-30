@@ -39,6 +39,20 @@ const SETTING_CAPTION_LINE: f32 = 16.0;
 const SETTING_GAP: f32 = 4.0;
 const CONTROL_SLOT: f32 = 36.0;
 const COMMAND_BAR_CONTENT: f32 = SETTING_CAPTION_LINE + SETTING_GAP + CONTROL_SLOT;
+const SETTINGS_SPACING: f32 = 20.0;
+const DELAY_SLIDER: f32 = 160.0;
+const DELAY_VALUE: f32 = 18.0;
+const DELAY_SPACING: f32 = 10.0;
+/// Between the bar's zones, and between Leave and the status.
+const BAR_SPACING: f32 = 24.0;
+const LEAVE_SPACING: f32 = 12.0;
+const LEAVE_PAD: [f32; 2] = [10.0, 12.0];
+const READY_TEXT: f32 = 16.0;
+const READY_PAD: [f32; 2] = [10.0, 16.0];
+const READY_ICON_GAP: f32 = 8.0;
+/// The least room the status gets beside the controls. With less than
+/// this the settings go on a line of their own.
+const STATUS_MIN_WIDTH: f32 = 200.0;
 
 /// Copy-feedback key for the link-code copy button — the Play tab's
 /// CopyText handler fires this once the code lands on the clipboard.
@@ -76,11 +90,17 @@ pub(super) struct Lobby<'a> {
 
 impl<'a> Lobby<'a> {
     pub(super) fn view(self) -> Element<'a, Message> {
-        let status = self.status();
-        let compat_ok = status.compat_ok();
+        let compat_ok = self.status().compat_ok();
         let failed = self.failed();
         let matchup_pane = self.matchup_pane(failed);
-        let command_pane = self.command_pane(&status, compat_ok, failed);
+        // The bar is one row while everything fits in it, so it has to
+        // know its width.
+        let command_pane = iced::widget::responsive(move |size| {
+            let inner = size.width - 2.0 * style::PANE_PADDING;
+            let stacked = !failed && inner < self.one_row_width();
+            self.command_pane(&self.status(), compat_ok, failed, stacked)
+        })
+        .height(Length::Shrink);
         container(
             column![matchup_pane, command_pane]
                 .spacing(style::PANE_GAP)
@@ -148,7 +168,11 @@ impl<'a> Lobby<'a> {
     /// faint red wash so it reads as dead at a glance — quiet on
     /// purpose; the icon + danger text of the status line carry the
     /// message, the wash just sets the mood.
-    fn command_pane(&self, status: &Status<'_>, compat_ok: bool, failed: bool) -> Element<'a, Message> {
+    ///
+    /// `stacked` is the shape for a window too narrow for one row: the
+    /// settings go under Leave, the status and Ready, on two lines if
+    /// they need them. Leave and Ready always keep their full size.
+    fn command_pane(&self, status: &Status<'_>, compat_ok: bool, failed: bool, stacked: bool) -> Element<'a, Message> {
         // 2 px between the lines: all three (status, connection,
         // Frame Delay warning) then fit in COMMAND_BAR_CONTENT, so the
         // warning coming and going doesn't change the bar's height.
@@ -181,24 +205,32 @@ impl<'a> Lobby<'a> {
         let leave = container(self.leave_button())
             .height(Length::Fixed(COMMAND_BAR_CONTENT))
             .align_y(iced::alignment::Vertical::Center);
-        // While the bar holds its settings, the status stack keeps the
-        // bar's height whatever lines it shows (centered in it), so the
-        // Frame Delay warning appearing moves nothing else. A failed
-        // lobby's status may wrap taller: the row grows around it then.
-        let mut status_box = container(status_col).width(Length::Fill);
-        if !failed {
-            status_box = status_box
-                .height(Length::Fixed(COMMAND_BAR_CONTENT))
-                .align_y(iced::alignment::Vertical::Center);
-        }
-        let left = row![leave, status_box]
-            .spacing(12)
-            .align_y(Alignment::Center)
-            .width(Length::Fill);
-        let mut bar = row![left].spacing(24).align_y(Alignment::Center);
-        if !failed {
-            bar = bar.push(self.settings_cluster()).push(self.ready_button(compat_ok));
-        }
+        let bar: Element<'a, Message> = if stacked {
+            let top = row![leave, status_col.width(Fill), self.ready_button(compat_ok)]
+                .spacing(LEAVE_SPACING)
+                .align_y(Alignment::Center);
+            column![top, self.settings_cluster()].spacing(8).into()
+        } else {
+            // While the bar holds its settings, the status stack keeps the
+            // bar's height whatever lines it shows (centered in it), so the
+            // Frame Delay warning appearing moves nothing else. A failed
+            // lobby's status may wrap taller: the row grows around it then.
+            let mut status_box = container(status_col).width(Length::Fill);
+            if !failed {
+                status_box = status_box
+                    .height(Length::Fixed(COMMAND_BAR_CONTENT))
+                    .align_y(iced::alignment::Vertical::Center);
+            }
+            let left = row![leave, status_box]
+                .spacing(LEAVE_SPACING)
+                .align_y(Alignment::Center)
+                .width(Length::Fill);
+            let mut bar = row![left].spacing(BAR_SPACING).align_y(Alignment::Center);
+            if !failed {
+                bar = bar.push(self.settings_cluster()).push(self.ready_button(compat_ok));
+            }
+            bar.into()
+        };
         let pane_style: fn(&iced::Theme) -> iced::widget::container::Style = if failed {
             |theme: &iced::Theme| {
                 let danger = theme.extended_palette().danger.strong.color;
@@ -229,6 +261,29 @@ impl<'a> Lobby<'a> {
             .width(Fill)
             .style(pane_style)
             .into()
+    }
+
+    /// The width the bar needs to hold everything in one row, in the
+    /// current language.
+    fn one_row_width(&self) -> f32 {
+        let caption = |label: String| label_width(&label, TEXT_CAPTION);
+        let icon_button = |size: f32, pad: f32| size + 2.0 * pad;
+        // The picker is as wide as its widest option, plus its arrow.
+        let picker = self
+            .match_type_options()
+            .iter()
+            .map(|option| label_width(&option.label, TEXT_BODY))
+            .fold(0.0, f32::max)
+            + TEXT_BODY
+            + 3.0 * STANDARD_PADDING[1];
+        let delay = DELAY_SLIDER + DELAY_VALUE + icon_button(TEXT_BODY, STANDARD_PADDING[1]) + 2.0 * DELAY_SPACING;
+        let settings = caption(t!(self.lang, "lobby-match-type")).max(picker)
+            + caption(t!(self.lang, "settings-netplay-frame-delay")).max(delay)
+            + caption(t!(self.lang, "spectate-dont-allow")).max(TEXT_HEADING)
+            + caption(t!(self.lang, "lobby-reveal-mine")).max(TEXT_HEADING)
+            + 3.0 * SETTINGS_SPACING;
+        let ready = READY_TEXT + READY_ICON_GAP + label_width(&self.widest_ready_label(), READY_TEXT) + 2.0 * READY_PAD[1];
+        icon_button(TEXT_BODY, LEAVE_PAD[1]) + LEAVE_SPACING + STATUS_MIN_WIDTH + settings + ready + 2.0 * BAR_SPACING
     }
 
     /// With SF3's own input delay removed, the original hardware's is 2
@@ -513,7 +568,7 @@ impl<'a> Lobby<'a> {
             Icon::LogOut,
             t!(self.lang, "play-cancel"),
             msg,
-            [10.0, 12.0],
+            LEAVE_PAD,
             widgets::danger_button,
         )
     }
@@ -600,7 +655,7 @@ impl<'a> Lobby<'a> {
             Message::SetFrameDelay,
         )
         .style(widgets::chunky_slider)
-        .width(Length::Fixed(160.0));
+        .width(Length::Fixed(DELAY_SLIDER));
         // "Suggest" button (`crate::session::suggest_frame_delay`). Reads the median window rather than the raw `latest()`
         // shown on the connection line, so the recommendation doesn't
         // jump with a single spiky Pong. Live whenever the slider is
@@ -625,10 +680,10 @@ impl<'a> Lobby<'a> {
                 slider,
                 text(format!("{}", self.frame_delay))
                     .size(TEXT_BODY)
-                    .width(Length::Fixed(18.0)),
+                    .width(Length::Fixed(DELAY_VALUE)),
                 suggest,
             ]
-            .spacing(10)
+            .spacing(DELAY_SPACING)
             .align_y(Alignment::Center)
             .into(),
         );
@@ -673,10 +728,13 @@ impl<'a> Lobby<'a> {
         );
 
         // Top-align so the captions sit on one line like a table
-        // header row, whatever each control's height is.
-        row![match_col, delay_col, spectators_col, blind_col]
-            .spacing(20)
+        // header row, whatever each control's height is. In a narrow
+        // window the ones that don't fit go on a second line.
+        iced::widget::row![match_col, delay_col, spectators_col, blind_col]
+            .spacing(SETTINGS_SPACING)
             .align_y(Alignment::Start)
+            .wrap()
+            .vertical_spacing(8)
             .into()
     }
 
@@ -689,23 +747,12 @@ impl<'a> Lobby<'a> {
     /// surrounding layout doesn't jump once the user picks a game.
     fn match_type_picker(&self) -> Element<'a, Message> {
         let lang = self.lang;
-        let Some(g) = self.local_game else {
-            let empty: Vec<MatchTypeOption> = Vec::new();
-            return widgets::picker(empty, None::<MatchTypeOption>, |o: MatchTypeOption| {
+        let options = self.match_type_options();
+        if self.local_game.is_none() {
+            return widgets::picker(options, None::<MatchTypeOption>, |o: MatchTypeOption| {
                 Message::SetMatchType((o.mode, o.subtype))
             })
             .into();
-        };
-        let mt_table = g.family.match_types;
-        let mut options = Vec::new();
-        for (mode, subtype_count) in mt_table.iter().enumerate() {
-            for sub in 0..*subtype_count {
-                options.push(MatchTypeOption {
-                    mode: mode as u8,
-                    subtype: sub as u8,
-                    label: game::match_type_name(lang, g.family_and_variant().0, mode as u8, sub as u8),
-                });
-            }
         }
         if options.is_empty() {
             return text(t!(lang, "lobby-no-match-types"))
@@ -720,6 +767,37 @@ impl<'a> Lobby<'a> {
         widgets::picker(options, selected, move |o| on_change((o.mode, o.subtype))).into()
     }
 
+    /// The current game's match types, labeled; none without a game.
+    fn match_type_options(&self) -> Vec<MatchTypeOption> {
+        let mut options = Vec::new();
+        let Some(g) = self.local_game else {
+            return options;
+        };
+        for (mode, subtype_count) in g.family.match_types.iter().enumerate() {
+            for sub in 0..*subtype_count {
+                options.push(MatchTypeOption {
+                    mode: mode as u8,
+                    subtype: sub as u8,
+                    label: game::match_type_name(self.lang, g.family_and_variant().0, mode as u8, sub as u8),
+                });
+            }
+        }
+        options
+    }
+
+    /// The longest label the Ready button can show in this language,
+    /// measured rather than counted (see [`label_width`]).
+    fn widest_ready_label(&self) -> String {
+        [
+            t!(self.lang, "lobby-ready"),
+            t!(self.lang, "lobby-unready"),
+            t!(self.lang, "lobby-match-starting"),
+        ]
+        .into_iter()
+        .max_by(|a, b| label_width(a, READY_TEXT).total_cmp(&label_width(b, READY_TEXT)))
+        .unwrap_or_default()
+    }
+
     /// Big single toggle: Ready → Unready → Starting…, switching
     /// label, icon, and color on click. Same button, same position;
     /// clicking it always does the obvious next thing (ready up,
@@ -728,8 +806,6 @@ impl<'a> Lobby<'a> {
     /// lobby layout — the glow shadow does the work of "look at me"
     /// instead.
     fn ready_button(&self, compat_ok: bool) -> Element<'a, Message> {
-        const READY_TEXT: f32 = 16.0;
-        const READY_PAD: [f32; 2] = [10.0, 16.0];
         let lang = self.lang;
         let (icon, label, msg, palette): (Icon, String, Option<Message>, ReadyPalette) = if self.ready.match_ready {
             // Both committed — match is spinning up. Button is purely
@@ -770,16 +846,8 @@ impl<'a> Lobby<'a> {
         // The width is pinned by a transparent ghost of the current
         // locale's widest label, so toggling Ready → Unready →
         // Starting… never shifts the bar — and the button is never
-        // wider than its longest state actually needs. Widest is
-        // measured rather than counted (see [`label_width`]).
-        let widest = [
-            t!(lang, "lobby-ready"),
-            t!(lang, "lobby-unready"),
-            t!(lang, "lobby-match-starting"),
-        ]
-        .into_iter()
-        .max_by(|a, b| label_width(a, READY_TEXT).total_cmp(&label_width(b, READY_TEXT)))
-        .unwrap_or_default();
+        // wider than its longest state actually needs.
+        let widest = self.widest_ready_label();
         let ghost_style = |_: &iced::Theme| iced::widget::text::Style {
             color: Some(iced::Color::TRANSPARENT),
         };
@@ -787,10 +855,10 @@ impl<'a> Lobby<'a> {
             icon.widget().size(READY_TEXT).style(ghost_style),
             text(widest).size(READY_TEXT).style(ghost_style),
         ]
-        .spacing(8)
+        .spacing(READY_ICON_GAP)
         .align_y(Alignment::Center);
         let label_widget = row![icon.widget().size(READY_TEXT), text(label).size(READY_TEXT)]
-            .spacing(8)
+            .spacing(READY_ICON_GAP)
             .align_y(Alignment::Center);
         // Stack overlays clamp to the base layer (the ghost), so the
         // live label centers inside the ghost's footprint.
