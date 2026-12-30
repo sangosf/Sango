@@ -440,8 +440,8 @@ welcome-open-saves-folder = Spielstand-Ordner öffnen
 welcome-saves-format = Sango liest rohe 256-KB-Speicherabbilder, z. B. melonDS-.sav-Dateien oder Spielstände von einem Flashcart. DeSmuME-.dsv-Dateien werden nicht unterstützt.
 welcome-saves-found = Gefundene Spielstände: { $black_ace } Black Ace, { $red_joker } Red Joker
 welcome-saves-none = Noch keine Spielstände gefunden. Wenn du keine hast, kannst du mit dem Spielstand-Editor neue erstellen; andere Spielstände kannst du jederzeit später importieren.
-welcome-step-nickname = Lege deinen Spitznamen fest
-welcome-step-nickname-description = Du kannst ihn jederzeit in den Einstellungen ändern.
+welcome-step-nickname = Lege deinen Spitznamen und deine Farbe fest
+welcome-step-nickname-description = Du kannst beides jederzeit in den Einstellungen ändern.
 rescan = Erneut suchen
 
 # Reconnect / data folder / save-view tabs

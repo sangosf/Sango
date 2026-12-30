@@ -442,8 +442,8 @@ welcome-open-saves-folder = Открыть папку сохранений
 welcome-saves-format = Sango читает «сырые» дампы сохранений по 256 КБ, например файлы .sav из melonDS или сохранения с флеш-картриджа. Файлы .dsv из DeSmuME не поддерживаются.
 welcome-saves-found = Найдено сохранений: Black Ace — { $black_ace }, Red Joker — { $red_joker }
 welcome-saves-none = Сохранения пока не найдены. Если у вас их нет, можно создать новые в редакторе сохранений; другие сохранения всегда можно импортировать позже.
-welcome-step-nickname = Задайте свой ник
-welcome-step-nickname-description = Можно изменить в любой момент в Настройках.
+welcome-step-nickname = Задайте свой ник и цвет
+welcome-step-nickname-description = Их можно изменить в любой момент в Настройках.
 rescan = Пересканировать
 
 # Reconnect / data folder / save-view tabs

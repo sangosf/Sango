@@ -440,8 +440,8 @@ welcome-open-saves-folder = Abrir pasta de saves
 welcome-saves-format = Sango lê dumps de save brutos de 256 KB, como arquivos .sav do melonDS ou saves de um flashcart. Arquivos .dsv do DeSmuME não são suportados.
 welcome-saves-found = Saves encontrados: { $black_ace } Black Ace, { $red_joker } Red Joker
 welcome-saves-none = Nenhum save encontrado ainda. Se você não tiver nenhum, pode criar novos com o editor de saves; outros saves sempre podem ser importados depois.
-welcome-step-nickname = Defina seu apelido
-welcome-step-nickname-description = Você pode alterá-lo a qualquer momento em Ajustes.
+welcome-step-nickname = Defina seu apelido e sua cor
+welcome-step-nickname-description = Você pode alterá-los a qualquer momento em Ajustes.
 rescan = Recarregar
 
 # Reconnect / data folder / save-view tabs

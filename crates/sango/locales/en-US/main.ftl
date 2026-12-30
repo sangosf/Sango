@@ -728,8 +728,8 @@ welcome-open-saves-folder = Open saves folder
 welcome-saves-format = If you've previously played on Emulators, chances are that you already have some save files ready to use, Sango reads raw 256 KB save dumps, such as melonDS .sav files or saves from a flash cart. DeSmuME .dsv files aren't supported.
 welcome-saves-found = Saves found: { $black_ace } Black Ace, { $red_joker } Red Joker
 welcome-saves-none = No saves found yet. If you don't have any, you can create new ones with the save editor, additional save files can always be imported later.
-welcome-step-nickname = Set your nickname
-welcome-step-nickname-description = You can change this at any time in Settings.
+welcome-step-nickname = Set your nickname and color
+welcome-step-nickname-description = You can change these at any time in Settings.
 welcome-open-folder = Open ROMs folder
 welcome-sf3-retail-required = Add a clean Black Ace and Red Joker of the same region (Mega Man Star Force 3 or Ryuusei no Rockman 3) to the ROMs folder.
 

@@ -440,8 +440,8 @@ welcome-open-saves-folder = Ouvrir le dossier des sauvegardes
 welcome-saves-format = Sango lit les sauvegardes brutes de 256 Ko, comme les fichiers .sav de melonDS ou les sauvegardes d'une linker. Les fichiers .dsv de DeSmuME ne sont pas pris en charge.
 welcome-saves-found = Sauvegardes trouvées : { $black_ace } Black Ace, { $red_joker } Red Joker
 welcome-saves-none = Aucune sauvegarde trouvée pour l’instant. Si vous n’en avez pas, vous pouvez en créer avec l’éditeur de sauvegarde ; d’autres sauvegardes peuvent toujours être importées plus tard.
-welcome-step-nickname = Choisissez votre pseudo
-welcome-step-nickname-description = Vous pourrez le changer à tout moment dans les Paramètres.
+welcome-step-nickname = Choisissez votre pseudo et votre couleur
+welcome-step-nickname-description = Vous pourrez les changer à tout moment dans les Paramètres.
 rescan = Réanalyser
 
 # Reconnect / data folder / save-view tabs

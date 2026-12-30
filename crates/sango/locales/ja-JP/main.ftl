@@ -432,8 +432,8 @@ welcome-open-saves-folder = セーブフォルダを開く
 welcome-saves-format = Sango が読み込めるのは 256 KB の生のセーブデータです（melonDS の .sav やフラッシュカートのセーブなど）。DeSmuME の .dsv ファイルには対応していません。
 welcome-saves-found = 見つかったセーブデータ：ブラックエース { $black_ace } 個、レッドジョーカー { $red_joker } 個
 welcome-saves-none = セーブデータがまだ見つかりません。持っていない場合はセーブデータエディターで新しく作成できます。ほかのセーブデータはいつでもあとから取り込めます。
-welcome-step-nickname = ニックネームを設定
-welcome-step-nickname-description = 設定からいつでも変更できます。
+welcome-step-nickname = ニックネームと色を設定
+welcome-step-nickname-description = どちらも設定からいつでも変更できます。
 welcome-open-folder = ROM フォルダを開く
 welcome-sf3-retail-required = 同じ地域のブラックエースとレッドジョーカー（Mega Man Star Force 3 または 流星のロックマン3）の正規の ROM を ROM フォルダに追加してください。
 

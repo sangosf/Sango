@@ -440,7 +440,7 @@ welcome-open-saves-folder = Saves-map openen
 welcome-saves-format = Sango leest ruwe save-dumps van 256 KB, zoals .sav-bestanden van melonDS of saves van een flashcart. DeSmuME .dsv-bestanden worden niet ondersteund.
 welcome-saves-found = Gevonden saves: { $black_ace } Black Ace, { $red_joker } Red Joker
 welcome-saves-none = Nog geen saves gevonden. Heb je er geen, dan kun je nieuwe maken met de save-editor; andere saves kun je altijd later importeren.
-welcome-step-nickname = Stel je bijnaam in
+welcome-step-nickname = Stel je bijnaam en kleur in
 welcome-step-nickname-description = Je kunt deze altijd wijzigen via Instellingen.
 rescan = Opnieuw scannen
 

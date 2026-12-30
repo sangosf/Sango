@@ -428,8 +428,8 @@ welcome-open-saves-folder = Mở thư mục save
 welcome-saves-format = Sango đọc bản dump save thô 256 KB, ví dụ tệp .sav của melonDS hoặc save từ flashcart. Không hỗ trợ tệp .dsv của DeSmuME.
 welcome-saves-found = Đã tìm thấy save: { $black_ace } Black Ace, { $red_joker } Red Joker
 welcome-saves-none = Chưa tìm thấy save nào. Nếu chưa có, bạn có thể tạo save mới bằng trình chỉnh sửa save; các save khác luôn có thể nhập sau.
-welcome-step-nickname = Đặt biệt danh
-welcome-step-nickname-description = Bạn có thể đổi bất cứ lúc nào trong Cài đặt.
+welcome-step-nickname = Đặt biệt danh và màu sắc
+welcome-step-nickname-description = Bạn có thể đổi chúng bất cứ lúc nào trong Cài đặt.
 rescan = Quét lại
 
 # Reconnect / data folder / save-view tabs

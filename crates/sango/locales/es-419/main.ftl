@@ -440,8 +440,8 @@ welcome-open-saves-folder = Abrir carpeta de partidas
 welcome-saves-format = Sango lee volcados de guardado de 256 KB sin modificar, como los .sav de melonDS o las partidas de un flashcart. Los archivos .dsv de DeSmuME no son compatibles.
 welcome-saves-found = Partidas encontradas: { $black_ace } Black Ace, { $red_joker } Red Joker
 welcome-saves-none = Aún no se encontraron partidas. Si no tienes ninguna, puedes crear nuevas con el editor de partidas; otras partidas siempre se pueden importar más tarde.
-welcome-step-nickname = Pon tu apodo
-welcome-step-nickname-description = Puedes cambiarlo en cualquier momento en Ajustes.
+welcome-step-nickname = Elige tu apodo y tu color
+welcome-step-nickname-description = Puedes cambiarlos en cualquier momento en Ajustes.
 rescan = Reanalizar
 
 # Reconnect / data folder / save-view tabs

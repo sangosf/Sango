@@ -449,8 +449,8 @@ welcome-open-saves-folder = 打开存档文件夹
 welcome-saves-format = Sango 读取 256 KB 的原始存档转储，例如 melonDS 的 .sav 文件或烧录卡的存档。不支持 DeSmuME 的 .dsv 文件。
 welcome-saves-found = 找到的存档：Black Ace { $black_ace } 个，Red Joker { $red_joker } 个
 welcome-saves-none = 尚未找到存档。如果你没有存档，可以用存档编辑器新建；其他存档随时都可以稍后导入。
-welcome-step-nickname = 设置你的昵称
-welcome-step-nickname-description = 你可以随时在设置中更改。
+welcome-step-nickname = 设置你的昵称和颜色
+welcome-step-nickname-description = 你可以随时在设置中更改它们。
 welcome-open-folder = 打开 ROM 文件夹
 welcome-sf3-retail-required = 请将同一地区的干净 Black Ace 和 Red Joker（Mega Man Star Force 3 或 Ryuusei no Rockman 3）放入 ROM 文件夹。
 
