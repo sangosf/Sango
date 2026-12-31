@@ -134,7 +134,12 @@ impl save::Save for Save {
     }
 
     /// The checks are written with the file, on the way out.
-    fn rebuild_checksum(&mut self) {}
+    /// Runs on Save, on a new save and on the copy a session boots. The
+    /// dump writes its own checks; what's left is a save whose Rogue Noise
+    /// the game would take away ([`Save::keep_rogue_noise`]).
+    fn rebuild_checksum(&mut self) {
+        self.keep_rogue_noise();
+    }
 
     /// A folder holding a Transformation Archive shows that cart's
     /// archive (`assets`'), none without an SF3 cart.

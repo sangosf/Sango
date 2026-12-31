@@ -7,7 +7,9 @@
 //! - Cheat Flags: a dropdown for each of the six checks the game's
 //!   anti-cheat combines ([`SaveCheck`]), and one for the owner key of
 //!   Crimson Meteor and Acid Arrest ([`Save::set_owner_keys`]), which
-//!   feeds the Battle Card list's check.
+//!   feeds the Battle Card list's check. Below them, the online match
+//!   poweroff flag and Mega Man's own Brother mark, which takes Rogue
+//!   Noise away ([`Save::player_brother_mark`]).
 
 use std::sync::Arc;
 
@@ -24,7 +26,7 @@ use sango_common_editor::t;
 use sango_common_editor::widgets::{self, muted_text_style};
 use sango_sf3_data::edit::{
     SetBattleCamera, SetFolderArchive, SetOpponentNoiseForm, SetOpponentNoiseName, SetOpponentNoiseOwned, SetOpponentNoiseWhiteCard, SetOwnerKeys,
-    SetKeyItemCount, SetOnlinePoweroff, SetSaveCheck, SetSubCardCount,
+    SetKeyItemCount, SetOnlinePoweroff, SetPlayerBrotherMark, SetSaveCheck, SetSubCardCount,
 };
 use sango_sf3_data::rom;
 use sango_sf3_data::save::{
@@ -152,6 +154,13 @@ fn settings<'a>(lang: &LanguageIdentifier, save: &Save, editing: bool) -> Elemen
             editing.then_some(|picked| Action::Game(Arc::new(SetOnlinePoweroff(picked == 1)))),
         )
     });
+    let brother_mark = setting(
+        t!(lang, "sf3-brother-mark"),
+        t!(lang, "sf3-brother-mark-description"),
+        [t!(lang, "sf3-brother-mark-clear"), t!(lang, "sf3-brother-mark-set")],
+        save.player_brother_mark() as usize,
+        editing.then_some(|picked| Action::Game(Arc::new(SetPlayerBrotherMark(picked == 1)))),
+    );
     container(
         column![
             check(
@@ -205,6 +214,7 @@ fn settings<'a>(lang: &LanguageIdentifier, save: &Save, editing: bool) -> Elemen
             ),
         ]
         .extend(online_poweroff)
+        .push(brother_mark)
         .spacing(14),
     )
     .padding([8, 12])

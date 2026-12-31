@@ -35,7 +35,9 @@ const BROTHER_CARD_BASE: u16 = 0x500;
 /// After the 6 Brother card entries: the folder screen's White Card
 /// switch ([`Save::player_white_card_on`]).
 pub(super) const WHITE_CARD_ON: usize = BROTHER_CARDS + 0x18;
-/// A real Brother's +0x64: 1 once it is a Brother (if it was 0).
+/// A real Brother's +0x64 (u16): 1 once it is a Brother (if it was 0).
+/// On Mega Man's own profile it does nothing but take Rogue Noise away
+/// ([`Save::player_brother_mark`]).
 pub(super) const PROFILE_BROTHER_MARK: usize = 0x64;
 /// The BCD Access Port servers: 1-32 Satellite Server LV1-32, 33-56
 /// Meteor Server LV1-24.
@@ -239,6 +241,27 @@ impl Save {
             self.data[card + 2] = 1;
         }
         self.edited = true;
+    }
+
+    /// Whether Mega Man's own profile carries the Brother mark (+0x64 is
+    /// 1). With it the game sets a saved Rogue Noise to No Noise each time
+    /// it works out his Link Power, whatever the Brother slots hold (RJ US
+    /// `0x02027fe4`).
+    pub fn player_brother_mark(&self) -> bool {
+        u16_at(&self.data, Self::profile(0) + PROFILE_BROTHER_MARK) == 1
+    }
+
+    pub fn set_player_brother_mark(&mut self, on: bool) {
+        put_u16(&mut self.data, Self::profile(0) + PROFILE_BROTHER_MARK, on as u16);
+        self.edited = true;
+    }
+
+    /// Clear Mega Man's own Brother mark if he has Rogue Noise, which the
+    /// game would take away with it. With any other form it stays as is.
+    pub(super) fn keep_rogue_noise(&mut self) {
+        if self.profile_noise(0) == NOISE_ROGUE && self.player_brother_mark() {
+            self.set_player_brother_mark(false);
+        }
     }
 
     /// Mark profile `profile` (1-6) as a Brother's (+0x64 = 1), unless it

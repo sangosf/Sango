@@ -1444,3 +1444,39 @@ fn kept_gigas_stay_where_they_are() {
     assert_eq!(save.folder_card(0, 0), b as u16);
     assert_eq!((save.card_count(b), save.card_count(r)), (1, 0));
 }
+
+/// The game takes Rogue Noise away from a Mega Man whose own profile has
+/// the Brother mark: picking Rogue and saving with it both clear it, any
+/// other form keeps it, and a Brother's profile keeps his.
+#[test]
+fn rogue_noise_clears_mega_mans_own_brother_mark() {
+    use sango_common_data::save::Save as _;
+    let mut data = vec![0u8; DATA_SIZE];
+    for profile in 0..=1 {
+        put_u16(&mut data, Save::profile(profile) + PROFILE_BROTHER_MARK, 1);
+    }
+    let mut save = Save::new(&flash_with(&data)).unwrap();
+    let flash = save.to_sram_dump();
+
+    // Another form: neither picking it nor saving touches the mark.
+    save.rebuild_checksum();
+    assert_eq!(save.to_sram_dump(), flash, "nothing to repair: goes back as it came");
+    save.set_profile_noise(0, GEMINI_NOISE);
+    save.rebuild_checksum();
+    assert!(save.player_brother_mark());
+
+    save.set_profile_noise(1, NOISE_ROGUE);
+    assert!(save.player_brother_mark(), "a Brother's form isn't Mega Man's");
+    save.set_profile_noise(0, NOISE_ROGUE);
+    assert!(!save.player_brother_mark(), "cleared by the pick");
+    assert_eq!(save.data()[Save::profile(1) + PROFILE_BROTHER_MARK], 1);
+
+    // A save that already holds both, as read: repaired by Save alone.
+    data[Save::profile(0) + PROFILE_NOISE] = NOISE_ROGUE;
+    let mut save = Save::new(&flash_with(&data)).unwrap();
+    assert!(save.player_brother_mark());
+    save.rebuild_checksum();
+    let back = Save::new(&save.to_sram_dump()).unwrap();
+    assert!(!back.player_brother_mark());
+    assert_eq!(back.profile_noise(0), NOISE_ROGUE);
+}

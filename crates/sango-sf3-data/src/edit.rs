@@ -65,6 +65,12 @@ save_edit! {
     SetOnlinePoweroff(bool) => |e, save| save.set_online_poweroff(e.0)
 }
 
+save_edit! {
+    /// Set or clear Mega Man's own Brother mark
+    /// ([`Save::set_player_brother_mark`]).
+    SetPlayerBrotherMark(bool) => |e, save| save.set_player_brother_mark(e.0)
+}
+
 /// The most Zenny the game holds (`ZennyList_SetCount`).
 pub const MAX_ZENNY: u32 = 999_999;
 

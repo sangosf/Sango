@@ -124,11 +124,15 @@ impl Save {
         self.data[Self::profile(profile) + PROFILE_NOISE]
     }
 
-    /// Set a profile's Noise form; numbers past Rogue are dropped.
+    /// Set a profile's Noise form; numbers past Rogue are dropped. Rogue
+    /// for Mega Man clears his own Brother mark ([`Save::keep_rogue_noise`]).
     pub fn set_profile_noise(&mut self, profile: usize, noise: u8) {
         if noise < NUM_NOISE_FORMS {
             self.data[Self::profile(profile) + PROFILE_NOISE] = noise;
             self.edited = true;
+            if profile == 0 {
+                self.keep_rogue_noise();
+            }
         }
     }
 
