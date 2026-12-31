@@ -12,7 +12,7 @@
 
 Sango is a free and open source rollback netcode solution for the Mega Man Star Force series of games, featuring a save editor, live spectating, replays, and support for Mods and Patches.
 
-No ROMs are included. They have to be dumped from original cartridges.
+No ROMs are included. They have to be dumped from the original cartridges.
 
 ## Supported games
 
@@ -34,7 +34,7 @@ No ROMs are included. They have to be dumped from original cartridges.
 
 1. Download and run [the installer](https://github.com/sangosf/sango/releases/latest/download/sango-x86_64-windows.exe).
 2. Once the program has opened, follow the setup screen. Clean ROMs of both Black Ace and Red Joker from the same region are required to go past the setup screen.
-3. On the Play tab, pick a game and a save, then select **Search**. Players who enter the same link code are matched together. Not entering a code starts searching for an opponent on the default code. To look for people to play against, joining the [Mega Man Star Force PvP Community](https://discord.gg/tW7dxYbgEP) Discord server is highly recommended.
+3. On the Play tab, pick a game and a save, then press **Search**. Players who enter the same link code are matched together. Not entering a code starts searching for an opponent on the default code. To look for people to play against, joining the [Mega Man Star Force PvP Community](https://discord.gg/tW7dxYbgEP) Discord server is highly recommended.
 
 On Windows, everything is in `%APPDATA%\Sango` unless the data folder is changed in the Settings.
 
