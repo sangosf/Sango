@@ -302,15 +302,11 @@ impl State {
                 // there's exactly one option; otherwise force an explicit
                 // pick (Confirm stays disabled until they do).
                 let options = creation_template_options(&config.language, loadout, scanners);
-                // With no saves yet, the owner's sample build to start
-                // from (owner, 2026-12-31); otherwise the default template
-                // when there is one, else the only one.
-                let no_saves = {
-                    let saves = scanners.saves.read();
-                    saves.values().all(|v| v.is_empty())
-                };
-                let names: Vec<&str> = options.iter().map(|o| o.choice.value.1.as_str()).collect();
-                let preselected = preselected_template(&names, no_saves).map(|i| &options[i]);
+                // The default template when there is one, else the only one.
+                let preselected = options
+                    .iter()
+                    .find(|o| o.choice.value.1.is_empty())
+                    .or((options.len() == 1).then(|| &options[0]));
                 let (game, template) = match preselected {
                     Some(o) => {
                         let (game, raw) = o.choice.value.clone();
@@ -823,21 +819,6 @@ fn suggest_save_name(lang: &unic_langid::LanguageIdentifier, game: rom::GameRef,
 /// The target for creating a new save: the picked version (it is picked
 /// even before any save of it exists), when its ROM is owned. Empty
 /// otherwise.
-/// The template New save leads with while there are no saves at all.
-/// A version without it leads with its default template.
-const FIRST_SAVE_TEMPLATE: &str = "Virgo Panel Format Bushido [f-00.xyz]";
-
-/// Which of the New save dialog's templates (by name) it starts on:
-/// [`FIRST_SAVE_TEMPLATE`] while there are no saves, else the default
-/// template, else the only one.
-fn preselected_template(names: &[&str], no_saves: bool) -> Option<usize> {
-    names
-        .iter()
-        .position(|n| no_saves && *n == FIRST_SAVE_TEMPLATE)
-        .or_else(|| names.iter().position(|n| n.is_empty()))
-        .or((names.len() == 1).then_some(0))
-}
-
 fn creation_games(loadout: &Selection, scanners: &Catalog) -> Vec<rom::GameRef> {
     let Some(game) = loadout.game() else {
         return Vec::new();
@@ -905,28 +886,3 @@ fn save_template_choice(
 // Shared between the bottom strip's Fight button and the lobby's
 // Ready toggle — both are the same "slam this to fight" affordance,
 // so they wear the same chrome.
-
-#[cfg(test)]
-mod first_save_tests {
-    use super::*;
-
-    #[test]
-    fn new_save_starts_on_the_sample_build_only_while_there_are_no_saves() {
-        for (family, variant) in [("sf3", 0), ("rnr3", 0)] {
-            let red_joker = crate::library::game::find_by_family_and_variant(family, variant).unwrap();
-            let templates = save::templates(red_joker);
-            let names: Vec<&str> = templates.iter().map(|(n, _)| n.as_str()).collect();
-            let sample = names.iter().position(|n| *n == FIRST_SAVE_TEMPLATE).expect("Red Joker has the sample");
-            assert_eq!(preselected_template(&names, true), Some(sample));
-            assert_eq!(names[preselected_template(&names, false).unwrap()], "");
-        }
-        // Black Ace has no sample: its default template.
-        for (family, variant) in [("sf3", 1), ("rnr3", 1)] {
-            let black_ace = crate::library::game::find_by_family_and_variant(family, variant).unwrap();
-            let templates = save::templates(black_ace);
-            let names: Vec<&str> = templates.iter().map(|(n, _)| n.as_str()).collect();
-            assert_eq!(names[preselected_template(&names, true).unwrap()], "");
-        }
-        assert_eq!(preselected_template(&[], true), None);
-    }
-}

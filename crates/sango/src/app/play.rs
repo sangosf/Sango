@@ -601,6 +601,48 @@ impl App {
         iced::Task::none()
     }
 
+    /// Setup ended with no saves at all: put the owner's sample build in
+    /// the saves folder and pick it (owner, 2026-12-31), Red Joker's
+    /// Virgo Panel Format Bushido, or the clean save of a version without
+    /// it. Never over an existing file, and only when setup ends, so a
+    /// save deleted later isn't made again. `true` when one was made.
+    pub(super) fn make_first_save(&mut self) -> bool {
+        if self.scanners.saves.read().values().any(|v| !v.is_empty()) {
+            return false;
+        }
+        self.restore_selection();
+        let Some(game) = self.loadout.game() else {
+            return false;
+        };
+        let templates = save::templates(game);
+        let (name, template) = match templates.iter().find(|(n, _)| n == FIRST_SAVE_TEMPLATE) {
+            Some((name, template)) => (name.clone(), template),
+            None => match templates.iter().find(|(n, _)| n.is_empty()).or(templates.first()) {
+                Some((raw, template)) => {
+                    let lang = &self.config.language;
+                    let label = save::template_label(lang, game.family_and_variant().0, raw);
+                    (save::suggest_name(&crate::library::game::display_name(lang, game), label.as_deref()), template)
+                }
+                None => return false,
+            },
+        };
+        let storage = crate::library::storage();
+        let dir = self.config.saves_path();
+        let name = save::free_name(storage, &dir, &name);
+        match save::create(storage, &dir, &name, template.as_ref()) {
+            Ok(dst) => {
+                log::info!("first save for {:?}: {}", game.family_and_variant(), dst.display());
+                self.loadout.adopt_created_save(game, dst);
+                self.persist_selection();
+                true
+            }
+            Err(e) => {
+                log::error!("first save: {e}");
+                false
+            }
+        }
+    }
+
     pub(super) fn restore_selection(&mut self) {
         self.loadout.restore(&self.config, &self.scanners);
         self.loadout
@@ -712,3 +754,6 @@ fn log_save_write(path: &std::path::Path, before: Option<&[u8]>, after: &[u8]) {
         ),
     }
 }
+
+/// The sample build a first setup with no saves starts on.
+pub(super) const FIRST_SAVE_TEMPLATE: &str = "Virgo Panel Format Bushido [f-00.xyz]";

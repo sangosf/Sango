@@ -375,6 +375,11 @@ impl App {
                     self.config.nickname = Some(nickname);
                     self.config.show_first_launch = false;
                     self.persist_config();
+                    // A first save made now is picked up by a rescan,
+                    // which resumes the main screen once it's in.
+                    if self.make_first_save() {
+                        return self.rescan_off_thread(RescanFollowup::DataFolder);
+                    }
                     return self.resume_after_setup();
                 }
                 iced::Task::none()
