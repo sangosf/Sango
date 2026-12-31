@@ -291,7 +291,7 @@ impl Catalog {
                 }
             }
         }
-        missing.dedup();
+        name_each_once(&mut missing);
         missing
     }
 
@@ -316,6 +316,24 @@ impl Catalog {
     }
 }
 
+/// Keeps the first entry for each thing: both players often lack the same
+/// ones, and a ROM can be missing as one player's own game and as the
+/// other version of the other player's.
+fn name_each_once(missing: &mut Vec<WatchMissing>) {
+    let rom = |w: &WatchMissing| match w {
+        WatchMissing::Rom { game } | WatchMissing::RegionPair { game } => Some(*game),
+        _ => None,
+    };
+    let mut kept: Vec<WatchMissing> = Vec::new();
+    for w in missing.drain(..) {
+        let named = kept.iter().any(|k| *k == w || (rom(k).is_some() && rom(k) == rom(&w)));
+        if !named {
+            kept.push(w);
+        }
+    }
+    *missing = kept;
+}
+
 /// See [`Catalog::region_partner_missing`].
 fn partner_missing(roms: &rom::Library, game: crate::rom::GameRef) -> Option<crate::rom::GameRef> {
     game.family
@@ -323,4 +341,57 @@ fn partner_missing(roms: &rom::Library, game: crate::rom::GameRef) -> Option<cra
         .iter()
         .copied()
         .find(|g| g.variant != game.variant && !roms.contains_key(g))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn side(family: &str, variant: u8, mods: &[&str]) -> sango_replay::metadata::GameInfo {
+        let game = game::find_by_family_and_variant(family, variant).unwrap();
+        sango_replay::metadata::GameInfo {
+            rom_family: family.into(),
+            rom_variant: variant.into(),
+            sim_version: game.pvp.sim_version(),
+            mods: mods
+                .iter()
+                .map(|name| sango_replay::metadata::game_info::Patch {
+                    name: (*name).into(),
+                    version: "1.0.0".into(),
+                })
+                .collect(),
+            patch: None,
+        }
+    }
+
+    /// With none of the match's ROMs here, both sides lack the same two:
+    /// each is named once, whether the players picked the same version or
+    /// not.
+    #[test]
+    fn missing_roms_are_named_once() {
+        let catalog = Catalog::new();
+        for (a, b) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+            let (a, b) = (side("sf3", a, &[]), side("sf3", b, &[]));
+            let missing = catalog.watch_missing([&a, &b]);
+            assert_eq!(missing.len(), 2, "{missing:?}");
+            assert!(matches!(missing[0], WatchMissing::Rom { .. }));
+            assert!(matches!(missing[1], WatchMissing::RegionPair { .. }));
+        }
+    }
+
+    /// What only one side needs stays listed; what both need is there once.
+    #[test]
+    fn different_missing_packages_all_stay() {
+        let a = side("sf3", 0, &["test-shared", "test-only-a"]);
+        let b = side("sf3", 0, &["test-shared", "test-only-b"]);
+        let names: Vec<String> = Catalog::new()
+            .watch_missing([&a, &b])
+            .into_iter()
+            .filter_map(|w| match w {
+                WatchMissing::Mod { name, .. } => Some(name),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, ["test-shared", "test-only-a", "test-only-b"]);
+    }
 }
