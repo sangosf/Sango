@@ -22,7 +22,7 @@ export default (kit) => {
   // its tooltip "Coming soon" while this is null, then "Releasing in
   // <time left>" once a date is set; from that moment it downloads. Set
   // it here, as an ISO time with its zone, e.g. "2027-01-31T18:00:00+01:00".
-  const RELEASE_AT = null;
+  const RELEASE_AT = "2026-12-31T00:00:00+01:00";
   const releaseMs = RELEASE_AT ? Date.parse(RELEASE_AT) : NaN;
   const released = Number.isFinite(releaseMs) && releaseMs <= Date.now();
   const download = released
