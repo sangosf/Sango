@@ -375,3 +375,46 @@ fn shared_packages_follow_every_version() {
     assert_eq!(stack(jp[0]), Vec::<mods::ModKey>::new(), "dropped everywhere");
     assert_eq!(stack(jp[1]), vec![us_sound.clone()]);
 }
+
+#[test]
+fn a_first_launch_picks_the_game_for_the_language_or_the_only_one_here() {
+    let game_of = |family: &str, variant: u8| game::find_by_family_and_variant(family, variant).unwrap();
+    let (us_red, us_black) = (game_of("sf3", 0), game_of("sf3", 1));
+    let (jp_red, jp_black) = (game_of("rnr3", 0), game_of("rnr3", 1));
+    let english: unic_langid::LanguageIdentifier = "en-US".parse().unwrap();
+    let japanese: unic_langid::LanguageIdentifier = "ja-JP".parse().unwrap();
+    let config = Config::with_data_path("/".into());
+    let first_launch = |roms: &[rom::GameRef], lang: &unic_langid::LanguageIdentifier| {
+        let catalog = Catalog::new();
+        let owned: Vec<(rom::GameRef, Vec<u8>)> = roms.iter().map(|g| (*g, vec![])).collect();
+        catalog.roms.rescan(|| Some(rom::Library::with_games(owned)));
+        rescan_saves(&catalog, &[]);
+        let mut selection = Selection::default();
+        selection.restore(&config, &catalog);
+        selection.pick_default_family(lang, &catalog, &config);
+        (selection.family(), selection.game(), selection.save().map(Path::to_path_buf))
+    };
+    let all = [us_red, us_black, jp_red, jp_black];
+    // Both games here: the language's, Red Joker when both versions are.
+    assert_eq!(first_launch(&all, &english), (Some("sf3"), Some(us_red), None));
+    assert_eq!(first_launch(&all, &japanese), (Some("rnr3"), Some(jp_red), None));
+    // Only one game here: that one, whatever the language.
+    assert_eq!(first_launch(&[jp_red], &english), (Some("rnr3"), Some(jp_red), None));
+    assert_eq!(first_launch(&[us_red], &japanese), (Some("sf3"), Some(us_red), None));
+    // Only Black Ace: Black Ace.
+    assert_eq!(first_launch(&[us_black], &english), (Some("sf3"), Some(us_black), None));
+    // No ROMs: nothing picked.
+    assert_eq!(first_launch(&[], &english), (None, None, None));
+
+    // A game picked before stays.
+    let catalog = Catalog::new();
+    catalog.roms.rescan(|| Some(rom::Library::with_games(all.iter().map(|g| (*g, vec![])))));
+    rescan_saves(&catalog, &[]);
+    let mut config = Config::with_data_path("/".into());
+    config.last_family = Some("rnr3".into());
+    config.last_game = Some(("rnr3".into(), 1));
+    let mut selection = Selection::default();
+    selection.restore(&config, &catalog);
+    selection.pick_default_family(&english, &catalog, &config);
+    assert_eq!(selection.game(), Some(jp_black));
+}

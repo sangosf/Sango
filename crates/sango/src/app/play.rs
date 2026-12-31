@@ -603,6 +603,8 @@ impl App {
 
     pub(super) fn restore_selection(&mut self) {
         self.loadout.restore(&self.config, &self.scanners);
+        self.loadout
+            .pick_default_family(&self.config.language, &self.scanners, &self.config);
     }
 
     /// Record the current selection back to config; called after any

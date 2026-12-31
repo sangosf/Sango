@@ -432,7 +432,13 @@ fn game_version_picker<'a>(
     scanners: &'a Catalog,
 ) -> Option<Element<'a, Message>> {
     let family = loadout.family()?;
-    let games: Vec<rom::GameRef> = game::games_in_family(family).collect();
+    let mut games: Vec<rom::GameRef> = game::games_in_family(family).collect();
+    // Star Force 3 numbers its own versions Black Ace 0, Red Joker 1, so
+    // Black Ace comes first here. Only the order shown: Red Joker stays
+    // the default and each line picks its game, not a position.
+    if matches!(family, "sf3" | "rnr3") {
+        games.reverse();
+    }
     if games.len() < 2 {
         return None;
     }

@@ -268,6 +268,18 @@ impl Selection {
         self.restore_mods(config);
     }
 
+    /// With no game picked yet (a first launch), pick one whose ROM is
+    /// here: Star Force 3, or Ryuusei no Rockman 3 when the language is
+    /// Japanese, then the other one, then whatever game is here.
+    pub fn pick_default_family(&mut self, lang: &unic_langid::LanguageIdentifier, catalog: &Catalog, config: &Config) {
+        if self.family.is_some() {
+            return;
+        }
+        if let Some(family) = default_family(lang, catalog) {
+            self.pick_family(family, catalog, config);
+        }
+    }
+
     /// What switching to the other SF3 region would pick: the same
     /// edition's version there, with the stack remembered for it, when
     /// its ROM is here and the save stays the same. `None` off SF3.
@@ -413,6 +425,23 @@ fn has_save(catalog: &Catalog, game: rom::GameRef, path: &Path) -> bool {
         .read()
         .get(&game)
         .is_some_and(|saves| saves.iter().any(|s| s.path == path))
+}
+
+/// The game a first launch lands on (see [`Selection::pick_default_family`]).
+fn default_family(lang: &unic_langid::LanguageIdentifier, catalog: &Catalog) -> Option<&'static str> {
+    let roms = catalog.roms.read();
+    let here = |family: &str| game::games_in_family(family).any(|g| roms.contains_key(&g));
+    let order = if lang.language.as_str() == "ja" { ["rnr3", "sf3"] } else { ["sf3", "rnr3"] };
+    order
+        .into_iter()
+        .filter_map(game::family_static)
+        .find(|f| here(f))
+        .or_else(|| {
+            game::GAMES
+                .iter()
+                .find(|g| roms.contains_key(*g))
+                .map(|g| g.family_and_variant().0)
+        })
 }
 
 /// The save `game` (this version) was last used with if it's still in
