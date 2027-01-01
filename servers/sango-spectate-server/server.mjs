@@ -2,7 +2,8 @@
 // behind a Cloudflare Tunnel (README.md). Protocol: proto/spectate.proto,
 // paths /live, /spectate/host, /spectate/watch. (It began as a Durable
 // Objects relay inside the matchmaking Worker, removed in favour of this.)
-// Everything is kept in memory: a restart loses the live matches.
+// Live matches are kept in memory: a restart drops them, and the players'
+// Sangos bring them back. The ended ones still shown are kept in a file too.
 //
 //   node server.mjs            (settings from the environment, see README)
 //
@@ -17,7 +18,7 @@
 // inputs or the snapshots.
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
@@ -108,6 +109,9 @@ const sha256 = (...parts) => {
 };
 const sameBytes = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 
+/// The service's state folder, kept across restarts (none: nothing is).
+const STATE_DIR = process.env.SPECTATE_STATE_DIR ?? process.env.STATE_DIRECTORY;
+
 /// The relay's own secret, kept across restarts: resume tokens are made
 /// from it (`resumeTokenFor`), so a sender can bring a match back after a
 /// restart and the relay can check its token without remembering the
@@ -115,16 +119,15 @@ const sameBytes = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 /// folder (made the first time), else one for this run only.
 function loadSecret() {
   if (/^[0-9a-f]{64,}$/i.test(process.env.SPECTATE_SECRET ?? "")) return Buffer.from(process.env.SPECTATE_SECRET, "hex");
-  const dir = process.env.SPECTATE_STATE_DIR ?? process.env.STATE_DIRECTORY;
-  if (dir) {
-    const file = join(dir, "secret");
+  if (STATE_DIR) {
+    const file = join(STATE_DIR, "secret");
     try {
       const kept = Buffer.from(readFileSync(file, "utf8").trim(), "hex");
       if (kept.length >= 32) return kept;
     } catch {}
     const made = randomBytes(32);
     try {
-      mkdirSync(dir, { recursive: true });
+      mkdirSync(STATE_DIR, { recursive: true });
       writeFileSync(file, made.toString("hex"), { mode: 0o600 });
       return made;
     } catch (e) {
@@ -375,6 +378,7 @@ class Room {
     // ended; a listed one in the list too.
     finished.push({ ...this.listEntry(), viewers: 0, viewerNames: [], endedAtMs: Date.now(), listed: this.listed });
     pruneFinished(Date.now());
+    saveFinished();
     this.#live = [];
     if (this.askTimer != null) clearTimeout(this.askTimer);
     totalBytes -= this.stored;
@@ -870,7 +874,10 @@ function startMatch(ws, start) {
       existing.end(EndReason.REASON_PROTOCOL_ERROR);
       // Not kept as an ended match either.
       const gone = finished.lastIndexOf(finished.findLast((m) => m.matchId === id));
-      if (gone >= 0) finished.splice(gone, 1);
+      if (gone >= 0) {
+        finished.splice(gone, 1);
+        saveFinished();
+      }
       existing = null;
     }
   }
@@ -1028,11 +1035,47 @@ function viewerName(name) {
 /// Matches that ended, newest last ({...LiveMatch, endedAtMs, listed}).
 /// Each stays at least FINISHED_KEEP_MS, and a listed one until
 /// FINISHED_KEEP_NEWER newer listed ones have ended (the list shows at
-/// least that many).
-const finished = [];
+/// least that many). Kept in a file too, so a restart doesn't clear them.
+const FINISHED_FILE = STATE_DIR ? join(STATE_DIR, "finished.json") : null;
+const finished = loadFinished();
 const FINISHED_KEEP_MS = 15 * 60_000;
 const FINISHED_KEEP_NEWER = 4;
 const FINISHED_MAX = 50;
+
+/// The ended matches a run before this one kept (none, or a file that
+/// can't be read: an empty list). An entry the list couldn't send is left
+/// out.
+function loadFinished() {
+  if (FINISHED_FILE == null || !existsSync(FINISHED_FILE)) return [];
+  try {
+    const kept = JSON.parse(readFileSync(FINISHED_FILE, "utf8")).filter((m) => {
+      try {
+        LiveList.encode(LiveList.fromObject({ matches: [m] })).finish();
+        return MATCH_ID_RE.test(m.matchId) && m.endedAtMs > 0 && m.info != null;
+      } catch {
+        return false;
+      }
+    });
+    console.log(`${kept.length} ended matches kept from before`);
+    return kept;
+  } catch (e) {
+    console.error(`ended matches ${FINISHED_FILE}: ${e.message}; starting with none`);
+    return [];
+  }
+}
+
+/// Written whole under another name, then renamed: a stop halfway leaves
+/// the old file.
+function saveFinished() {
+  if (FINISHED_FILE == null) return;
+  try {
+    mkdirSync(STATE_DIR, { recursive: true });
+    writeFileSync(`${FINISHED_FILE}.new`, JSON.stringify(finished), { mode: 0o600 });
+    renameSync(`${FINISHED_FILE}.new`, FINISHED_FILE);
+  } catch (e) {
+    console.error(`ended matches ${FINISHED_FILE}: ${e.message}; a restart will clear them`);
+  }
+}
 
 function pruneFinished(now) {
   // A burst of ends can't grow it without bound.
@@ -1139,6 +1182,10 @@ server.on("upgrade", (req, socket, head) => {
 setInterval(() => {
   const now = Date.now();
   for (const r of [...rooms.values()]) r.tick(now);
+  // One whose time is up leaves the file too.
+  const kept = finished.length;
+  pruneFinished(now);
+  if (finished.length !== kept) saveFinished();
   // A host that never sends Start (or Resume) goes after the idle time,
   // a viewer that never joins after JOIN_TIMEOUT_MS.
   for (const h of pendingHosts) {

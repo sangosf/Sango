@@ -14,7 +14,7 @@
 // must have been started with the LIMITS below (see the README).
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { inflateSync } from "node:zlib";
@@ -816,12 +816,14 @@ if (REMOTE) {
 // Two fake Noise portraits (Libra, Rogue) for the link pages' embeds.
 const portraitsDir = mkdtempSync(join(tmpdir(), "sango-portraits-"));
 for (const f of ["libra.png", "rogue.png"]) writeFileSync(join(portraitsDir, f), PNG_BYTES);
+/// The relay's state folder: the ended matches, across a restart.
+const stateDir = mkdtempSync(join(tmpdir(), "sango-relay-state-"));
 // The relay's secret: the same across a restart (restore()).
 const DEV_SECRET = randomBytes(32).toString("hex");
 let devLog = "";
 function startDev() {
   const p = spawn(process.execPath, [fileURLToPath(new URL("../server.mjs", import.meta.url))], {
-    env: { ...process.env, ...LIMITS, SPECTATE_PORT: String(DEV_PORT), SPECTATE_PORTRAITS: portraitsDir, SPECTATE_SECRET: DEV_SECRET },
+    env: { ...process.env, ...LIMITS, SPECTATE_PORT: String(DEV_PORT), SPECTATE_PORTRAITS: portraitsDir, SPECTATE_SECRET: DEV_SECRET, SPECTATE_STATE_DIR: stateDir },
     stdio: ["ignore", "pipe", "pipe"],
   });
   p.stdout.on("data", (d) => (devLog += d));
@@ -995,6 +997,56 @@ async function mainMatch() {
   await sleep(300);
   check(!(await live()).some((m) => m.matchId === host.matchId), "host leaves: the match is gone from the list");
   check((await refusedReason({ join: { matchId: code } })) === Refused.REASON_NOT_FOUND, "the ended match: a new viewer gets not found");
+}
+
+/// The relay restarts: the ended matches it showed are still there, as
+/// they were, in the list and on their pages; a file it can't read only
+/// costs the history.
+async function keepEnded() {
+  console.log("\n-- the relay restarts: ended matches stay");
+  const play = async (ip, options) => {
+    const h = new Host(ip);
+    await h.start({ noiseForms: [3, 0], rounds: 3, ...options });
+    h.send({ score: { roundsWon: [2, 1] } });
+    h.send({ live: { players: [{ hp: 0, maxHp: 1500, noiseBand: 1 }, { hp: 640, maxHp: 2000, noise: 2345, noiseBand: 2 }], turn: 3 } });
+    await sleep(200);
+    h.send({ end: { completed: true } });
+    await h.until("ended", 3000);
+    return h.matchId;
+  };
+  const first = await play("10.8.0.1");
+  const second = await play("10.8.0.2");
+  const unlisted = await play("10.8.0.3", { listed: false });
+  const ended = async () => (await listed()).filter((m) => Number(m.endedAtMs) > 0);
+  const card = async (code) => JSON.parse((await pagesGet(`/spectate/${code}/live?animated=1`)).body).endedAtMs > 0;
+  const restart = async (between = () => {}) => {
+    stopDev(dev);
+    await sleep(500);
+    between();
+    dev = startDev();
+    return waitReady();
+  };
+  const before = await ended();
+  check(before[0]?.matchId === second && before[1]?.matchId === first, "both are in the list, newest first");
+  check(await restart(), "the relay is up again");
+  const after = await ended();
+  check(JSON.stringify(after) === JSON.stringify(before), `the ended matches are the same after the restart (${after.length} of ${before.length})`);
+  check((await card(first)) && (await card(unlisted)), "their pages still show how they ended, an unlisted one's too");
+  check(!after.some((m) => m.matchId === unlisted), "the unlisted one still isn't in the list");
+  const third = await play("10.8.0.4");
+  check((await ended())[0]?.matchId === third && (await ended()).some((m) => m.matchId === first), "a new one goes on top of them");
+  // Long over: an unlisted one goes, from the file too; listed ones stay
+  // until enough newer ones have ended.
+  const file = join(stateDir, "finished.json");
+  await restart(() => writeFileSync(file, JSON.stringify(JSON.parse(readFileSync(file, "utf8")).map((m) => ({ ...m, endedAtMs: m.endedAtMs - 3600_000 })))));
+  await sleep(1500);
+  const kept = JSON.parse(readFileSync(file, "utf8"));
+  check(!kept.some((m) => m.matchId === unlisted) && kept.some((m) => m.matchId === third), "an unlisted one past its time leaves the file; the newest listed ones stay");
+  check(await restart(() => writeFileSync(file, "{broken")), "a broken file doesn't stop the relay");
+  check((await ended()).length === 0, "it starts with none then");
+  const fourth = await play("10.8.0.5");
+  await restart();
+  check((await ended()).map((m) => m.matchId).join() === fourth, "and keeps the next ones again");
 }
 
 /// The list's details: each player's Noise form, the match length, the
@@ -1604,6 +1656,7 @@ try {
   await unlockWhileWatching();
   await webPages();
   await restore();
+  await keepEnded();
   await limits();
   await sleep(500);
   check((await live()).length === 0, "\nat the end the live list is empty again");
@@ -1613,6 +1666,7 @@ try {
   stopDev(dev);
   await sleep(500);
   rmSync(portraitsDir, { recursive: true, force: true });
+  rmSync(stateDir, { recursive: true, force: true });
 }
 
 if (failures > 0) console.log("\n--- relay log ---\n" + devLog.slice(-4000));

@@ -18,7 +18,8 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-# The relay's secret (resume tokens survive a restart): /var/lib/sango-spectate.
+# The relay's secret (resume tokens survive a restart) and the ended
+# matches still shown: /var/lib/sango-spectate.
 StateDirectory=sango-spectate
 StateDirectoryMode=0700
 PrivateDevices=true

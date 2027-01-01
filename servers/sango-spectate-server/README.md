@@ -2,8 +2,11 @@
 
 Viewers watch a live match by replaying the players' confirmed inputs on
 their own Sango. This server is the relay between the players' Sangos and
-the viewers': one Node.js program (`server.mjs`), everything in memory (a
-restart ends every live match). It never decodes the replay header, the
+the viewers': one Node.js program (`server.mjs`), live matches in memory (a
+restart drops them, and the players' Sangos bring them back). The ended
+matches still shown are also kept in `finished.json` in the state folder
+(`SPECTATE_STATE_DIR`, or systemd's `STATE_DIRECTORY`), so a restart or a
+deploy doesn't clear them. It never decodes the replay header, the
 inputs or the snapshots.
 
 It runs on a server of our own behind a Cloudflare Tunnel, at
