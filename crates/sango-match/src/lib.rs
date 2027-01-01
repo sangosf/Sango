@@ -77,6 +77,7 @@ pub mod screens;
 pub mod seek;
 pub mod solo;
 pub mod spectator;
+pub mod startup;
 pub mod statehash;
 pub mod stretch;
 pub mod telemetry;

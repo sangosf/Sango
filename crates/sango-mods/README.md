@@ -178,6 +178,17 @@ unobtainable_cards = true        # offer the cards the game has but never gives 
 
 When several packages set them, any one loosening a rule is enough. A package can be nothing but these rules (no `[[changes]]`): it then leaves the ROM alone and isn't part of netplay, so your opponent doesn't need it. Picking or dropping a package with `[editor]` rules reloads the editor.
 
+### Startup
+
+A package that shows a screen of its own before the game (a credits picture, say) and waits for a button there has to name that button:
+
+```toml
+[startup]
+press = "a"   # a, b, x, y, l, r, start, select, up, down, left or right
+```
+
+Matches, replays and live spectating go from power-on to the battle by themselves, and tap this button until the game starts. Without it, the match never starts. In single player the player presses it. Needs Sango 1.0.1: older versions refuse a package with a `[startup]` table.
+
 ### 4. Netplay
 
 The same values as a Tango patch:

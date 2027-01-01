@@ -133,6 +133,8 @@ pub struct Link {
     /// ([`set_spectator`](Link::set_spectator)).
     spectator: Option<std::sync::Arc<sango_match::spectator::Hiding>>,
     battle_music_off: Option<bool>,
+    /// See [`startup_keys`](Link::startup_keys).
+    startup_keys: [u32; 2],
     /// The game's edits to the frames a viewer is shown
     /// ([`set_display_filter`](Link::set_display_filter)).
     display_filter: Option<std::sync::Arc<dyn DisplayFilter>>,
@@ -237,6 +239,7 @@ impl Link {
         firmware_colors: [Option<u8>; 2],
     ) -> Result<Self, melonds::Error> {
         Ok(Link {
+            startup_keys: roms.map(sango_match::startup::keys),
             inner: melonds_rollback::Link::new_pair_with_firmware_colors(roms, saves, rtc_parts(rtc), firmware_colors)?,
             live_tick: 0,
             telemetry: None,
@@ -274,6 +277,12 @@ impl Link {
     /// See [`set_battle_music_off`](Link::set_battle_music_off).
     pub fn battle_music_off(&self) -> Option<bool> {
         self.battle_music_off
+    }
+
+    /// What each console's cart asks for before its game starts
+    /// ([`sango_match::startup`]): a game's walk taps it until then.
+    pub fn startup_keys(&self) -> [u32; 2] {
+        self.startup_keys
     }
 
     /// The game's frame edits for a viewer ([`DisplayFilter`]).

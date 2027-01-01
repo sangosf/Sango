@@ -25,11 +25,11 @@ fn console_rng_seeds(rng_seed: &[u8; 16], console: usize) -> [[u32; 4]; 2] {
     })
 }
 
-/// What the walk presses on a console that has no scene yet: nothing,
-/// then A in taps once it must be a package's own screen waiting.
-fn splash_keys(frames: u32) -> u32 {
-    if frames >= SPLASH_AFTER && (frames - SPLASH_AFTER) % SPLASH_TAP_EVERY < SPLASH_TAP {
-        sango_match::keys::A
+/// What the walk holds on a console whose game hasn't started: the
+/// buttons its packages ask for (`keys`, none for most carts), in taps.
+fn startup_tap(keys: u32, frames: u32) -> u32 {
+    if frames % STARTUP_TAP_EVERY < STARTUP_TAP {
+        keys
     } else {
         0
     }
@@ -225,7 +225,9 @@ impl Layout {
         }
 
         let mut frames = 0;
-        // The frame each console set its first scene on.
+        // What each console's packages ask for before its game starts,
+        // and the frame it set its first scene on, which ends it.
+        let startup = link.startup_keys();
         let mut started = [None; 2];
         let both = || fired.iter().all(|f| f.load(std::sync::atomic::Ordering::Relaxed));
         while !both() {
@@ -257,7 +259,7 @@ impl Layout {
                 }
                 match started[seat] {
                     Some(_) => HostInput::default(),
-                    None => HostInput::keys(splash_keys(frames)),
+                    None => HostInput::keys(startup_tap(startup[seat], frames)),
                 }
             });
             link.tick(inputs);
@@ -335,11 +337,37 @@ fn comm_word(nds: &mut Nds, object: u32, field: u32) -> u8 {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn nothing_is_pressed_before_a_splash_must_be_waiting() {
-        use super::super::consts::{SPLASH_AFTER, SPLASH_TAP};
-        assert!((0..SPLASH_AFTER).all(|f| super::splash_keys(f) == 0));
-        assert_eq!(super::splash_keys(SPLASH_AFTER), sango_match::keys::A);
-        assert_eq!(super::splash_keys(SPLASH_AFTER + SPLASH_TAP), 0);
+    fn only_what_a_package_asks_for_is_tapped() {
+        use sango_match::keys::A;
+        assert!((0..100).all(|f| super::startup_tap(0, f) == 0));
+        assert_eq!([0, 1, 2, 15, 16].map(|f| super::startup_tap(A, f)), [A, A, 0, 0, A]);
+    }
+
+    /// What `sango_mods` notes in an image, as the boot reads it: the
+    /// place, the opening and the button order are written down twice.
+    #[test]
+    fn the_startup_note_reads_back() {
+        use sango_mods::{apply, Button};
+        let mut rom = vec![0; 0x4000];
+        assert_eq!(sango_match::startup::keys(&rom), 0);
+        rom[apply::STARTUP_NOTE..][..8].copy_from_slice(apply::STARTUP_MAGIC);
+        for (button, key) in [
+            (Button::A, sango_match::keys::A),
+            (Button::B, sango_match::keys::B),
+            (Button::Select, sango_match::keys::SELECT),
+            (Button::Start, sango_match::keys::START),
+            (Button::Right, sango_match::keys::RIGHT),
+            (Button::Left, sango_match::keys::LEFT),
+            (Button::Up, sango_match::keys::UP),
+            (Button::Down, sango_match::keys::DOWN),
+            (Button::R, sango_match::keys::R),
+            (Button::L, sango_match::keys::L),
+            (Button::X, sango_match::keys::X),
+            (Button::Y, sango_match::keys::Y),
+        ] {
+            rom[apply::STARTUP_NOTE + 8..][..2].copy_from_slice(&button.bit().to_le_bytes());
+            assert_eq!(sango_match::startup::keys(&rom), key, "{button:?}");
+        }
     }
 
     #[test]

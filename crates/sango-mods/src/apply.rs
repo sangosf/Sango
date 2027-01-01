@@ -56,12 +56,35 @@ impl Package {
             }) {
                 add(b"overlay sizes");
             }
+            // What a match presses at the start is part of the match.
+            if let Some(button) = self.manifest.startup.press {
+                add(format!("startup press {}", button.bit()).as_bytes());
+            }
             for (name, data) in &self.files {
                 add(name.as_bytes());
                 add(data);
             }
             hash.finalize().into()
         })
+    }
+}
+
+/// Where a built image says which buttons start it ([`note_startup`]):
+/// the end of the cart's header area, which the game can't read and the
+/// clean carts leave empty. `sango_match::startup` reads it.
+pub const STARTUP_NOTE: usize = 0x3ff0;
+pub const STARTUP_MAGIC: &[u8; 8] = b"SANGOKEY";
+
+/// Note the packages' `[startup] press` buttons in the image itself, so
+/// whatever boots it (a match on either PC, a replay, a live view, an
+/// export) presses the same ones. Nothing is written when none is set.
+pub(crate) fn note_startup(rom: &mut [u8], keys: u16) {
+    if keys == 0 {
+        return;
+    }
+    if let Some(at) = rom.get_mut(STARTUP_NOTE..STARTUP_NOTE + 10) {
+        at[..8].copy_from_slice(STARTUP_MAGIC);
+        at[8..].copy_from_slice(&keys.to_le_bytes());
     }
 }
 
@@ -132,6 +155,7 @@ pub fn build(
     roms: &dyn Fn(RomTarget) -> Option<Vec<u8>>,
 ) -> Result<Built, Error> {
     let stack = order(stack)?;
+    let press = stack.iter().filter_map(|p| p.manifest.startup.press).fold(0, |keys, b| keys | b.bit());
     let mut sources: HashMap<RomTarget, Option<Cart>> = HashMap::new();
     // The game's own cart, what a replacement is compared with and what a
     // replacement's patch applies to.
@@ -194,6 +218,7 @@ pub fn build(
         touched.push((label, touches));
         rom = next;
     }
+    note_startup(&mut rom, press);
     Ok(Built { rom, touches: touched })
 }
 

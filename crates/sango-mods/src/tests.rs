@@ -890,3 +890,26 @@ fn solo_touch_input_on_the_real_carts() {
         );
     }
 }
+
+#[test]
+fn a_startup_button_is_noted_in_the_image_and_in_the_hash() {
+    let with = |button: &str| {
+        let manifest = Manifest::parse(&format!(
+            "format = 1\nkind = \"patch\"\nname = \"p\"\nversion = \"1.0.0\"\ntitle = \"p\"\ngames = [\"{GAME}\"]\n{}\n[startup]\npress = \"{button}\"\n",
+            edit("a.bin", 0, "01")
+        ));
+        manifest.map(Package::new)
+    };
+    let (plain, a, start) = (patch("p", &edit("a.bin", 0, "01")), with("a").unwrap(), with("start").unwrap());
+    assert!(with("z").is_err());
+    assert_ne!(plain.rom_hash(), a.rom_hash());
+    assert_ne!(a.rom_hash(), start.rom_hash());
+    // Only the note differs, and only when a button is set.
+    let mut rom = vec![0xaa; 0x4000];
+    crate::apply::note_startup(&mut rom, 0);
+    assert!(rom.iter().all(|b| *b == 0xaa));
+    crate::apply::note_startup(&mut rom, a.manifest.startup.press.unwrap().bit());
+    assert_eq!(&rom[crate::apply::STARTUP_NOTE..][..10], b"SANGOKEY\x01\x00");
+    // A package written again keeps it.
+    assert_eq!(Manifest::parse(&a.manifest.to_toml().unwrap()).unwrap(), a.manifest);
+}

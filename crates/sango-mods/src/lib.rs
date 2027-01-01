@@ -24,7 +24,7 @@ pub mod own;
 pub mod package;
 
 pub use apply::{build, Built, Package};
-pub use manifest::{CardId, CardMatch, CardType, Change, ColorOrder, Display, Editor, HiddenLabel, Kind, Manifest, Netplay, RomTarget};
+pub use manifest::{Button, CardId, CardMatch, CardType, Change, ColorOrder, Display, Editor, HiddenLabel, Kind, Manifest, Netplay, RomTarget, Startup};
 pub use nds::{Cart, Region};
 
 #[cfg(test)]

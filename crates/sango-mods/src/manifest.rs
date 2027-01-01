@@ -110,6 +110,58 @@ pub struct Manifest {
     /// Leaves the game itself alone.
     #[serde(default, skip_serializing_if = "Editor::is_default")]
     pub editor: Editor,
+    /// How a match gets the package's game started.
+    #[serde(default, skip_serializing_if = "Startup::is_default")]
+    pub startup: Startup,
+}
+
+/// `[startup]`: how a match gets the package's game started.
+///
+/// ```toml
+/// [startup]
+/// press = "a"
+/// ```
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Startup {
+    /// The button that closes a screen the package shows before the
+    /// game's own start (a credits picture, say). A match, its replay
+    /// and its live view walk the game to the battle by themselves, and
+    /// tap this until the game starts. Without it such a screen waits
+    /// forever. Playing alone, the player presses it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub press: Option<Button>,
+}
+
+impl Startup {
+    fn is_default(&self) -> bool {
+        *self == Startup::default()
+    }
+}
+
+/// A console button, as a package names it.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Button {
+    A,
+    B,
+    Select,
+    Start,
+    Right,
+    Left,
+    Up,
+    Down,
+    R,
+    L,
+    X,
+    Y,
+}
+
+impl Button {
+    /// Its bit in the DS's own button order.
+    pub fn bit(self) -> u16 {
+        1 << self as u16
+    }
 }
 
 /// `[editor]`: rules the save editor follows for a ROM running the

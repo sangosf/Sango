@@ -202,6 +202,7 @@ pub fn make(
             changes: Vec::new(),
             display: Default::default(),
             editor: Default::default(),
+            startup: Default::default(),
         };
         (sango_mods::Package::new(manifest), sango_mods::diff::Report::default())
     } else {
