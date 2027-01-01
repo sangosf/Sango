@@ -14,10 +14,11 @@ export default (kit) => {
   // Where Sango is published: the repository, the newest release's
   // installer (win/build.sh names it the same in every release, so
   // GitHub's latest/download address always gets the newest one) and
-  // that release's version.
+  // that release's version, which pages.mjs reads from GitHub (without
+  // the "v"); this one only until GitHub has answered once.
   const SOURCE_URL = "https://github.com/sangosf/sango";
   const DOWNLOAD_URL = `${SOURCE_URL}/releases/latest/download/sango-x86_64-windows.exe`;
-  const VERSION = "1.0.0";
+  const VERSION = kit.version ?? "1.0.0";
   // When Sango comes out: until then the download button is grayed out,
   // its tooltip "Coming soon" while this is null, then "Releasing in
   // <time left>" once a date is set; from that moment it downloads. Set

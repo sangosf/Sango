@@ -183,6 +183,35 @@ const LIST_EMBED = {
 const COMPONENT_EMBED_MAX_BYTES = 3000;
 const ACCENT = parseInt(THEME.slice(1), 16);
 
+/// The newest release's version for the main page's download button,
+/// from GitHub (drafts and prereleases left out), without the tag's "v".
+/// Asked again at most every 10 minutes; while GitHub can't be reached
+/// the last one it gave stays, and before it ever answers the page's own.
+const LATEST_RELEASE_URL = "https://api.github.com/repos/sangosf/sango/releases/latest";
+const LATEST_RELEASE_EVERY_MS = 10 * 60 * 1000;
+const latestRelease = { version: null, askedAt: -Infinity, asking: null };
+function askLatestRelease() {
+  latestRelease.askedAt = Date.now();
+  latestRelease.asking = fetch(LATEST_RELEASE_URL, {
+    headers: { Accept: "application/vnd.github+json", "User-Agent": "sango-pages" },
+    signal: AbortSignal.timeout(4000),
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => {
+      const v = typeof j?.tag_name === "string" ? j.tag_name.trim().replace(/^v/i, "") : "";
+      if (/^\d+(\.\d+)*([-+][0-9A-Za-z.-]+)?$/.test(v)) latestRelease.version = v;
+    })
+    .catch(() => {})
+    .finally(() => { latestRelease.asking = null; });
+  return latestRelease.asking;
+}
+/// The version to show now. Only the very first page waits for GitHub
+/// (up to 4 s); after that a stale one is shown while a new ask runs.
+async function latestVersion() {
+  if (!latestRelease.asking && Date.now() - latestRelease.askedAt >= LATEST_RELEASE_EVERY_MS) askLatestRelease();
+  if (latestRelease.version === null && latestRelease.asking) await latestRelease.asking;
+  return latestRelease.version;
+}
 /// The request handler for the pages host. `lookup(code)` gives a match's
 /// the public list entry and its max HPs only when it is live and listed, else null
 /// (the relay decides what is public). `portraitsDir` holds the game art
@@ -878,7 +907,7 @@ document.getElementById("make").onclick = async () => {
     try {
       // Read fresh each time while drafting (no import cache).
       const mod = await import(`${pathToFileURL(join(LANDING_DIR, file)).href}?t=${statSync(join(LANDING_DIR, file)).mtimeMs}`);
-      body = mod.default(landingKit);
+      body = mod.default({ ...landingKit, version: await latestVersion() });
     } catch (e) {
       console.error(`landing ${file}: ${e.stack ?? e}`);
       return notFound(res, head);
