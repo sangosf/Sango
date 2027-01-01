@@ -12,7 +12,7 @@
 use crate::i18n::t;
 use crate::library::game;
 use crate::library::mod_maker::{self, Made, Request};
-use crate::library::mods::{self, HiddenLabel, Kind, Netplay, Package};
+use crate::library::mods::{self, Button as PadButton, HiddenLabel, Kind, Netplay, Package};
 use crate::library::rom::GameRef;
 use crate::ui::style::{self, STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_HEADING};
 use crate::ui::widgets;
@@ -89,6 +89,7 @@ pub enum Message {
     Group(String),
     IncompatibleWith(String),
     OnlyWith(String),
+    StartupButton(Option<PadButton>),
     RevealVersion(bool),
     StandardLetters(bool),
     ReloadEditor(Tri),
@@ -365,6 +366,7 @@ pub struct State {
     group: String,
     incompatible_with: String,
     only_with: String,
+    startup: Option<PadButton>,
     reveal_version: bool,
     standard_letters: bool,
     reload_editor: Tri,
@@ -396,6 +398,7 @@ impl Default for State {
             group: String::new(),
             incompatible_with: String::new(),
             only_with: String::new(),
+            startup: None,
             reveal_version: false,
             standard_letters: false,
             reload_editor: Tri::Default,
@@ -482,6 +485,7 @@ impl State {
         self.source = m.source.clone().unwrap_or_default();
         self.incompatible_with = m.incompatible_with.join(", ");
         self.only_with = m.only_with.join(", ");
+        self.startup = m.startup.press;
         self.reveal_version = m.reveal_version;
         self.standard_letters = m.display.standard_letters;
         self.reload_editor = Tri::from(m.display.reload_editor);
@@ -500,6 +504,7 @@ impl State {
             || !self.source.is_empty()
             || !self.incompatible_with.is_empty()
             || !self.only_with.is_empty()
+            || self.startup.is_some()
             || m.display != Default::default()
             || m.editor != Default::default()
             || package.readme.is_some()
@@ -580,6 +585,7 @@ impl State {
             Message::Group(s) => self.group = s,
             Message::IncompatibleWith(s) => self.incompatible_with = s,
             Message::OnlyWith(s) => self.only_with = s,
+            Message::StartupButton(b) => self.startup = b,
             Message::RevealVersion(b) => self.reveal_version = b,
             Message::StandardLetters(b) => self.standard_letters = b,
             Message::ReloadEditor(t) => self.reload_editor = t,
@@ -647,6 +653,7 @@ impl State {
                         unobtainable_cards: self.unobtainable_cards,
                         card_types,
                     },
+                    startup: mods::Startup { press: self.startup },
                     readme: Some(readme).filter(|r| !r.trim().is_empty()),
                     changelog: Some(changelog).filter(|c| !c.trim().is_empty()),
                     base: match &self.start_from {
@@ -894,6 +901,30 @@ impl State {
                 t!(lang, "make-patch-only-with-hint"),
                 true,
                 field(&self.only_with, t!(lang, "make-patch-names-placeholder"), Message::OnlyWith),
+            ));
+            let button_name = |b: Option<PadButton>| match b {
+                None => t!(lang, "make-patch-startup-none"),
+                Some(PadButton::Up) => t!(lang, "make-patch-startup-up"),
+                Some(PadButton::Down) => t!(lang, "make-patch-startup-down"),
+                Some(PadButton::Left) => t!(lang, "make-patch-startup-left"),
+                Some(PadButton::Right) => t!(lang, "make-patch-startup-right"),
+                Some(PadButton::Start) => "START".to_owned(),
+                Some(PadButton::Select) => "SELECT".to_owned(),
+                Some(b) => format!("{b:?}"),
+            };
+            advanced.push(widgets::option_row_noted(
+                t!(lang, "make-patch-startup"),
+                t!(lang, "make-patch-startup-hint"),
+                true,
+                widgets::picker(
+                    std::iter::once(None)
+                        .chain(PadButton::ALL.map(Some))
+                        .map(|b| widgets::Choice::new(b, button_name(b)))
+                        .collect::<Vec<_>>(),
+                    Some(widgets::Choice::new(self.startup, button_name(self.startup))),
+                    |c: widgets::Choice<Option<PadButton>>| Message::StartupButton(c.value),
+                )
+                .width(Length::Fixed(FIELD)),
             ));
             rules.push(widgets::option_row(
                 t!(lang, "make-patch-any-version-cards"),

@@ -33,6 +33,8 @@ pub struct Request {
     pub reveal_version: bool,
     pub display: sango_mods::Display,
     pub editor: sango_mods::Editor,
+    /// The button that closes a screen shown before the game.
+    pub startup: sango_mods::Startup,
     pub readme: Option<String>,
     /// What this version changed (CHANGELOG.md).
     pub changelog: Option<String>,
@@ -226,6 +228,7 @@ pub fn make(
         m.reveal_version = request.reveal_version && request.kind == sango_mods::Kind::Mod;
         m.display = request.display;
         m.editor = request.editor.clone();
+        m.startup = request.startup;
         m.validate()?;
     }
     let wrong = sango_mods::diff::check(&package, &pairs)?;
@@ -341,6 +344,7 @@ mod tests {
             reveal_version: false,
             display: Default::default(),
             editor: Default::default(),
+            startup: sango_mods::Startup { press: Some(sango_mods::Button::A) },
             readme: Some("# Test".into()),
             changelog: Some("- First".into()),
             base: None,
@@ -356,6 +360,7 @@ mod tests {
         assert!(crate::mods::scan(&storage, &config, &listing).is_empty());
         let found = crate::mods::find("rnr3_test_edit", &semver::Version::new(1, 0, 0)).unwrap();
         assert_eq!(found.manifest.title, "Test edit");
+        assert_eq!(found.manifest.startup, request.startup);
         assert!(make(&storage, &roms, &config, &lang, &request).unwrap().replaced);
         assert_eq!(found.readme.as_deref(), Some("# Test"));
         assert_eq!(found.changelog.as_deref(), Some("- First"));
@@ -386,6 +391,7 @@ mod tests {
             reveal_version: false,
             display: Default::default(),
             editor: sango_mods::Editor { version_exclusive_cards: false, ..Default::default() },
+            startup: Default::default(),
             readme: None,
             changelog: None,
             base: None,
@@ -454,6 +460,7 @@ from_package = \"files/new.bin\"
             reveal_version: false,
             display: Default::default(),
             editor: sango_mods::Editor { card_types: card_types.clone(), ..Default::default() },
+            startup: sango_mods::Startup { press: Some(sango_mods::Button::Start) },
             readme: None,
             changelog: None,
             base: Some(base.clone()),
@@ -467,6 +474,7 @@ from_package = \"files/new.bin\"
         assert_eq!(written.files, base.files);
         assert_eq!(written.manifest.title, "Base, recolored");
         assert_eq!(written.manifest.editor.card_types, card_types);
+        assert_eq!(written.manifest.startup, request.startup);
         // An edited ROM picked still wins: without the clean one it fails.
         let mut with_rom = request.clone();
         with_rom.roms = vec![PathBuf::from("/missing.nds")];

@@ -158,6 +158,21 @@ pub enum Button {
 }
 
 impl Button {
+    pub const ALL: [Button; 12] = [
+        Button::A,
+        Button::B,
+        Button::X,
+        Button::Y,
+        Button::L,
+        Button::R,
+        Button::Start,
+        Button::Select,
+        Button::Up,
+        Button::Down,
+        Button::Left,
+        Button::Right,
+    ];
+
     /// Its bit in the DS's own button order.
     pub fn bit(self) -> u16 {
         1 << self as u16
@@ -666,7 +681,7 @@ impl Manifest {
         }
         // A package may change only what the editor allows or shows,
         // and leave the ROM alone.
-        if self.changes.is_empty() && self.editor.is_default() && self.display == Display::default() {
+        if self.changes.is_empty() && self.editor.is_default() && self.display == Display::default() && self.startup.is_default() {
             return bad("no changes".into());
         }
         for t in &self.editor.card_types {
@@ -764,9 +779,10 @@ impl Manifest {
 
     /// Whether the package changes the ROM at all. One that doesn't (only
     /// editor rules or display settings) is this player's own business:
-    /// it isn't sent to an opponent.
+    /// it isn't sent to an opponent. A startup button counts: both sides
+    /// walk both games from power-on.
     pub fn changes_rom(&self) -> bool {
-        !self.changes.is_empty()
+        !self.changes.is_empty() || !self.startup.is_default()
     }
 
     pub fn label(&self) -> String {

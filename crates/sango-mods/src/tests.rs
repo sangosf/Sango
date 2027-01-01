@@ -910,6 +910,11 @@ fn a_startup_button_is_noted_in_the_image_and_in_the_hash() {
     assert!(rom.iter().all(|b| *b == 0xaa));
     crate::apply::note_startup(&mut rom, a.manifest.startup.press.unwrap().bit());
     assert_eq!(&rom[crate::apply::STARTUP_NOTE..][..10], b"SANGOKEY\x01\x00");
+    // On its own it is still part of a match, so an opponent gets it.
+    let alone = Manifest::parse(&format!(
+        "format = 1\nkind = \"patch\"\nname = \"p\"\nversion = \"1.0.0\"\ntitle = \"p\"\ngames = [\"{GAME}\"]\n[startup]\npress = \"a\"\n"
+    ));
+    assert!(alone.unwrap().changes_rom());
     // A package written again keeps it.
     assert_eq!(Manifest::parse(&a.manifest.to_toml().unwrap()).unwrap(), a.manifest);
 }

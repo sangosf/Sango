@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use sango_mods::index::{Entry, Index};
 pub use sango_mods::footprint::Collision as BuildCollision;
-pub use sango_mods::{CardId, CardMatch, CardType, ColorOrder, Display, Editor, Error as BuildError, HiddenLabel, Kind, Netplay, Package};
+pub use sango_mods::{Button, CardId, CardMatch, CardType, ColorOrder, Display, Editor, Error as BuildError, HiddenLabel, Kind, Netplay, Package, Startup};
 
 /// One package version, the unit a selection, the wire and a replay
 /// all name.

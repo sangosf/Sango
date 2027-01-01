@@ -327,7 +327,12 @@ fn diff(folder: &Path, roms: &[String]) -> Result<(), String> {
         m.authors = old.authors.clone();
         m.source = old.source.clone();
         m.netplay = old.netplay.clone();
+        m.incompatible_with = old.incompatible_with.clone();
+        m.only_with = old.only_with.clone();
+        m.reveal_version = old.reveal_version;
         m.display = old.display;
+        m.editor = old.editor.clone();
+        m.startup = old.startup;
     }
     package.manifest.validate().map_err(|e| e.to_string())?;
 

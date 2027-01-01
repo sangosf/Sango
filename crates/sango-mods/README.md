@@ -189,6 +189,8 @@ press = "a"   # a, b, x, y, l, r, start, select, up, down, left or right
 
 Matches, replays and live spectating go from power-on to the battle by themselves, and tap this button until the game starts. Without it, the match never starts. In single player the player presses it. Needs Sango 1.0.1: older versions refuse a package with a `[startup]` table.
 
+It is pressed again and again, so several screens in a row that take the same button are fine. To check it, pick the package and start Training: it starts the same way a match does, without an opponent. In the **Package a Mod or Patch** form this is **Button for a screen before the game**, under Advanced.
+
 ### 4. Netplay
 
 The same values as a Tango patch:
