@@ -16,6 +16,7 @@
 
 - Japanese: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
 - Simplified Chinese: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai), [Hikari Calyx](https://github.com/HikariCalyx)
+- Traditional Chinese: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai), [Hikari Calyx](https://github.com/HikariCalyx)
 - Spanish: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
 - Portuguese: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
 - French: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)

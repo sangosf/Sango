@@ -1104,7 +1104,8 @@ about-sango-credits =
     { "## Dịch thuật" }
 
     { "- Tiếng Nhật: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Tiếng Trung giản thể: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Tiếng Trung giản thể: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai), [Hikari Calyx](https://github.com/HikariCalyx)" }
+    { "- Tiếng Trung phồn thể: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai), [Hikari Calyx](https://github.com/HikariCalyx)" }
     { "- Tiếng Tây Ban Nha: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
     { "- Tiếng Bồ Đào Nha: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
     { "- Tiếng Pháp: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }

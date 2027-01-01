@@ -1116,7 +1116,8 @@ about-sango-credits =
     { "## Tradução" }
 
     { "- Japonês: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Chinês simplificado: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Chinês simplificado: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai), [Hikari Calyx](https://github.com/HikariCalyx)" }
+    { "- Chinês tradicional: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai), [Hikari Calyx](https://github.com/HikariCalyx)" }
     { "- Espanhol: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
     { "- Português: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
     { "- Francês: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
