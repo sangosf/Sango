@@ -68,3 +68,14 @@ pub(super) const FRAME_INTERVAL: u32 = 0x11;
 /// measured walk takes 950 to 1100 frames, most of the spread being
 /// where the client's scan lines up with the host's beacon.
 pub(super) const BUDGET: u32 = 4800;
+
+/// A screen a package puts before the game starts (the Chinese
+/// Translation's splash) can wait for A with no scene set yet, so none
+/// of the walk's sites run. A console still without a scene after this
+/// many frames gets A tapped, `SPLASH_TAP` frames of every
+/// `SPLASH_TAP_EVERY`. The game itself sets its first scene well before
+/// (see the walk's log), so a cart without such a screen is walked with
+/// no press at all, as before, and its matches and replays don't change.
+pub(super) const SPLASH_AFTER: u32 = 240;
+pub(super) const SPLASH_TAP: u32 = 2;
+pub(super) const SPLASH_TAP_EVERY: u32 = 16;

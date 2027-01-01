@@ -103,9 +103,9 @@ pub use throttler::Throttler;
 /// Why a match failed to start or advance.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// Priming never reached a link battle within the tick bound — a
+    /// Priming never reached a wireless battle within the tick bound — a
     /// wedged menu walk, or the wrong ROM/save for the primer.
-    #[error("priming did not reach a link battle within {0} ticks")]
+    #[error("priming did not reach a wireless battle within {0} ticks")]
     PrimeTimeout(u32),
 
     /// The caller's cancel flag flipped mid-simulation.

@@ -25,6 +25,16 @@ fn console_rng_seeds(rng_seed: &[u8; 16], console: usize) -> [[u32; 4]; 2] {
     })
 }
 
+/// What the walk presses on a console that has no scene yet: nothing,
+/// then A in taps once it must be a package's own screen waiting.
+fn splash_keys(frames: u32) -> u32 {
+    if frames >= SPLASH_AFTER && (frames - SPLASH_AFTER) % SPLASH_TAP_EVERY < SPLASH_TAP {
+        sango_match::keys::A
+    } else {
+        0
+    }
+}
+
 impl Layout {
     /// One console's walk. `row` is the WaveBattle menu row both
     /// consoles pick (mode * 2 + subtype).
@@ -215,6 +225,8 @@ impl Layout {
         }
 
         let mut frames = 0;
+        // The frame each console set its first scene on.
+        let mut started = [None; 2];
         let both = || fired.iter().all(|f| f.load(std::sync::atomic::Ordering::Relaxed));
         while !both() {
             if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
@@ -239,7 +251,16 @@ impl Layout {
                 );
                 return Err(sango_match::Error::PrimeTimeout(frames));
             }
-            link.tick([HostInput::default(); 2]);
+            let inputs = [0, 1].map(|seat| {
+                if started[seat].is_none() && link.console(seat).read32(lays[seat].ram.scene) != 0 {
+                    started[seat] = Some(frames);
+                }
+                match started[seat] {
+                    Some(_) => HostInput::default(),
+                    None => HostInput::keys(splash_keys(frames)),
+                }
+            });
+            link.tick(inputs);
             frames += 1;
         }
         let connected = [0, 1].map(|seat| link.console(seat).read8(lays[seat].ram.link_state) == LINK_CONNECTED);
@@ -247,7 +268,8 @@ impl Layout {
         // the title's, field's and comm module's addresses.
         self.stand(link, events, rules);
         log::info!(
-            "{:?} priming: match type {match_type:?} (row {row}), round 1 after {frames} frames, link {connected:?}",
+            "{:?} priming: match type {match_type:?} (row {row}), round 1 after {frames} frames, first scene after \
+             {started:?}, link {connected:?}",
             lays.map(|l| l.tag)
         );
         Ok(())
@@ -312,6 +334,14 @@ fn comm_word(nds: &mut Nds, object: u32, field: u32) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nothing_is_pressed_before_a_splash_must_be_waiting() {
+        use super::super::consts::{SPLASH_AFTER, SPLASH_TAP};
+        assert!((0..SPLASH_AFTER).all(|f| super::splash_keys(f) == 0));
+        assert_eq!(super::splash_keys(SPLASH_AFTER), sango_match::keys::A);
+        assert_eq!(super::splash_keys(SPLASH_AFTER + SPLASH_TAP), 0);
+    }
+
     #[test]
     fn seeds_differ_between_consoles_and_streams_and_are_never_zero() {
         let a = super::console_rng_seeds(&[0; 16], 0);
