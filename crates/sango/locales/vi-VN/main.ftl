@@ -1104,14 +1104,14 @@ about-sango-credits =
     { "## Dịch thuật" }
 
     { "- Tiếng Nhật: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Tiếng Trung (Trung Quốc đại lục): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Tiếng Tây Ban Nha (Nam Mỹ): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Tiếng Bồ Đào Nha (Brazil): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Tiếng Pháp (Pháp): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Tiếng Đức (Đức): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Tiếng Trung giản thể: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Tiếng Tây Ban Nha: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Tiếng Bồ Đào Nha: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Tiếng Pháp: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Tiếng Đức: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
     { "- Tiếng Việt: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Tiếng Nga (Nga): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Tiếng Hà Lan (Hà Lan): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Tiếng Nga: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Tiếng Hà Lan: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
 
     { "## Đồ họa" }
 
@@ -1146,15 +1146,15 @@ about-tango-credits =
     { "## Dịch thuật" }
 
     { "- Tiếng Nhật: [weenie](https://github.com/bigfarts), [Nonstopmop](https://twitter.com/seventhfonist42), [dhenva](https://twitch.tv/dhenva)" }
-    { "- Tiếng Trung (Trung Quốc đại lục): [weenie](https://github.com/bigfarts)" }
-    { "- Tiếng Trung (Đài Loan): [weenie](https://github.com/bigfarts)" }
-    { "- Tiếng Tây Ban Nha (Nam Mỹ): [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
-    { "- Tiếng Bồ Đào Nha (Brazil): [Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)" }
-    { "- Tiếng Pháp (Pháp): [Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)" }
-    { "- Tiếng Đức (Đức): [KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)" }
+    { "- Tiếng Trung giản thể: [weenie](https://github.com/bigfarts)" }
+    { "- Tiếng Trung phồn thể: [weenie](https://github.com/bigfarts)" }
+    { "- Tiếng Tây Ban Nha: [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- Tiếng Bồ Đào Nha: [Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)" }
+    { "- Tiếng Pháp: [Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)" }
+    { "- Tiếng Đức: [KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)" }
     { "- Tiếng Việt: [ExeDesmond](https://twitter.com/exedesmond), [ShironaNep](https://www.youtube.com/user/minhduc1411vip)" }
-    { "- Tiếng Nga (Nga): Passbyword, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)" }
-    { "- Tiếng Hà Lan (Hà Lan): [Virillion](https://twitter.com/Virillion)" }
+    { "- Tiếng Nga: Passbyword, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)" }
+    { "- Tiếng Hà Lan: [Virillion](https://twitter.com/Virillion)" }
 
     { "## Đồ họa" }
 

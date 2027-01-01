@@ -1112,14 +1112,14 @@ about-sango-credits =
     { "## 翻訳" }
 
     { "- 日本語: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- 中国語（大陸）: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- スペイン語（ラテンアメリカ）: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- ポルトガル語（ブラジル）: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- フランス語（フランス）: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- ドイツ語（ドイツ）: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 中国語（簡体字）: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- スペイン語: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- ポルトガル語: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- フランス語: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- ドイツ語: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
     { "- ベトナム語: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- ロシア語（ロシア）: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- オランダ語（オランダ）: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- ロシア語: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- オランダ語: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
 
     { "## アート" }
 
@@ -1154,15 +1154,15 @@ about-tango-credits =
     { "## 翻訳" }
 
     { "- 日本語: [weenie](https://github.com/bigfarts), [Nonstopmop](https://twitter.com/seventhfonist42), [dhenva](https://twitch.tv/dhenva)" }
-    { "- 中国語（大陸）: [weenie](https://github.com/bigfarts)" }
-    { "- 中国語（台湾）: [weenie](https://github.com/bigfarts)" }
-    { "- スペイン語（ラテンアメリカ）: [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
-    { "- ポルトガル語（ブラジル）: [Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)" }
-    { "- フランス語（フランス）: [Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)" }
-    { "- ドイツ語（ドイツ）: [KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)" }
+    { "- 中国語（簡体字）: [weenie](https://github.com/bigfarts)" }
+    { "- 中国語（繁体字）: [weenie](https://github.com/bigfarts)" }
+    { "- スペイン語: [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- ポルトガル語: [Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)" }
+    { "- フランス語: [Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)" }
+    { "- ドイツ語: [KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)" }
     { "- ベトナム語: [ExeDesmond](https://twitter.com/exedesmond), [ShironaNep](https://www.youtube.com/user/minhduc1411vip)" }
-    { "- ロシア語（ロシア）: パスバイワード, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)" }
-    { "- オランダ語（オランダ）: [Virillion](https://twitter.com/Virillion)" }
+    { "- ロシア語: パスバイワード, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)" }
+    { "- オランダ語: [Virillion](https://twitter.com/Virillion)" }
 
     { "## アート" }
 

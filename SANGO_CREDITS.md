@@ -15,14 +15,14 @@
 ## Translation
 
 - Japanese: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
-- Mandarin (mainland China): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
-- Spanish (Latin America): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
-- Portuguese (Brazil): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
-- French (France): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
-- German (Germany): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- Simplified Chinese: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- Spanish: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- Portuguese: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- French: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- German: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
 - Vietnamese: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
-- Russian (Russia): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
-- Dutch (Netherlands): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- Russian: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- Dutch: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
 
 
 ## Art

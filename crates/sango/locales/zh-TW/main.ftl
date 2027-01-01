@@ -1,6 +1,6 @@
 # Window
 # Endonym for this locale; shown in the language picker.
-LANGUAGE = 繁體中文（台灣、香港、澳門）
+LANGUAGE = 繁體中文
 
 window-title = Sango
 # Tooltip on the top bar's close button (fullscreen only).
@@ -1112,13 +1112,13 @@ about-sango-credits =
 
     { "- 日文：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
     { "- 簡體中文：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- 西班牙語（拉丁美洲）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- 葡萄牙語（巴西）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- 法語（法國）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- 德語（德國）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 西班牙語：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 葡萄牙語：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 法語：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 德語：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
     { "- 越南語：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- 俄語（俄羅斯）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- 荷蘭語（荷蘭）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 俄語：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 荷蘭語：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
 
     { "## 美術" }
 
@@ -1155,13 +1155,13 @@ about-tango-credits =
     { "- 日文：[weenie](https://github.com/bigfarts), [Nonstopmop](https://twitter.com/seventhfonist42), [dhenva](https://twitch.tv/dhenva)" }
     { "- 簡體中文：[weenie](https://github.com/bigfarts)" }
     { "- 繁體中文：[weenie](https://github.com/bigfarts)" }
-    { "- 西班牙語（拉丁美洲）：[Karate_Bugman](https://twitter.com/Karate_Bugman)" }
-    { "- 葡萄牙語（巴西）：[Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)" }
-    { "- 法語（法國）：[Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)" }
-    { "- 德語（德國）：[KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)" }
+    { "- 西班牙語：[Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- 葡萄牙語：[Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)" }
+    { "- 法語：[Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)" }
+    { "- 德語：[KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)" }
     { "- 越南語：[ExeDesmond](https://twitter.com/exedesmond), [ShironaNep](https://www.youtube.com/user/minhduc1411vip)" }
-    { "- 俄語（俄羅斯）：Passbyword, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)" }
-    { "- 荷蘭語（荷蘭）：[Virillion](https://twitter.com/Virillion)" }
+    { "- 俄語：Passbyword, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)" }
+    { "- 荷蘭語：[Virillion](https://twitter.com/Virillion)" }
 
     { "## 美術" }
 

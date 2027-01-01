@@ -1,5 +1,5 @@
 # Endonym for this locale; shown in the language picker.
-LANGUAGE = Español (Latinoamérica)
+LANGUAGE = Español
 
 crash =
     ¡Oops, Sango ha encontrado un error y se ha estrellado!
@@ -1116,14 +1116,14 @@ about-sango-credits =
     { "## Traducción" }
 
     { "- Japonés: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Mandarín (China continental): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Español (Latinoamérica): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Portugués (Brasil): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Francés (Francia): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Alemán (Alemania): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Chino simplificado: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Español: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Portugués: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Francés: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Alemán: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
     { "- Vietnamita: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Ruso (Rusia): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- Holandés (Países Bajos): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Ruso: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Holandés: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
 
     { "## Arte" }
 
@@ -1158,15 +1158,15 @@ about-tango-credits =
     { "## Traducción" }
 
     { "- Japonés: [weenie](https://github.com/bigfarts), [Nonstopmop](https://twitter.com/seventhfonist42), [dhenva](https://twitch.tv/dhenva)" }
-    { "- Mandarín (China continental): [weenie](https://github.com/bigfarts)" }
-    { "- Mandarín (Taiwán): [weenie](https://github.com/bigfarts)" }
-    { "- Español (Latinoamérica): [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
-    { "- Portugués (Brasil): [Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)" }
-    { "- Francés (Francia): [Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)" }
-    { "- Alemán (Alemania): [KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)" }
+    { "- Chino simplificado: [weenie](https://github.com/bigfarts)" }
+    { "- Chino tradicional: [weenie](https://github.com/bigfarts)" }
+    { "- Español: [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- Portugués: [Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)" }
+    { "- Francés: [Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)" }
+    { "- Alemán: [KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)" }
     { "- Vietnamita: [ExeDesmond](https://twitter.com/exedesmond), [ShironaNep](https://www.youtube.com/user/minhduc1411vip)" }
-    { "- Ruso (Rusia): Passbyword, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)" }
-    { "- Holandés (Países Bajos): [Virillion](https://twitter.com/Virillion)" }
+    { "- Ruso: Passbyword, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)" }
+    { "- Holandés: [Virillion](https://twitter.com/Virillion)" }
 
     { "## Arte" }
 
