@@ -48,6 +48,14 @@ impl Package {
                 hash.update(bytes);
             };
             add(&serde_json::to_vec(&self.manifest.changes).expect("changes always serialize"));
+            // Sango 1.0.0 left a resized overlay's old size in the overlay
+            // table, so it builds another cart from the same package. The
+            // mark keeps the two from playing each other with one.
+            if self.manifest.changes.iter().any(|c| {
+                matches!(c, Change::ReplaceFile { file, .. } if matches!(file.parse(), Ok(Region::Overlay(_))))
+            }) {
+                add(b"overlay sizes");
+            }
             for (name, data) in &self.files {
                 add(name.as_bytes());
                 add(data);
@@ -106,8 +114,9 @@ pub fn order<'a>(stack: &[&'a Package]) -> Result<Vec<&'a Package>, Error> {
 /// edit's `original` bytes are checked against the cart as the Mod left
 /// it, before any Patch, so a Patch that overrides another still loads.
 /// Two clashes are never resolved by priority, because one package
-/// would break the other rather than replace it: a code resize next to
-/// another code change, and two packages adding or removing files.
+/// would break the other rather than replace it: a resized ARM9 or ARM7
+/// binary next to another code change, and two packages adding or
+/// removing files.
 ///
 /// A package that replaces a whole file keeps what the packages below
 /// it changed in that file wherever the replacement left the game's own

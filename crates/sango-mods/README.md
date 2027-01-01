@@ -198,7 +198,7 @@ Patches are applied in the order set on the Play tab's **Patches Selection** scr
 
 Two clashes can't be settled by order, and Sango refuses the combination (saying why on that screen):
 
-- one package resizes code (`arm9`, `arm7` or an overlay) and another changes any code, since a resize moves what comes after it in memory;
+- one package resizes `arm9` or `arm7` and another changes any code, since a resize moves the binary's later parts in memory (a resized overlay is fine: overlays load at fixed addresses);
 - two packages both add or remove files.
 
 A package can also refuse others by name (any version), whatever the order:

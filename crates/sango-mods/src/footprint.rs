@@ -6,9 +6,11 @@
 //! - Two changes to the same region collide when either replaces it
 //!   whole, or when their byte ranges overlap. Edits to different
 //!   bytes of one file are fine together.
-//! - A change that resizes *code* (the ARM9 or ARM7 binary or an
-//!   overlay) moves what comes after it in memory, so it collides with
-//!   every other change to code, anywhere.
+//! - A change that resizes the ARM9 or ARM7 binary collides with every
+//!   other change to code, anywhere: the binary's own later parts move.
+//! - Resizing an overlay moves no other code. Every overlay loads at the
+//!   fixed address its table entry names, so it only collides with
+//!   changes to that same overlay.
 //! - Resizing a data file moves nothing the game can see — it finds
 //!   files through the allocation table, which the rebuild rewrites —
 //!   so it only collides with changes to that same file.
@@ -79,8 +81,9 @@ pub fn collides(a: &Touch, b: &Touch) -> Option<Collision> {
                 };
                 return overlap.then(|| Collision::SameRegion(ra.clone()));
             }
-            if ra.is_code() && rb.is_code() && (*za || *zb) {
-                let (resized, other) = if *za { (ra, rb) } else { (rb, ra) };
+            let moves = |region: &Region, resizes: bool| resizes && matches!(region, Region::Arm9 | Region::Arm7);
+            if ra.is_code() && rb.is_code() && (moves(ra, *za) || moves(rb, *zb)) {
+                let (resized, other) = if moves(ra, *za) { (ra, rb) } else { (rb, ra) };
                 return Some(Collision::CodeLayout {
                     resized: resized.clone(),
                     other: other.clone(),

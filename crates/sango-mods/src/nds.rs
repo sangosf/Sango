@@ -36,6 +36,10 @@ const HEADER_SIZE: usize = 0x200;
 
 const FAT_ENTRY: usize = 8;
 const OVERLAY_ENTRY: usize = 0x20;
+/// In an overlay entry's last word: the overlay is compressed, and its
+/// stored size.
+const OVERLAY_COMPRESSED: usize = 0x0100_0000;
+const OVERLAY_STORED_SIZE: usize = 0x00ff_ffff;
 /// Every block starts on a sector boundary.
 const ALIGN: usize = 0x200;
 /// The ARM9 binary can be followed by a 12-byte "nitrocode" footer
@@ -366,6 +370,28 @@ impl Cart {
                 }
             }
         }
+        // The game loads an overlay by the size in its table entry, not by
+        // its file's length: a resized one needs its new size there.
+        let ovt9 = word(&out, OVT9_OFFSET)?;
+        for n in 0..word(&out, OVT9_LEN)? / OVERLAY_ENTRY {
+            let entry = ovt9 + n * OVERLAY_ENTRY;
+            let region = Region::Overlay(word(&out, entry)? as u32);
+            let (Some(new), Some(old)) = (replacements.get(&region), self.get(&region)) else {
+                continue;
+            };
+            if new.len() == old.len() {
+                continue;
+            }
+            let flags = word(&out, entry + 0x1c)?;
+            if flags & OVERLAY_COMPRESSED != 0 {
+                // The size field is the unpacked size; the stored one sits
+                // in the flags.
+                put_word(&mut out, entry + 0x1c, (flags & !OVERLAY_STORED_SIZE) | new.len());
+            } else {
+                put_word(&mut out, entry + 8, new.len());
+            }
+        }
+
         let used = out.len();
         put_word(&mut out, USED_SIZE, used);
 

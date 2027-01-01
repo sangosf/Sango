@@ -283,8 +283,8 @@ games = [\"{GAME}\"]
 }
 
 #[test]
-fn resizing_code_collides_with_other_code_changes_but_not_data() {
-    let grow = with_file(patch("grow", &replace("overlay/0", "x")), "x", vec![0; 0x400]);
+fn resizing_a_binary_collides_with_other_code_changes_but_not_data() {
+    let grow = with_file(patch("grow", &replace("arm9", "x")), "x", vec![0; 0x400]);
     let code = patch("code", &edit("overlay/1", 0, "01"));
     let data = patch("data", &edit("a.bin", 0, "01"));
     assert!(matches!(
@@ -295,6 +295,31 @@ fn resizing_code_collides_with_other_code_changes_but_not_data() {
     // Same-size code swaps don't move anything.
     let swap = with_file(patch("swap", &replace("overlay/0", "x")), "x", vec![0; 0x80]);
     assert!(run(&[&swap, &code]).is_ok());
+}
+
+#[test]
+fn a_resized_overlay_leaves_other_code_free_and_loads_at_its_new_size() {
+    let grow = with_file(patch("grow", &replace("overlay/0", "x")), "x", vec![0x22; 0x400]);
+    let code = patch("code", &edit("overlay/1", 0, "01"));
+    for stack in [[&grow, &code], [&code, &grow]] {
+        let cart = Cart::parse(run(&stack).unwrap().rom).unwrap();
+        assert_eq!(cart.get(&Region::Overlay(0)).unwrap(), &[0x22; 0x400][..]);
+        assert_eq!(cart.get(&Region::Overlay(1)).unwrap()[..2], [0x01, 0x11]);
+        assert_eq!(cart.overlay_entry(0).unwrap()[2], 0x400);
+        // The other overlay's entry is as it was.
+        assert_eq!(cart.overlay_entry(1), Cart::parse(test_rom()).unwrap().overlay_entry(1));
+    }
+}
+
+#[test]
+fn a_resized_compressed_overlay_keeps_its_unpacked_size() {
+    let mut rom = test_rom();
+    put(&mut rom, 0x4208, 0x500);
+    put(&mut rom, 0x421c, 0x0100_0080);
+    let grow = with_file(patch("grow", &replace("overlay/0", "x")), "x", vec![0x22; 0x400]);
+    let cart = Cart::parse(build(rom, target(GAME), &[&grow], &no_roms).unwrap().rom).unwrap();
+    let entry = cart.overlay_entry(0).unwrap();
+    assert_eq!((entry[2], entry[7]), (0x500, 0x0100_0400));
 }
 
 #[test]
