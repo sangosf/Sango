@@ -53,7 +53,7 @@ empty-scanning-body = 正在讀取 ROM、存檔與補丁。
 
 # Empty-state hints
 empty-no-roms-title = 找不到遊戲 ROM
-empty-no-roms-body = 將你的 Mega Man Star Force / 流星洛克人 .nds 檔案複製到：
+empty-no-roms-body = 將你的 流星洛克人 .nds 檔案複製到：
 play-rom-unclean = 此遊戲的 ROM（{ $file }）不是乾淨的傾印。Sango 仍會使用它，但可能與對手的副本不一致。
 empty-no-saves-title = 此遊戲沒有存檔檔案
 empty-no-saves-body = 將此遊戲的 .sav 檔案放入：
@@ -418,40 +418,40 @@ updater-update-now = 立即更新
 welcome-title = 歡迎使用 Sango！
 welcome-subtitle = 開始遊玩前，你只需完成幾個步驟。
 welcome-step-intro = 這個專案是什麼？
-welcome-intro-description = Sango 是 Mega Man Star Force / 流星洛克人系列遊戲的回滾網路程式碼方案與存檔編輯器。
+welcome-intro-description = Sango 是 流星洛克人系列遊戲的回滾網路程式碼方案與存檔編輯器。
 welcome-intro-display = Sango 的介面在 1920×1080 的螢幕、125% 的介面縮放下效果最佳。你可以在這裡或稍後在設定中變更介面縮放。
 welcome-next = 下一步
 welcome-back = 返回
 welcome-finish = 完成
 welcome-step-roms = 匯入你的 ROM
-welcome-step-roms-description = 將你的 Mega Man Star Force / 流星洛克人 .nds 檔案複製到：
+welcome-step-roms-description = 將你的 流星洛克人 .nds 檔案複製到：
 welcome-step-roms-clean-only = 只允許使用乾淨、未打補丁的 ROM，不得預先套用翻譯補丁等修改。
-welcome-rom-sf1 = Star Force 1 / Ryuusei no Rockman（任意版本）
-welcome-rom-sf2 = Star Force 2 / Ryuusei no Rockman 2（任意版本）
+welcome-rom-sf1 = 流星洛克人1（任意版本）
+welcome-rom-sf2 = 流星洛克人2（任意版本）
 welcome-rom-required-art = 部分圖像需要
-welcome-rom-sf3-us = Mega Man Star Force 3（美版）
-welcome-rom-sf3-jp = Ryuusei no Rockman 3（日版）
-welcome-rom-black-ace = Black Ace
-welcome-rom-red-joker = Red Joker
+welcome-rom-sf3-us = 流星洛克人3（美版）
+welcome-rom-sf3-jp = 流星洛克人3（日版）
+welcome-rom-black-ace = 黑色王牌
+welcome-rom-red-joker = 紅色鬼牌
 welcome-rom-clean = 已找到（必需）
 welcome-rom-found-optional = 已找到（選用）
 welcome-rom-missing-required = 缺少（必需）
 welcome-rom-missing-optional = 缺少（選用）
 welcome-rom-modified = 找到 { $count } 個修改過的副本（只能使用未修改的乾淨轉儲）
 welcome-rom-modified-ignored = 另外找到 { $count } 個修改過的副本（不使用）
-welcome-roms-pair-needed = 要繼續，必須加入同一地區的 Black Ace 和 Red Joker 兩個 ROM：Mega Man Star Force 3 Black Ace 和 Red Joker（美版），或 流星洛克人3 Black Ace 和 Red Joker（日版）（也可以美版和日版都加入）。
-welcome-roms-ready = 就緒：已找到乾淨的 Black Ace 和 Red Joker。你可以繼續。
+welcome-roms-pair-needed = 要繼續，必須加入同一地區的 黑色王牌 和 紅色鬼牌 兩個 ROM：流星洛克人3 黑色王牌 和 紅色鬼牌（美版），或 流星洛克人3 黑色王牌 和 紅色鬼牌（日版）（也可以美版和日版都加入）。
+welcome-roms-ready = 就緒：已找到乾淨的 黑色王牌 和 紅色鬼牌。你可以繼續。
 welcome-roms-art-missing = 缺少這些遊戲時，部分卡片圖片將無法顯示。你可以稍後再新增。
 welcome-step-saves = 新增存檔
-welcome-step-saves-description = 將你的 Mega Man Star Force 3 / 流星洛克人3 存檔檔案放入：
+welcome-step-saves-description = 將你的 流星洛克人3 存檔檔案放入：
 welcome-open-saves-folder = 開啟存檔資料夾
 welcome-saves-format = Sango 讀取 256 KB 的原始存檔傾印，例如 melonDS 的 .sav 檔案或燒錄卡的存檔。不支援 DeSmuME 的 .dsv 檔案。
-welcome-saves-found = 找到的存檔：Black Ace { $black_ace } 個，Red Joker { $red_joker } 個
+welcome-saves-found = 找到的存檔：黑色王牌 { $black_ace } 個，紅色鬼牌 { $red_joker } 個
 welcome-saves-none = 尚未找到存檔。如果你沒有存檔，可以用存檔編輯器新增；其他存檔隨時都可以稍後匯入。
 welcome-step-nickname = 設定你的暱稱和顏色
 welcome-step-nickname-description = 你可以隨時在設定中變更它們。
 welcome-open-folder = 開啟 ROM 資料夾
-welcome-sf3-retail-required = 請將同一地區的乾淨 Black Ace 和 Red Joker（Mega Man Star Force 3 或 Ryuusei no Rockman 3）放入 ROM 資料夾。
+welcome-sf3-retail-required = 請將同一地區的乾淨 黑色王牌 和 紅色鬼牌（美版或日版）放入 ROM 資料夾。
 
 # Common actions
 rescan = 重新掃描
@@ -875,7 +875,7 @@ debug-tab-glow-reset = 重設分頁光暈
 debug-tab-glow-tip = 分頁的光暈（頂部列、存檔編輯器、設定）。數值為所選分頁的；懸停時的光暈按比例變化。括號內為預設值。每次啟動恢復預設值。
 debug-save-editor = 存檔編輯器
 debug-ignore-editor-limits = 忽略編輯器限制
-debug-ignore-editor-limits-tip = 存檔在標籤有錯誤時仍可點選（錯誤仍會以紅色顯示），且能力清單停止強制執行連結力量、單一能力與 9 張複製限制。資料夾和兄弟資料夾編輯器在有空位時也接受任何卡（重複的卡、另一版本的 Giga、超出 Mega 和 Giga 上限），Noise Cards 也可在空位放入任何卡（第二張 Joker、相同花色和點數、同一張卡）。每次啟動時為關閉狀態。
+debug-ignore-editor-limits-tip = 存檔在標籤有錯誤時仍可點選（錯誤仍會以紅色顯示），且能力清單停止強制執行情誼之力、單一能力與 9 張複製限制。卡片夾和盟友卡片夾編輯器在有空位時也接受任何卡（重複的卡、另一版本的 Giga、超出 Mega 和 Giga 上限），Noise Cards 也可在空位放入任何卡（第二張 Joker、相同花色和點數、同一張卡）。每次啟動時為關閉狀態。
 debug-netplay = 連線對戰
 debug-hide-spectate-name = 隱藏觀戰分頁的名稱
 debug-hide-spectate-name-tip = 在頂端列中將觀戰分頁顯示為 ????????，並在畫面設定和畫面編輯器中將「即時觀戰」顯示為 ???? ??????????，以免預告片畫面提前透露這項功能。
@@ -959,11 +959,11 @@ mod-error-conflict-files = 兩者都新增或移除檔案
 mod-error-bps = 套件 { $package } 的 BPS 補丁失敗：{ $details }
 mod-error-bps-plain = { $package } 補丁整個 ROM。請將它放在 Patch 清單的最後，並取消選擇 Mod。
 patch-builtin-jp-sounds = 日語音效
-patch-builtin-jp-sounds-description = 在美版遊戲中播放日版的音樂、音效和語音。需要匯入日版 ROM（紅傑克或黑王牌）。
+patch-builtin-jp-sounds-description = 在美版遊戲中播放日版的音樂、音效和語音。需要匯入日版 ROM（紅色鬼牌或黑色王牌）。
 patch-builtin-us-sounds = 美版音效
-patch-builtin-us-sounds-description = 在日版（Rev 1）遊戲中播放美版的音樂、音效和語音。需要匯入美版 ROM（紅傑克或黑王牌）。
+patch-builtin-us-sounds-description = 在日版（Rev 1）遊戲中播放美版的音樂、音效和語音。需要匯入美版 ROM（紅色鬼牌或黑色王牌）。
 patch-builtin-unobtainable-cards = 無法取得的卡片
-patch-builtin-unobtainable-cards-description = 讓存檔編輯器可以把 PegasusMagic GX、LeoKingdom GX 和 DragonSky GX 放進資料夾。遊戲中有這些卡片，但從不發放。不改變遊戲本身。
+patch-builtin-unobtainable-cards-description = 讓存檔編輯器可以把 魔幻天馬GX、王國獅子GX 和 翔空天龍GX 放進卡片夾。遊戲中有這些卡片，但從不發放。不改變遊戲本身。
 make-patch-open = 打包 Mod 或補丁
 make-patch-heading = 打包 Mod 或補丁
 make-patch-back = 返回
@@ -986,7 +986,7 @@ make-patch-authors-placeholder = 用逗號分隔名字
 make-patch-netplay = 連線
 make-patch-netplay-hint = 隔離：雙方玩家都需要。原版：僅限不影響對戰的改動，例如聲音。
 make-patch-reveal-version = 顯示遊戲版本
-make-patch-reveal-version-hint = 在大廳中顯示每位玩家選擇的版本（Red Joker 或 Black Ace），而不只是遊戲。
+make-patch-reveal-version-hint = 在大廳中顯示每位玩家選擇的版本（紅色鬼牌 或 黑色王牌），而不只是遊戲。
 make-patch-save = 打包並加入我的 Mod
 make-patch-working = 正在比較 ROM 並製作包…
 make-patch-done = { $name } { $version } 已在你的 Mod 中。位元組修改：{ $edits } - 取代的檔案：{ $files } - 加入的檔案：{ $added }
@@ -1022,22 +1022,22 @@ make-patch-only-with-hint = 設定後，只能與這些包一起選擇。
 make-patch-names-placeholder = 包名，用逗號分隔
 make-patch-editor-rules = 編輯器與顯示規則
 make-patch-editor-rules-hint = 只改變存檔編輯器允許和顯示的內容，不改變遊戲。
-make-patch-any-version-cards = 任一版本的 Giga 卡可放入任何資料夾
-make-patch-unobtainable-cards = 無法取得的 GX 卡可放入資料夾
+make-patch-any-version-cards = 任一版本的 Giga 卡可放入任何卡片夾
+make-patch-unobtainable-cards = 無法取得的 GX 卡可放入卡片夾
 make-patch-card-types = 卡片類型
-make-patch-card-types-hint = 存檔編輯器依卡片資料中的一個位元組區分的卡片類型，各有自己的顏色、卡組上限以及 DEF/REG 和 TAG 規則。
+make-patch-card-types-hint = 存檔編輯器依卡片資料中的一個位元組區分的卡片類型，各有自己的顏色、卡片夾上限以及 DEF/REG 和 TAG 規則。
 make-patch-card-type-n = 卡片類型 { $n }
 make-patch-card-type-name = 名稱
 make-patch-card-type-color = 顏色
 make-patch-card-type-color-placeholder = #rrggbb
-make-patch-card-type-strip = 卡組列顯示色條
-make-patch-card-type-limit = 卡組上限
+make-patch-card-type-strip = 卡片夾列顯示色條
+make-patch-card-type-limit = 卡片夾上限
 make-patch-card-type-limit-placeholder = 無上限
 make-patch-card-type-copies = 同一張卡可放多張
 make-patch-card-type-def-reg = 可作為 DEF/REG
 make-patch-card-type-tag = 可作為 TAG
 make-patch-card-type-color-order = 依顏色排序時的位置
-make-patch-card-type-color-order-hint = 資料夾編輯器依顏色排序時，這些卡片所在的位置。
+make-patch-card-type-color-order-hint = 卡片夾編輯器依顏色排序時，這些卡片所在的位置。
 make-patch-color-order-default = 緊接在自身顏色之後
 make-patch-color-order-before-white = 白色之前
 make-patch-color-order-after-white = 白色之後
@@ -1064,7 +1064,7 @@ make-patch-card-type-copy-limit = 單張卡的數量
 make-patch-card-type-ids = 卡片十六進位ID
 make-patch-card-type-ids-hint = 除了依數值比對的卡，再依十六進位值指定這些卡。帶0x的十六進位或十進位，以逗號分隔。
 make-patch-card-type-ids-placeholder = 例如 0x1A2, 0x1A3
-make-patch-brother-roulette = 會出現在兄弟輪盤中
+make-patch-brother-roulette = 會出現在盟友輪盤中
 make-patch-standard-letters = 將全形字元顯示為半形
 make-patch-standard-letters-hint = 用於日文翻譯：編輯器中 Ａｂ１ 按 Ab1 顯示和搜尋。
 make-patch-reload-editor = 選擇時重新載入編輯器
@@ -1104,7 +1104,7 @@ about-sango-credits =
     { "## 翻譯" }
 
     { "- 日文：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
-    { "- 簡體中文：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 中文：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai), [Hikari Calyx](https://github.com/HikariCalyx)" }
     { "- 西班牙語（拉丁美洲）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
     { "- 葡萄牙語（巴西）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
     { "- 法語（法國）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
@@ -1125,7 +1125,7 @@ about-sango-credits =
     { "- The [SSR3 Netplay](https://discord.gg/tW7dxYbgEP) Discord 伺服器" }
     { "- 日本社群" }
     { "- 這個專案的基礎：[Tango](https://github.com/tangobattle)" }
-    { "- [CAPCOM](https://www.capcom.com)為《Mega Man Star Force》所創作。" }
+    { "- [CAPCOM](https://www.capcom.com)為《流星洛克人》所創作。" }
 
     { "感謝大家多年來維持這個系列的活躍，並讓這個專案成為可能。" }
 

@@ -1,13 +1,13 @@
 play-play = 開始
 save-tab-cover = 封面
 save-review = 檢視
-save-tab-folder = 卡組
+save-tab-folder = 卡片夾
 save-copy = 複製
 copied = 已複製！
 save-edit = 編輯
 save-edit-save = 儲存
 save-edit-cancel = 取消
-folder-edit-folder = 卡組
+folder-edit-folder = 卡片夾
 folder-edit-count = { $count } / { $limit }
 folder-edit-mega = MEGA { $used } / { $limit }
 folder-edit-giga = GIGA { $used } / { $limit }
@@ -15,7 +15,7 @@ folder-edit-custom = { $name } { $used } / { $limit }
 build-violation = { $subject }：{ $reason }
 build-violation-chip-illegal-for-game = 在此遊戲或版本中不可用。
 build-violation-too-many-copies-of-chip = 已安裝 { $used } 張；上限為 { $limit } 張。
-folder-cannot-add-full = 無法新增：卡組已滿。
+folder-cannot-add-full = 無法新增：卡片夾已滿。
 save-edit-sort = 排序
 save-edit-clear = 全部清除
 folder-sort-id = ID
@@ -25,51 +25,51 @@ folder-sort-element = 屬性
 save-empty = 此存檔沒有此檢視的資料。
 
 # Sango localization
-folder-group-cards = 按卡組分類
-sf3-folder-show-white-cards = 顯示白卡
-sf3-folder-show-brother-cards = 顯示兄弟欄位卡
+folder-group-cards = 按卡片分類
+sf3-folder-show-white-cards = 顯示白色卡
+sf3-folder-show-brother-cards = 顯示盟友欄位卡
 save-view-widen = 擴充套件建造檢視
 save-view-narrow = 縮小建造檢視
 folder-edit-search-cards = 搜尋卡片…
 folder-edit-limits-or = 或
-folder-edit-lone-tag = 只有一張 TAG 卡：請再選一張或取消 TAG。遊戲只在沒有 TAG 卡或有兩張時才能離開資料夾編輯。
-folder-edit-copies-tip = 提示：在標準卡上按滑鼠右鍵，可依卡組空位將同一張卡補至五張。
+folder-edit-lone-tag = 只有一張 TAG 卡：請再選一張或取消 TAG。遊戲只在沒有 TAG 卡或有兩張時才能離開卡片夾編輯。
+folder-edit-copies-tip = 提示：在標準卡上按滑鼠右鍵，可依卡片夾空位將同一張卡補至五張。
 build-card-unknown = 卡 #{ $id }
 build-violation-folder-not-full-cards =
     { $required ->
-        [1] 卡組包含 { $used } 種所需的 1 種卡。
-       *[other] 卡組包含 { $used } 種所需的 { $required } 種卡。
+        [1] 卡片夾包含 { $used } 種所需的 1 種卡。
+       *[other] 卡片夾包含 { $used } 種所需的 { $required } 種卡。
     }
 build-violation-too-many-mega-cards =
     { $used ->
-        [1] 卡組包含 1 張 MEGA 卡；上限為 { $limit }。
-       *[other] 卡組包含 { $used } 張 MEGA 卡；上限為 { $limit }。
+        [1] 卡片夾包含 1 張 MEGA 卡；上限為 { $limit }。
+       *[other] 卡片夾包含 { $used } 張 MEGA 卡；上限為 { $limit }。
     }
 build-violation-too-many-giga-cards =
     { $used ->
-        [1] 卡組包含 1 張 GIGA 卡；上限為 { $limit }。
-       *[other] 卡組包含 { $used } 張 GIGA 卡；上限為 { $limit }。
+        [1] 卡片夾包含 1 張 GIGA 卡；上限為 { $limit }。
+       *[other] 卡片夾包含 { $used } 張 GIGA 卡；上限為 { $limit }。
     }
 build-violation-too-many-custom-cards =
     { $used ->
-        [1] 卡組包含 1 張 { $name } 卡；上限為 { $limit }。
-       *[other] 卡組包含 { $used } 張 { $name } 卡；上限為 { $limit }。
+        [1] 卡片夾包含 1 張 { $name } 卡；上限為 { $limit }。
+       *[other] 卡片夾包含 { $used } 張 { $name } 卡；上限為 { $limit }。
     }
-folder-cannot-add-card-limit = 無法新增：卡組已包含 { $current }；上限為 { $limit }。
+folder-cannot-add-card-limit = 無法新增：卡片夾已包含 { $current }；上限為 { $limit }。
 folder-cannot-add-mega-card-limit =
     { $current ->
-        [1] 無法新增：卡組已包含 1 張 MEGA 卡；上限為 { $limit }。
-       *[other] 無法新增：卡組已包含 { $current } 張 MEGA 卡；上限為 { $limit }。
+        [1] 無法新增：卡片夾已包含 1 張 MEGA 卡；上限為 { $limit }。
+       *[other] 無法新增：卡片夾已包含 { $current } 張 MEGA 卡；上限為 { $limit }。
     }
 folder-cannot-add-giga-card-limit =
     { $current ->
-        [1] 無法新增：卡組已包含 1 張 GIGA 卡；上限為 { $limit }。
-       *[other] 無法新增：卡組已包含 { $current } 張 GIGA 卡；上限為 { $limit }。
+        [1] 無法新增：卡片夾已包含 1 張 GIGA 卡；上限為 { $limit }。
+       *[other] 無法新增：卡片夾已包含 { $current } 張 GIGA 卡；上限為 { $limit }。
     }
 folder-cannot-add-custom-card-limit =
     { $current ->
-        [1] 無法新增：卡組已包含 1 張 { $name } 卡；上限為 { $limit }。
-       *[other] 無法新增：卡組已包含 { $current } 張 { $name } 卡；上限為 { $limit }。
+        [1] 無法新增：卡片夾已包含 1 張 { $name } 卡；上限為 { $limit }。
+       *[other] 無法新增：卡片夾已包含 { $current } 張 { $name } 卡；上限為 { $limit }。
     }
 save-edit-sort-ascending = 升序
 save-edit-sort-descending = 降序
@@ -82,7 +82,7 @@ save-tab-abilities = 能力
 # the wave's capacity, Mega Man's Link Power.
 ability-edit-abilities = 能力
 ability-edit-count = { $count } / { $limit }
-ability-link-power = 連結力
+ability-link-power = 情誼之力
 ability-wave = { $used }p / { $capacity }p
 ability-remaining = 剩餘
 ability-remaining-value = { $remaining }p
@@ -99,7 +99,7 @@ ability-unique-equipped = 已裝備；遊戲僅允許裝備一種。
 ability-max-copies = 無法新增：遊戲最多僅允許裝備 { $max } 種能力。
 ability-cheapest-only = 僅顯示最便宜的 P 成本
 ability-owned-only = 僅顯示存檔中具備的能力
-ability-over-capacity = 裝備的能力消耗 { $used }p；連結力量為 { $capacity }p。
+ability-over-capacity = 裝備的能力消耗 { $used }p；情誼之力為 { $capacity }p。
 ability-error-unique = { $ability } 裝備了 { $count } 次；遊戲僅允許裝備一種。
 ability-error-copies = { $ability } 裝備了 { $count } 次；遊戲最多僅允許裝備 { $max }。
 save-tab-noise-cards = 噪音卡
@@ -137,7 +137,7 @@ noise-card-hand-nothing = 手牌無卡
 save-tab-overview = 總覽
 sf3-overview-max-hp = 最大HP
 sf3-overview-param = 引數
-sf3-overview-folders = 卡組
+sf3-overview-folders = 卡片夾
 sf3-ability-program-note = { $program } 是 Noise 形態與 Noise 指標的必要條件。
 sf3-play-time = 遊玩時間
 sf3-zenny = Zenny
@@ -148,19 +148,19 @@ sf3-star-emblem-rj = 紅J星：擊敗故事最終BOSS。若全取頂行星，最
 sf3-star-s-comp = S COMP 星：完成圖書館的標準卡（旗標 { $flags }）
 sf3-star-m-comp = M COMP 星：完成圖書館的MEGA卡（旗標 { $flags }）
 sf3-star-g-comp = G COMP 星：完成圖書館的GIGA卡（旗標 { $flags }）
-sf3-star-ss = SS 星：擊敗黑洞伺服器的Sirius（旗標 { $flags }）
-sf3-star-aj = AJ 星標：擊敗 AcidAceBB 或 DreadJokerRR。底部一排的三顆星標會解鎖 Outer Astro Waves 中的 CrimsonDragonΣ（此版本的旗標：{ $flags }）。
-sf3-star-sigma = Σ 星標：擊敗 MoonDestroyerΣ、ApolloFlameΣ 和 SiriusΣ。底部一排的三顆星標會解鎖 Outer Astro Waves 中的 CrimsonDragonΣ（旗標：{ $flags }）。
-sf3-star-rogue = Rogue 星標：擊敗 RogueZZ。底部一排的三顆星標會解鎖 Outer Astro Waves 中的 CrimsonDragonΣ（旗標：{ $flags }）。
+sf3-star-ss = SS 星：擊敗黑洞伺服器的天狼光束（旗標 { $flags }）
+sf3-star-aj = AJ 星標：擊敗 精準王牌BB 或 終焉小丑RR。底部一排的三顆星標會解鎖 Outer Astro Waves 中的 深紅結晶龍Σ（此版本的旗標：{ $flags }）。
+sf3-star-sigma = Σ 星標：擊敗 月光災禍Σ、灼焰阿波羅Σ 和 天狼光束Σ。底部一排的三顆星標會解鎖 Outer Astro Waves 中的 深紅結晶龍Σ（旗標：{ $flags }）。
+sf3-star-rogue = 無賴星標：擊敗 無賴ZZ。底部一排的三顆星標會解鎖 Outer Astro Waves 中的 深紅結晶龍Σ（旗標：{ $flags }）。
 sf3-overview-support-default = 預設
 sf3-overview-mega = MEGA
 sf3-overview-giga = GIGA
 sf3-overview-support = 輔助
 sf3-overview-none = 無
 sf3-overview-off = 已關閉
-sf3-overview-off-in-folder = 資料夾內已關閉
-sf3-overview-from-noise-cards = 來自 Noise 卡
-sf3-overview-from-noise-cards-off = 來自 Noise 卡，已關閉：不會用於戰鬥
+sf3-overview-off-in-folder = 卡片夾內已關閉
+sf3-overview-from-noise-cards = 來自雜訊卡
+sf3-overview-from-noise-cards-off = 來自雜訊卡，已關閉：不會用於戰鬥
 sf3-overview-mega-weapon = 武器
 sf3-overview-weapon-attack = 攻擊力
 sf3-overview-weapon-rapid = 快速
@@ -177,25 +177,25 @@ sf3-overview-hp-memory-back = 返回總覽
 sf3-overview-hp-memory-hint = +{ $hp } 最大HP 每個，最多 { $max }
 sf3-overview-hp-memory-base = 基礎最大HP
 sf3-overview-hp-memory-base-hint = 100 + HP記憶，最多 1000
-sf3-link-power-edit = 編輯NPC兄弟與兄弟戰鬥
-sf3-link-power-title = 連結力量
+sf3-link-power-edit = 編輯NPC盟友與盟友戰鬥
+sf3-link-power-title = 情誼之力
 sf3-link-power-back = 返回
-sf3-link-power-brothers = 兄弟
-sf3-link-power-brothers-hint = 每個真實兄弟的給予連結力量，最多 130
+sf3-link-power-brothers = 盟友
+sf3-link-power-brothers-hint = 每個真實盟友的給予情誼之力，最多 130
 sf3-link-power-team = 隊伍加成
-sf3-link-power-team-hint = 每有1個真實兄弟在隊伍中 +50，最多 +100
-sf3-link-power-npcs = NPC兄弟
-sf3-link-power-npcs-hint = 故事中讓你獲得的兄弟角色
-sf3-link-power-battles = 兄弟戰鬥
-sf3-link-power-battles-hint = 來自對你兄弟的戰鬥，最多 120
-sf3-link-power-total = 連結力量
+sf3-link-power-team-hint = 每有1個真實盟友在隊伍中 +50，最多 +100
+sf3-link-power-npcs = NPC盟友
+sf3-link-power-npcs-hint = 故事中讓你獲得的盟友角色
+sf3-link-power-battles = 盟友戰鬥
+sf3-link-power-battles-hint = 來自對你盟友的戰鬥，最多 120
+sf3-link-power-total = 情誼之力
 sf3-link-power-total-hint = 最多 1900；這裡的任何變更也會儲存它（目前 { $stored }）
-sf3-link-power-npc-list-hint = 故事的NPC兄弟清單（+0x3AB4）有 15 個位置，{ $used } 個正在使用中
+sf3-link-power-npc-list-hint = 故事的NPC盟友清單（+0x3AB4）有 15 個位置，{ $used } 個正在使用中
 sf3-link-power-character = 角色 { $id }
 sf3-link-power-help-quest = 協助任務完成（+{ $with }）
 sf3-link-power-help-quest-tip = 當協助任務完成時，遊戲會設定這個故事旗標（{ $flag }）
-sf3-link-power-other-character = 清單中，不會給予連結力量
-sf3-link-power-battles-field-hint = +0x3D19：每對一個兄弟進行無線或線上戰鬥 +1，最多 { $max }
+sf3-link-power-other-character = 清單中，不會給予情誼之力
+sf3-link-power-battles-field-hint = +0x3D19：每對一個盟友進行無線或線上戰鬥 +1，最多 { $max }
 # Star Force 3: the Miscellaneous tab.
 save-tab-miscellaneous = 其他
 sf3-check-clean = 正常
@@ -211,46 +211,46 @@ sf3-misc-items = 道具
 sf3-misc-cheat-flags = 作弊旗標
 sf3-misc-transformation-archive = 變身檔案
 sf3-archive-title = 變身檔案
-sf3-archive-hint = 每個卡組可存放一個檔案（卡組項目 +2）。遊戲本身只會放入卡組 1 至 3，但卡組 4 也能載入檔案。戰鬥中會使用檔案預設的卡組，洛克人以檔案對應的噪音型態戰鬥。原卡組的卡片仍保存在存檔中。只有日版卡匣能在遊戲內裝上或卸下檔案。
+sf3-archive-hint = 每個卡片夾可存放一個檔案（卡片夾項目 +2）。遊戲本身只會放入卡片夾 1 至 3，但卡片夾 4 也能載入檔案。戰鬥中會使用檔案預設的卡片夾，洛克人以檔案對應的雜訊形態戰鬥。原卡片夾的卡片仍保存在存檔中。只有日版卡匣能在遊戲內裝上或卸下檔案。
 sf3-archive-none = 無
 sf3-archive-locked = 已鎖定，無檔案（{ $value }）
-sf3-archive-locked-note = 不是存檔：資料夾僅為鎖定狀態，並跳過資料夾規則
+sf3-archive-locked-note = 不是存檔：卡片夾僅為鎖定狀態，並跳過卡片夾規則
 sf3-archive-noise = { $noise } 在戰鬥中
 sf3-archive-hp = 遊戲希望 { $needed } 基礎 HP 才能放置此存檔 (目前 { $hp })
 sf3-misc-records = 紀錄
 sf3-misc-camera = 鏡頭
 sf3-camera-title = 戰鬥鏡頭
-sf3-camera-hint = 在戰鬥暫停畫面選擇的相機模式 (+0x7118)。它只會在 Mega Man 前進使用卡時改變近景；關閉時相機保持靜止。連結戰鬥時暫停畫面為關閉狀態，因此會使用存檔的模式
+sf3-camera-hint = 在戰鬥暫停畫面選擇的相機模式 (+0x7118)。它只會在 洛克人 前進使用卡時改變近景；關閉時相機保持靜止。連結戰鬥時暫停畫面為關閉狀態，因此會使用存檔的模式
 sf3-camera-mode = 鏡頭模式
 sf3-camera-normal = 一般
 sf3-camera-side = 側面
 sf3-camera-off = 關閉
 sf3-camera-unknown = 未知（{ $value }）
 sf3-records-title = 頭目紀錄
-sf3-records-hint = 每個頭目的最佳用時決定其銀河進階的傷害。12.00 秒以內為最高值，之後每多用 2 秒降低一級，直到 32.00 秒。超過 32.00 秒或未有紀錄時為最低值。系統會取你和實際兄弟中最快的用時。
+sf3-records-hint = 每個頭目的最佳用時決定其銀河進階的傷害。12.00 秒以內為最高值，之後每多用 2 秒降低一級，直到 32.00 秒。超過 32.00 秒或未有紀錄時為最低值。系統會取你和實際盟友中最快的用時。
 sf3-records-damage = GA
-sf3-records-damage-tip = { $card } 的傷害，如紀錄畫面所示：最佳時間所給予的值（具有此屬性 GA+ 能力的最高值），加上資料夾的屬性、劍與破壞加成
+sf3-records-damage-tip = { $card } 的傷害，如紀錄畫面所示：最佳時間所給予的值（具有此屬性 GA+ 能力的最高值），加上卡片夾的屬性、劍與破壞加成
 sf3-records-own-tip = 你的時間
-sf3-records-best-tip = 你與你真實兄弟們的最佳時間
+sf3-records-best-tip = 你與你真實盟友們的最佳時間
 sf3-records-listed = 遊戲中列出
 sf3-records-not-listed = 尚未遊戲中列出（旗標為關閉）；其時間仍計入
-sf3-records-rankings = 兄弟排名
+sf3-records-rankings = 盟友排名
 sf3-records-times = 用時
 sf3-records-set-all-zero = 將所有時間設為 0:00.00
 sf3-records-times-cap = 遊戲僅顯示至 9:59.99，但存檔可儲存至 59:59.99
 sf3-records-has-time-tip = 有時間（未勾選：無時間，如 Boss 未被擊敗前）
 sf3-records-no-time = 無時間
-sf3-records-not-counted = 不是真正的兄弟，因此時間 ({ $time }) 不計入
+sf3-records-not-counted = 不是真正的盟友，因此時間 ({ $time }) 不計入
 sf3-records-no-cart = 需要遊戲的 ROM 才能對抗頭目及其銀河進化
 sf3-items-sub-cards = 副卡
 sf3-items-key-items = 關鍵物品
 sf3-items-key-items-hint = 0 到 { $max }：Mr. Hertz 計算為他方塊所儲存的 Mr. Hertzes，Noise Frags 是 Noise Frags 商人的貨幣
 sf3-items-sub-cards-hint = 0 到 { $max }；遊戲的計數總和 (+0x760) 會隨後更新，因此副卡清單的作弊旗標會維持原狀
-sf3-items-opponent-noise = 對手 Noise
-sf3-items-opponent-noise-hint = 你擊敗的 Wi-Fi 對手，會儲存於對手 Noise 兄弟插槽中；一個插槽會保留它所取得的複製
+sf3-items-opponent-noise = 對手雜訊
+sf3-items-opponent-noise-hint = 你擊敗的 Wi-Fi 對手，會儲存於對手雜訊盟友插槽中；一個插槽會保留它所取得的複製
 sf3-items-owned = 已儲存
 sf3-items-empty = (未儲存)
-sf3-items-white-card = 白卡
+sf3-items-white-card = 白色卡
 sf3-check-sub-card-list = 副卡清單狀態
 sf3-check-sub-card-list-description = 將反作弊旗標設定在 +0x75F 為「清潔」(0xAC，同時也會將副卡計數總和 (+0x760) 提升至計數總和，若低於此總和) 或「作弊」(0)。遊戲會在計數總和超過此總和時自動將其設為 0
 sf3-check-mystery-data = 神秘資料檢查
@@ -262,13 +262,13 @@ sf3-check-online-poweroff-clean = 清潔
 sf3-check-online-poweroff-set = 關機
 sf3-check-online-poweroff-description = 將小存檔區塊 +0x41 的位元組設定為「清潔」(0) 或「關機」(1)。線上 Wi-Fi 對戰開始時遊戲會將其設為 1 並存檔，對戰結束後清除並再次存檔。若在對戰中關機，它會維持為 1，下次開機時標題畫面會改為顯示斷線警告，警告會清除它並讓洛克人的線上無效對戰加 1（最多 99）
 sf3-owner-key = 紅色流星/酸性逮捕擁有者鑰匙
-sf3-owner-key-description = 將擁有者鑰匙設定在 +0x3D1C 和 +0x3D20 為「匹配」(由玩家 ID 計算) 或「不匹配」(任何其他值)。若沒有匹配的鑰匙，這兩張卡在選單中會顯示為「???」且沒有卡圖，在戰鬥中選擇時會被替換為空白卡「None」：不會顯示傷害，且不會有任何效果。遊戲也會在需要卡圖時將 +0x92 的旗標設為 0
+sf3-owner-key-description = 將擁有者鑰匙設定在 +0x3D1C 和 +0x3D20 為「匹配」(由玩家 ID 計算) 或「不匹配」(任何其他值)。若沒有匹配的鑰匙，這兩張卡在選單中會顯示為「???」且沒有卡圖，在戰鬥中選擇時會被替換為空白色卡「None」：不會顯示傷害，且不會有任何效果。遊戲也會在需要卡圖時將 +0x92 的旗標設為 0
 sf3-owner-key-matching = 匹配
 sf3-owner-key-mismatching = 不匹配
 # Star Force 3: the Folder tab's controls in the bar above the tabs.
-sf3-folder-n = 卡組 { $folder }
+sf3-folder-n = 卡片夾 { $folder }
 sf3-folder-equipped = 已裝備
-sf3-folder-brother-n = 兄弟 { $brother }
+sf3-folder-brother-n = 盟友 { $brother }
 sf3-brother-folders-mega = Mega
 sf3-brother-folders-giga = Giga
 sf3-brother-folders-add-mega = 新增 Mega
@@ -279,32 +279,32 @@ sf3-brother-folders-extra-copies = 同一張 Mega 或 Giga 卡超過一張
 sf3-brother-folders-too-many-megas = Mega 卡過多
 sf3-brother-folders-too-many-gigas = Giga 卡過多
 sf3-brother-folders-fill-tip = 小技巧：點兩下卡片，這裡或在清單中，會將所有空位填滿該卡片
-sf3-brother-folders-cannot-add-full = 無法新增：沒有兄弟有空插槽
-sf3-brother-folders-cannot-add-every-brother-has-it = 無法新增：每位兄弟的卡組中都已有這張卡
-sf3-brother-folders-cannot-add-version = 無法新增：沒有 { $version } 兄弟有空插槽
-sf3-brother-folders-version-required = 無法新增：需要一個 { $version } 兄弟
+sf3-brother-folders-cannot-add-full = 無法新增：沒有盟友有空插槽
+sf3-brother-folders-cannot-add-every-brother-has-it = 無法新增：每位盟友的卡片夾中都已有這張卡
+sf3-brother-folders-cannot-add-version = 無法新增：沒有 { $version } 盟友有空插槽
+sf3-brother-folders-version-required = 無法新增：需要一個 { $version } 盟友
 sf3-card-never-obtainable = 無法新增：這張卡在遊戲中通常無法取得
-sf3-card-no-brother-roulette = 無法新增：這張卡不會出現在兄弟輪盤中。
+sf3-card-no-brother-roulette = 無法新增：這張卡不會出現在盟友輪盤中。
 sf3-card-version-only = 無法新增：這張卡只能在 { $version } 中取得
 sf3-folder-equip = 裝備
-sf3-folder-name = 卡組名稱
-sf3-folder-transformation-archive = 標記為變身檔案卡組
-sf3-folder-transformation-archive-tip = 遊戲內無法編輯，且不受卡組規則限制。
+sf3-folder-name = 卡片夾名稱
+sf3-folder-transformation-archive = 標記為變身檔案卡片夾
+sf3-folder-transformation-archive-tip = 遊戲內無法編輯，且不受卡片夾規則限制。
 sf3-folder-show-original = 顯示原始卡片
 sf3-folder-no-archive = 無檔案
 sf3-noise-overridden-by = 被覆蓋於
-sf3-folder-never-editable = 卡組 4 一律無法在遊戲內編輯。
-save-tab-brothers = 兄弟
+sf3-folder-never-editable = 卡片夾 4 一律無法在遊戲內編輯。
+save-tab-brothers = 盟友
 # Star Force 3: Mega Man's profile and the six Brother slots.
-brother-link-power = 連結力 { $power }
-brother-link-power-given = +{ $power } 連結力
-brother-slot = 兄弟 { $slot }
+brother-link-power = 情誼之力 { $power }
+brother-link-power-given = +{ $power } 情誼之力
+brother-slot = 盟友 { $slot }
 brother-player = 玩家
 brother-no-name = (無名)
 brother-slot-empty = 空位
 brother-no-access = 無許可權
 brother-slot-pending = 待處理
-brother-slot-brother = 兄弟
+brother-slot-brother = 盟友
 brother-slot-server = BCD 接入埠
 brother-slot-opponent-noise = 對手噪音
 brother-slot-other = 未知 ({ $kind })
@@ -315,17 +315,17 @@ brother-server-satellite-kind = 衛星伺服器
 brother-server-meteor-kind = 流星伺服器
 brother-server-level = LV{ $level }
 brother-field-slot = 槽位型別
-brother-hint-slot = 兄弟槽位型別
+brother-hint-slot = 盟友槽位型別
 brother-field-server = 伺服器
 brother-server-zoom = 放大檢視
-brother-server-back = 回到兄弟編輯器
-brother-hint-server = 其兄弟卡提供來自這35張卡
+brother-server-back = 回到盟友編輯器
+brother-hint-server = 其盟友卡提供來自這35張卡
 brother-field-opponent-noise = 對手噪音
-brother-hint-opponent-noise = 一個透過Wi-Fi擊敗的對手；選擇一個會複製其名稱、噪音與白卡
+brother-hint-opponent-noise = 一個透過Wi-Fi擊敗的對手；選擇一個會複製其名稱、噪音與白色卡
 brother-opponent-noise-pick = 對手噪音物品
 brother-opponent-noise-none = 沒有對手噪音了（未保留或全部在插槽中）
-brother-mega-man = 機械戰士
-brother-back = 回到兄弟
+brother-mega-man = 洛克人
+brother-back = 回到盟友
 brother-field-name = 名字
 brother-field-message = 訊息
 brother-field-team = 隊伍
@@ -342,16 +342,16 @@ brother-logo-own = 自己的圖片
 brother-logo-team = 隊伍標誌 { $number }
 brother-logo-unknown = 未知的（{ $number }）
 brother-team-bonus = 在隊伍中
-sf3-brothers-paste-all = 貼上這裡以複製到所有兄弟插槽
+sf3-brothers-paste-all = 貼上這裡以複製到所有盟友插槽
 brother-copy = 複製此資料
 brother-paste = 貼上複製的資料至此
 brother-edit = 編輯此資料
-sf3-brothers-to-team = 將所有兄弟放入你的隊伍
-sf3-brothers-to-team-tip = 將每個兄弟加入你的隊伍，並設定隊伍名稱與勾選「在隊伍中」。BCD存取埠與對手噪音則不會被包含在隊伍中
-sf3-brothers-to-team-done = 每個兄弟已經在你的隊伍中
+sf3-brothers-to-team = 將所有盟友放入你的隊伍
+sf3-brothers-to-team-tip = 將每個盟友加入你的隊伍，並設定隊伍名稱與勾選「在隊伍中」。BCD存取埠與對手噪音則不會被包含在隊伍中
+sf3-brothers-to-team-done = 每個盟友已經在你的隊伍中
 sf3-brothers-to-team-no-name = 您的個人資料沒有隊名可以贈送
-brother-team-bonus-tip = 當隊名相符且此選項為啟用狀態時，Brother會被視為您隊伍的一員
-brother-enabled-in-folder = 此資料夾已啟用
+brother-team-bonus-tip = 當隊名相符且此選項為啟用狀態時，盟友會被視為您隊伍的一員
+brother-enabled-in-folder = 此卡片夾已啟用
 brother-on-players-team = 在玩家的隊伍中
 sf3-turned-on = 已啟用
 sf3-purposes-turned-on-tip = 遊戲的Purpose Card切換：關閉，不適用任何Purpose
@@ -371,29 +371,29 @@ brother-hint-max = 0 到 { $max }
 brother-hint-link-power-shown = 範圍為 0 至 { $max }。超過 1900 時，遊戲會設為 1900。
 brother-hint-link-power-stored = 0 到 { $max }，不會在遊戲中顯示，遊戲會自動重新計算
 brother-field-link-power-calculated = 計算的連線力
-brother-hint-link-power-calculated = 遊戲計算的內容：Brothers、隊伍加成、NPC Brothers與Brother對戰
-brother-hint-link-power-given = 0 到 { $max }；合法的Brothers會給予 10 到 130
-brother-field-noise = 噪音型態
-brother-hint-noise-rogue = Rogue Noise通常無法成為Brother
+brother-hint-link-power-calculated = 遊戲計算的內容：盟友、隊伍加成、NPC 盟友與盟友對戰
+brother-hint-link-power-given = 0 到 { $max }；合法的盟友會給予 10 到 130
+brother-field-noise = 雜訊形態
+brother-hint-noise-rogue = 無賴雜訊通常無法成為盟友
 brother-hint-too-many-servers = 遊戲最多允許 { $max } 個BCD存取埠插槽；此存檔超過此數量
-brother-hint-rogue-player = 使用Rogue Noise時，Mega Man無法擁有Brothers或對手Noise。在遊戲中，真正的Brother會讓他恢復為先前的形態
-brother-hint-noise-none = Mega Man在獲得Noise Change（第4章）後，總是會有Noise形式
+brother-hint-rogue-player = 使用無賴雜訊時，洛克人無法擁有盟友或對手雜訊。在遊戲中，真正的盟友會讓他恢復為先前的形態
+brother-hint-noise-none = 洛克人在獲得Noise Change（第4章）後，總是會有雜訊形式
 brother-field-version = 遊戲版本
-brother-hint-version = 此Brother所使用的遊戲版本
-brother-version-black-ace = Black Ace
-brother-version-red-joker = Red Joker
-noise-form-none = 無Noise
-noise-form-libra = Libra Noise
-noise-form-corvus = Corvus Noise
-noise-form-cancer = Cancer Noise
-noise-form-gemini = Gemini Noise
-noise-form-ophiuca = Ophiuca Noise
-noise-form-cygnus = Cygnus Noise
-noise-form-taurus = Taurus Noise
-noise-form-virgo = Virgo Noise
-noise-form-crown = Crown Noise
-noise-form-wolf = Wolf Noise
-noise-form-rogue = Rogue Noise
+brother-hint-version = 此盟友所使用的遊戲版本
+brother-version-black-ace = 黑色王牌
+brother-version-red-joker = 紅色鬼牌
+noise-form-none = 無雜訊
+noise-form-libra = 利卜拉雜訊
+noise-form-corvus = 柯爾瓦斯雜訊
+noise-form-cancer = 坎薩雜訊
+noise-form-gemini = 傑米尼雜訊
+noise-form-ophiuca = 奧修卡斯雜訊
+noise-form-cygnus = 席格納斯雜訊
+noise-form-taurus = 奧克斯雜訊
+noise-form-virgo = 瓦露歌雜訊
+noise-form-crown = 克朗雜訊
+noise-form-wolf = 沃爾伏雜訊
+noise-form-rogue = 無賴雜訊
 brother-flavor = 個人資料
 brother-field-fav-card = 最喜歡的戰鬥卡
 brother-field-fav-boss = 最喜歡的頭目
@@ -406,19 +406,19 @@ brother-field-fav-game = 最喜歡的遊戲
 brother-hint-weakness = 弱點顯示說明：空白顯示 Noise 的預設值
 brother-hint-not-shown = 遊戲中不會顯示
 # Star Force 3: the Purpose Card, the profiles' Purposes in their order.
-save-tab-purpose = 用途卡
+save-tab-purpose = 目標卡
 purpose-compact-images = 縮圖
-purpose-edit-purposes = 用途
+purpose-edit-purposes = 目標
 purpose-edit-count = 已設定 { $count } / { $limit }
-purpose-edit-fill-tip = 小技巧：右鍵點選用途會將所有空白欄位填滿為此用途
-purpose-order-tip = 用途會由上至下應用，非疊加效果會被下方的用途覆蓋
-purpose-none = 無用途
-purpose-off-team = 不在你的隊伍上：此用途不適用
+purpose-edit-fill-tip = 小技巧：右鍵點選目標會將所有空白欄位填滿為此目標
+purpose-order-tip = 目標會由上至下應用，非疊加效果會被下方的目標覆蓋
+purpose-none = 無目標
+purpose-off-team = 不在你的隊伍上：此目標不適用
 purpose-off-team-short = 不在你的隊伍上
-purpose-cannot-add-full = 無法新增：卡上的每個角色都有用途
-purpose-not-on-card = 不在用途卡上：遊戲不會顯示，且其用途不計入
+purpose-cannot-add-full = 無法新增：卡上的每個角色都有目標
+purpose-not-on-card = 不在目標卡上：遊戲不會顯示，且其目標不計入
 purpose-not-on-card-short = 不在卡上
-purpose-put-back = 放回用途卡（最後一格）
+purpose-put-back = 放回目標卡（最後一格）
 purpose-0 = 終極戰鬥大師
 purpose-1 = 終極火焰大師
 purpose-2 = 終極水系大師
@@ -429,27 +429,27 @@ purpose-6 = 終極破壞大師
 purpose-7 = 終極防禦大師
 purpose-8 = 終極麻痺大師
 purpose-9 = 終極最終技
-purpose-effect-0 = 普通卡 3+ 攻擊星，瘋狂 Vulcan CS
-purpose-effect-1 = 火焰卡 3+ 攻擊星，機械火焰 CS
+purpose-effect-0 = 普通卡 3+ 攻擊星，狂烈火神砲 CS
+purpose-effect-1 = 火焰卡 3+ 攻擊星，火焰砲台 CS
 purpose-effect-2 = 水系卡 3+ 攻擊星，冰封面板（對手所有面板）
 purpose-effect-3 = 電系卡 3+ 攻擊星，GNull 面板（對手所有面板）
 purpose-effect-4 = 木系卡 3+ 攻擊星，草系面板（所有面板）
-purpose-effect-5 = 劍技卡 3+ 攻擊星，超級防禦
+purpose-effect-5 = 劍技卡 3+ 攻擊星，超級防護罩
 purpose-effect-6 = 破壞卡 3+ 攻擊星，鑽頭手臂 CS
-purpose-effect-7 = 最終回合 +1，聖光面板（己方行），氣場
+purpose-effect-7 = 最終回合 +1，神聖地面（己方行），靈光
 purpose-effect-8 = 等離子擴散 CS，麻痺面板（對手所有面板）
-purpose-effect-9 = 最終回合 +2，等級 +1，砲臺 CS
+purpose-effect-9 = 最終回合 +2，等級 +1，加農砲 CS
 # Star Force 3: each profile's White Card set, four Standard cards.
-save-tab-white-cards = 白卡
-save-tab-brother-folders = 兄弟卡組
-white-cards-none = 沒有白卡
-white-cards-fallback = 若兄弟插槽未設定或設定無效白卡，遊戲將預設使用這些卡。
+save-tab-white-cards = 白色卡
+save-tab-brother-folders = 盟友卡片夾
+white-cards-none = 沒有白色卡
+white-cards-fallback = 若盟友插槽未設定或設定無效白色卡，遊戲將預設使用這些卡。
 white-cards-edit-profiles = 設定
 white-cards-edit-search = 搜尋卡名或設定編號
 white-cards-sort-hex = 編號
 white-cards-sort-name = 名稱
-white-cards-fill-tip = 小技巧：右鍵點選白卡設定或設定檔的設定，會將所有空位填滿該卡
-white-cards-cannot-add-full = 無法新增：每個設定檔已經有白卡設定
+white-cards-fill-tip = 小技巧：右鍵點選白色卡設定或設定檔的設定，會將所有空位填滿該卡
+white-cards-cannot-add-full = 無法新增：每個設定檔已經有白色卡設定
 purpose-bonuses = 加成
 purpose-bonuses-none = 無加成
 purpose-bonus-finalize-turns = 最終回合 +{ $count }
@@ -462,17 +462,17 @@ purpose-stars-elec = 電
 purpose-stars-wood = 木
 purpose-stars-sword = 劍
 purpose-stars-break = 破壞
-purpose-bonus-cannon-cs = 砲 CS
-purpose-bonus-mad-vulcan-cs = 瘋狂 Vulcan CS
-purpose-bonus-mech-flame-cs = 機械火焰 CS
-purpose-bonus-drill-arm-cs = 鑽頭臂 CS
+purpose-bonus-cannon-cs = 加農砲 CS
+purpose-bonus-mad-vulcan-cs = 狂烈火神砲 CS
+purpose-bonus-mech-flame-cs = 火焰砲台 CS
+purpose-bonus-drill-arm-cs = 鑽頭手臂 CS
 purpose-bonus-plasma-spread-cs = 等離子擴散 CS
-purpose-bonus-super-barrier = 超防禦
-purpose-bonus-aura = 氣場
+purpose-bonus-super-barrier = 超級防護罩
+purpose-bonus-aura = 靈光
 purpose-bonus-grass-panel = 草系面板（所有面板）
 purpose-bonus-ice-panel = 冰系面板（所有對手面板）
 purpose-bonus-gnull-panel = GNull 面板（所有對手面板）
-purpose-bonus-holy-panel = 聖系面板（己方行）
+purpose-bonus-holy-panel = 神聖地面（己方行）
 purpose-bonus-paralyze-panel = 麻痺面板（所有對手面板）
 brother-logo-default-filename = 隊徽
 brother-logo-error-picture-size = 圖片尺寸無效

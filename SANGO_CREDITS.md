@@ -15,7 +15,7 @@
 ## Translation
 
 - Japanese: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
-- Mandarin (mainland China): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- Mandarin (mainland China): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai), [Hikari Calyx](https://github.com/HikariCalyx)
 - Spanish (Latin America): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
 - Portuguese (Brazil): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
 - French (France): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
